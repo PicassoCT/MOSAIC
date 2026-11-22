@@ -105,3 +105,9 @@ assert(created==4,'new hold reuses available cars')
 GG.PoliceHostages.End(1,2,false);tick(5595)
 for _,id in ipairs(cars) do assert(not GG.PoliceHostages.IsHoldingFire(id) and orders[id].cmd~=CMD.ATTACK) end
 print('PASS: two hostage roadblocks, hold-fire, real road parking, no duplicate dispatch, death pursuit and peaceful release')
+
+frame=5610;GG.ReportBomberCharge(1)
+assert(radio.police_scanner_kind=='bomber' and radio.police_scanner_frame==5610,
+    'bomber charge must publish immediately, before a lethal shot can replace the report')
+assert(radio.police_scanner_x==pos[1][1] and GG.PoliceExposureUntil[1]>frame)
+print('PASS bomber charge incident: immediate scanner report and police exposure')

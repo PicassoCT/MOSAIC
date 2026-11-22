@@ -109,3 +109,7 @@ expect(80);tick(300);expect(80);assert(texts[#texts-1]:find('1/1',1,true))
 rules={};widget={};dofile('luaui/widgets_mosaic/gui_police_scanner.lua');widget:Initialize()
 local saved=camera;click();assert(camera==saved and widget:GetTooltip():find('waiting',1,true))
 print('PASS scanner: three-event cycling/wrap/eviction, stable active cycle, timeout reset, radio backlog/reload, deduplication, fog, camera/ping, team change, empty state')
+
+radio('bomber',970,310);tick(315);pause();expect(970)
+assert(widget:GetTooltip():find('Bomber charging',1,true),'bomber charge missing from scanner UI')
+print('PASS bomber charge scanner label and incident navigation')
