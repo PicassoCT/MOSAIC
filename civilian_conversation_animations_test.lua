@@ -28,7 +28,7 @@ for name,clip in pairs(bank) do
   local sig=table.concat(signature,';');assert(not signatures[sig],'duplicate gesture');signatures[sig]=true
  end
 end
-assert(#generated==8,'expected eight new distinct gestures')
+assert(#generated==11,'expected eleven distinct gestures')
 local seen={}
 for _,base in ipairs({'UPBODY_NORMAL_TALK','UPBODY_AGGRO_TALK'}) do
  local previous
@@ -46,4 +46,4 @@ assert(M.select('WALKCYCLE_WALK','x')=='WALKCYCLE_WALK','unrelated animation rem
 local second={};M.register(second);local name=generated[1]
 bank[name][1].commands[1].p=99
 assert(type(second[name][1].commands[1].p)=='string','cross-unit template mutation')
-print('PASS: eight distinct bounded conversation gestures, neutral recovery, all choices reachable, no immediate repeat, no physics/leg commands; '..totalCommands..' generated commands')
+print('PASS: eleven distinct bounded conversation gestures, neutral recovery, all choices reachable, no immediate repeat, no physics/leg commands; '..totalCommands..' generated commands')

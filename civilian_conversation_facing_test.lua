@@ -6,7 +6,7 @@ for _,path in ipairs({'scripts/civilianscript.lua','scripts/civilianagentscript.
  local frame,dx,dz=0,0,1
  local target={28,0,0}
  local atTwoSeconds
- local scope=setmetatable({unitID=1,chatPartner=2,chattingTime=5000,SIG_INTERNAL=1,
+ local scope=setmetatable({unitID=1,chatPartner=2,chattingTime=5000,SIG_INTERNAL=1,SIG_UP=2,
   boolWalking=false,lowerBodyPieces={},eAnimState={slaved='slaved',standing='standing'},
   GameConfig={civilians={conversation={range=100},activityStates={ended='ended'}}},
   spGetUnitPosition=function(id)if id==1 then return 0,0,0 else return target[1],target[2],target[3] end end,
@@ -23,7 +23,7 @@ for _,path in ipairs({'scripts/civilianscript.lua','scripts/civilianagentscript.
   Signal=function()end,SetSignalMask=function()end,setOverrideAnimationState=function()end,
   doesUnitExistAlive=function()return true end,distanceUnitToUnit=function()return 28 end,
   maRa=function()return true end,randChance=function()return true end,
-  resetUpperBodyNoTPose=function()end,setCivilianUnitInternalStateMode=function()end,
+  resetUpperBodyNoTPose=function()end,noTPoses=function()end,setCivilianUnitInternalStateMode=function()end,
   Sleep=function(ms)frame=frame+math.ceil(ms*30/1000)end,
   PlayAnimation=function(_,_,_,onFrame)
    assert(type(onFrame)=='function','chat clip lost its facing callback')
