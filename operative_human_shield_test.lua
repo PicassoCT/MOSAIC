@@ -923,3 +923,14 @@ check(ends[1][3],'hostage death requests police retaliation')
 w=world();local deadReason
 GG.PoliceHostages={Report=function()end,End=function(_,_,dead)deadReason=dead end}
 w:capture(1,10);w.api.Release(1);eq(deadReason,false,'peaceful release does not request retaliation')
+
+for _,activity in ipairs({'gathering','parade'}) do
+    local scene=world();scene.config.witnessChancePercent=100
+    local bystander=scene:add(40,2,0,100)
+    GG.CivilianUnitInternalLogicActive[40]={state='STARTED',behaviour=activity}
+    scene:capture(1,10)
+    eq(bystander.fleeingFrom,1,activity..' participants react to hostage capture')
+    scene:tick(30)
+    eq(bystander.filmTarget,1,activity..' participants can enter the existing witness flow')
+end
+print('PASS: hostage incidents interrupt scheduled and parade crowds before witness selection')

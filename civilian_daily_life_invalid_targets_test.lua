@@ -39,6 +39,7 @@ local e=setmetatable({
     SendToUnsynced=function() end
 }, {__index=_G})
 e.VFS={Include=function(name)
+    if name=="scripts/lib_civilian_intercepts.lua" then return dofile(name) end
     if name=="luarules/configs/civilian_daily_life.lua" then return config end
     if name=="scripts/lib_civilian_dialogue.lua" then
         return {build=function()return {"hello"} end}
@@ -74,6 +75,15 @@ e.Spring={
 
 local factory=chunk(read("luarules/gadgets/include/civilian_daily_life.lua"),e)
 local life=factory({gameConfig=gameConfig,walkers={[1]=true},trucks={},raining=function()return false end})
+life:RegisterVenue(100,"errand")
+e.GG.CivilianGatherings={OwnsUnit=function() return true end}
+assert(not life:SeekShelter(10),"event must release movement before shelter takes over")
+e.GG.CivilianGatherings=nil
+e.GG.CivilianUnitInternalLogicActive[10]={state="started",behaviour="fleeing"}
+assert(not life:SeekShelter(10),"shelter cannot replace panic")
+e.GG.CivilianUnitInternalLogicActive[10]=nil
+assert(life:SeekShelter(10) and life.people[10].visit.kind=="shelter")
+life.people[10].visit=nil
 life:Register(10,100)
 assert(not life:IsProtected(10),"ordinary pedestrian starts without passenger protection")
 units[10].transporter=200

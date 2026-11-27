@@ -101,6 +101,7 @@ local cityGG = {
 }
 local initialized, activities = 0, 0
 local city = {
+    VFS={Include=dofile},
     GG = cityGG, gaiaTeamID = 0,
     GameConfig = {civilians = {activityStates = {started = 'started'}}},
     Spring = {

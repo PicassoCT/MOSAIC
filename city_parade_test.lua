@@ -1,5 +1,6 @@
 -- Run from the game root with Lua 5.1 or newer. Exercise the production
 -- director with deterministic engine services, not a duplicate state machine.
+VFS = {Include=dofile}
 local controller = dofile('luarules/gadgets/include/city_parade.lua')
 local catalog = dofile('scripts/lib_truck_parade_payloads.lua')
 CMD = {MOVE=10, STOP=0}
