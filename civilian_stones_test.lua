@@ -21,9 +21,12 @@ local function fixture()
         GetFeatureRulesParam=function(id,key) return f.features[id][key] end,
         GetProjectilesInRectangle=function() local ids={};for id in pairs(f.projectiles) do ids[#ids+1]=id end;return ids end,
         GetProjectileDefID=function(id) return f.projectiles[id].def end,
-        PlaySoundFile=function() f.sound=(f.sound or 0)+1 end}
+        PlaySoundFile=function() error('stone audio bypassed the unsynced notification path') end}
     local game={gravity=120,gameSpeed=30,mapSizeX=1000,mapSizeZ=1000}
-    f.S=S;f.game=game;f.api=Stones.New(S,game,{31,32})
+    f.events={}
+    f.S=S;f.game=game;f.api=Stones.New(S,game,{31,32},function(kind,x,y,z,id,bounce)
+        f.sound=(f.sound or 0)+1;f.events[#f.events+1]={kind=kind,x=x,y=y,z=z,id=id,bounce=bounce}
+    end)
     function f:throw(variant) assert(self.api:Throw(1,900,variant or 1,{range=220,minRange=40}));return self.next end
     function f:explode(id,y)
         assert(self.api:Explosion(id,250,y or 0,100));self.api:Destroyed(id);self.projectiles[id]=nil
@@ -60,6 +63,33 @@ check('stationary stones delete without another impact; native bounce produces a
     p.speed={.5,.4,0};f:tick(2);assert(f.sound==1)
     p.speed={0,.01,0};f:tick(3);assert(f.deleted==id and f.created==1)
     f.api:Destroyed(id);f:tick(4);assert(f.created==1)
+end)
+check('impact audio waits for damage classification and survives projectile destruction',function()
+    for _,kind in ipairs({'vehicle','person','building_ground'}) do
+        local f=fixture();local id=f:throw();f:explode(id,35)
+        assert(#f.events==0)
+        f.api:Hit(id,kind);f:tick(1)
+        assert(#f.events==1 and f.events[1].kind==kind and f.events[1].id==id)
+        assert(f.events[1].y==35 and not f.events[1].bounce and f.created==0)
+        f:tick(2);assert(#f.events==1)
+    end
+    local f=fixture();local id=f:throw();f.api:Hit(id,'person');f:explode(id,35);f:tick(1)
+    assert(#f.events==1 and f.events[1].kind=='person')
+end)
+check('ground contacts notify once; expiration, water and airborne cleanup are silent',function()
+    local f=fixture();local id=f:throw();f:explode(id);f:tick(1)
+    assert(#f.events==1 and f.events[1].kind=='building_ground')
+    for _,kind in ipairs({'expired','water','air'}) do
+        f=fixture();id=f:throw()
+        if kind=='expired' then f.frame=180 end
+        if kind=='water' then f.water=true end
+        f:explode(id,kind=='air' and 40 or 0);f:tick(f.frame+1)
+        assert(#f.events==0,kind)
+    end
+    f=fixture();id=f:throw();local p=f.projectiles[id].params
+    p.pos={100,1,100};p.speed={0,-1,0};f:tick(1)
+    f.api:Explosion(id,100,0,100);p.speed={.5,.4,0};f:tick(2)
+    assert(#f.events==1 and not f.events[1].bounce,'terminal contact also emitted a bounce')
 end)
 check('oldest debris cap, lifetime and reload preserve bounds without duplicating rocks',function()
     local f=fixture()

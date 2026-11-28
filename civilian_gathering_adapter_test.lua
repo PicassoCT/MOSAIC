@@ -1,6 +1,8 @@
 local function fixture()
     local f={cheats=false,frame=0,rain=false,kind='clear',strength=0,messages={},calls={},weapons={},explosions={}}
-    local env=setmetatable({gadget={},GG={},Game={mapChecksum=7},UnitDefs={},UnitDefNames={},
+    local env=setmetatable({gadget={},GG={},Game={mapChecksum=7},UnitDefs={
+        [1]={name='civilian_arab0',customParams={baseclass='Civilian'}},
+        [2]={name='truck_arab0',customParams={baseclass='Truck'}}},UnitDefNames={},
         WeaponDefNames={civilianstone1={id=31},civilianstone2={id=32}}},{__index=_G})
     local controller={}
     for _,name in ipairs({'Recover','Frame','UnitDamaged','UnitDestroyed','Stop','ReleaseStone'}) do
@@ -10,7 +12,7 @@ local function fixture()
     function controller:Start(kind,preview) f.start={kind,preview};return true,1 end
     function controller:Escalate() f.escalated=true;return true end
     local stones={Recover=function() end,Frame=function() end,Destroyed=function() end,
-        Explosion=function(_,id) f.exploded=id;return true end,Hit=function(_,id) f.hit=id end}
+        Explosion=function(_,id) f.exploded=id;return true end,Hit=function(_,id,kind) f.hit=id;f.hitKind=kind end}
     env.Spring={GetMapOptions=function() return {dhubai_weather='automatic'} end,
         Echo=function(s) f.messages[#f.messages+1]=s end,IsCheatingEnabled=function() return f.cheats end,
         GetGameFrame=function() return f.frame end}
@@ -23,6 +25,7 @@ local function fixture()
         AddChatAction=function(_,name,fn) f.command=fn;assert(name=='gatherings') end,
         RemoveChatAction=function() f.removed=true end}
     env.VFS={MAP=1,FileExists=function() return true end,Include=function(path)
+        if path=='luarules/gadgets/include/civilian_stone_audio.lua' then return dofile(path) end
         if path=='luarules/configs/civilian_gatherings.lua' then return dofile(path) end
         if path=='luarules/gadgets/include/civilian_gatherings.lua' then
             return {New=function(c) f.context=c;return controller end}
@@ -56,8 +59,9 @@ f.kind='clear';f.env.GG.CivilianWeatherMasks=true;assert(not f.context.weather(0
 assert(f.env.gadget:Explosion(31,0,0,0,1,42) and f.exploded==42)
 assert(f.env.gadget:Explosion(999,0,0,0,1,43)==nil)
 local damage,impulse=f.env.gadget:UnitPreDamaged(1,1,0,4,false,31,42)
-assert(damage==4 and impulse==1 and f.hit==42)
-f.env.gadget:FeaturePreDamaged(1,1,0,4,32,44);assert(f.hit==44)
+assert(damage==4 and impulse==1 and f.hit==42 and f.hitKind=='person')
+f.env.gadget:UnitPreDamaged(2,2,0,4,false,31,43);assert(f.hit==43 and f.hitKind=='vehicle')
+f.env.gadget:FeaturePreDamaged(1,1,0,4,32,44);assert(f.hit==44 and f.hitKind=='building_ground')
 f.env.gadget:Shutdown();assert(f.removed and not f.env.GG.CivilianGatherings)
 print('PASS: synced adapter, developer cheat gates, deterministic weather/daylight/rain, projectile callins and cleanup')
 
