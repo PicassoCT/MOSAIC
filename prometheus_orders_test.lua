@@ -40,6 +40,9 @@ local function definitions()
     }
     local raw={}
     for _,path in ipairs(paths) do for name,def in pairs(loadIn(path,e)) do raw[name]=def end end
+    for _,sensor in ipairs({'sightdistance','airsightdistance','radardistance','sonardistance','seismicdistance'}) do
+        eq(raw.doubleagent[sensor],0,'double-agent definition must not reveal its host before UnitCreated')
+    end
     -- Engine-normalized subset; IDs are test-local. No strategic manager mocks.
     local names={};for name in pairs(raw) do names[#names+1]=name end;table.sort(names)
     local defs,byName={},{}
