@@ -159,12 +159,52 @@ env.setSpeedEnv(11,0.25);near(long.motion.maxSpeed,config.profiles.limousine.spe
 env.setSpeedIntern(11,1);near(long.motion.maxSpeed,config.profiles.limousine.speed)
 -- Native boarding rejection must not hide the operative or disturb existing cargo.
 local attached,selected,threads=false,false,0
+local states={[10]={firestate=2,movestate=1},[30]={firestate=0,movestate=0}}
+local stateOrders=0
+local transferThread
 env={unitID=10,script={},boolIsCivilianTruck=true,NotTruckLoadableUnitType={},
+    CMD={FIRE_STATE=45,MOVE_STATE=50},SIG_ORDERTRANFER=1,
     Spring={GetUnitDefID=function() return 9 end,UnitAttach=function() end,
         GetUnitTransporter=function() return attached and 10 or nil end,
-        SetUnitNoSelect=function() selected=true end},
-    StartThread=function() threads=threads+1 end}
+        SetUnitNoSelect=function() selected=true end,
+        GetUnitStates=function(id) return states[id] end,
+        GiveOrderToUnit=function(id,cmd,params)
+            stateOrders=stateOrders+1
+            if cmd==45 then states[id].firestate=params[1]
+            elseif cmd==50 then states[id].movestate=params[1]
+            else error('unexpected command') end
+        end},
+    Signal=function() end,SetSignalMask=function() end,
+    doesUnitExistAlive=function() return true end,
+    transferAttackOrder=function() end,
+    Sleep=function(ms) assert(ms==100);coroutine.yield() end,
+    StartThread=function(fn,...)
+        threads=threads+1;transferThread=coroutine.create(fn)
+        assert(coroutine.resume(transferThread,...))
+    end}
+for _,name in ipairs({'setFireState','setMoveState','transferStates'}) do
+    callback('scripts/lib_UnitScript.lua',name,env)
+end
+callback('scripts/Truckscript.lua','tranferOrdersToLoadedUnit',env)
 callback('scripts/Truckscript.lua','script.TransportPickup',env)
 env.script.TransportPickup(30);assert(not selected and threads==0)
+assert(stateOrders==0 and states[10].firestate==2,'rejected boarding must not change truck orders')
 attached=true;env.script.TransportPickup(30);assert(selected and threads==1)
+assert(states[10].firestate==0 and states[30].firestate==0,'boarding must preserve Hold Fire')
+-- The truck remains the control point after boarding; each new setting must
+-- reach the passenger at the existing 100 ms cadence without reverting.
+for _,fire in ipairs({2,1,0,2}) do
+    states[10].firestate=fire;states[10].movestate=2
+    assert(coroutine.resume(transferThread))
+    assert(states[30].firestate==fire and states[30].movestate==2)
+    assert(coroutine.resume(transferThread))
+    assert(states[10].firestate==fire and states[30].firestate==fire)
+end
+for _,fire in ipairs({1,2}) do
+    states[30].firestate=fire;states[10].firestate=0
+    env.script.TransportPickup(30)
+    assert(states[10].firestate==fire and states[30].firestate==fire,
+        'boarding must also preserve Return Fire and Fire at Will')
+end
+print('PASS: boarding inherits operative fire discipline; later truck fire/movement settings propagate')
 print('PASS: native acceleration units, cargo/variant changes, speed restoration, bounded updates, original-instance theft, capture, deferred boarding, denied transfer, reload')

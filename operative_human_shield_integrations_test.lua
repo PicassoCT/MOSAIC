@@ -184,17 +184,19 @@ print('PASS: Human Shield impact dispatch, disguise aliases, sniper exception, i
 local civilianSource = source('scripts/civilianscript.lua')
 local eligible, filmingFrames, stopped, cleared, shown, hidden = true, 0, 0, 0, 0, 0
 local targetX, targetZ = 10, 20
+local filmUpper,filmResets=nil,0
 local filmGG = {CivilianUnitInternalLogicActive={}, HumanShield={
     CanWitness=function(id, carrier) assert(id==40 and carrier==1); return eligible end,
 }}
 local filmEnv = {
     unitID=40, GG=filmGG, CMD={STOP=0}, bodyConfig={},
     GameConfig={civilians={activityStates={started='STARTED',ended='ENDED'}}},
-    eAnimState={standing='standing'}, SIG_INTERNAL=128, cellphone1=5,
+    eAnimState={standing='standing',slaved='slaved'}, SIG_INTERNAL=128, SIG_UP=1, cellphone1=5,
+    resetUpperBodyNoTPose=function() filmResets=filmResets+1 end,
     NORMAL_WALK_SPEED=1, lowerBodyPieces={},
     paradeParticipation={Stop=function() end},
     Signal=function() end, SetSignalMask=function() end,
-    setSpeedEnv=function() end, setOverrideAnimationState=function() end,
+    setSpeedEnv=function() end, setOverrideAnimationState=function(upper) filmUpper=upper end,
     getWalkingState=function() return 'walking' end,
     Hide=function() hidden=hidden+1 end, Show=function() shown=shown+1 end,
     queueEventThread=function() end, threadStateStarter=function() end,
@@ -221,9 +223,11 @@ assert(filmEnv.isFilmingHostage(1,true) and not filmEnv.isFilmingHostage(1), 'pe
 filmEnv.boolStartFilming=false
 local thread=coroutine.create(filmEnv.filmingLocation)
 assert(coroutine.resume(thread)); assert(filmEnv.isFilmingHostage(1) and shown==1)
+assert(filmUpper=='slaved','filming must own the arms')
 targetX,targetZ=30,40
 assert(coroutine.resume(thread)); assert(coroutine.resume(thread))
 assert(not filmEnv.isFilmingHostage(1,true) and hidden>=2, 'finished film must stop and hide phone')
+assert(filmUpper=='standing' and filmResets>0,'filming must restore a relaxed idle')
 assert(filmEnv.startFilmingHostage(1,10000)); filmEnv.boolStartFilming=false
 thread=coroutine.create(filmEnv.filmingLocation); assert(coroutine.resume(thread))
 eligible=false; assert(coroutine.resume(thread))

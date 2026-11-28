@@ -26,7 +26,12 @@ def rotation(angles):
 
 
 LUA = r'''
-x_axis,y_axis,z_axis=1,2,3
+unpack=unpack or table.unpack
+local headerFile=assert(io.open('gamedata/unit_script_header.lua'))
+local header=headerFile:read('*a');headerFile:close()
+x_axis=tonumber(assert(header:match('local x_axis = (%%d+)')))
+y_axis=tonumber(assert(header:match('local y_axis = (%%d+)')))
+z_axis=tonumber(assert(header:match('local z_axis = (%%d+)')))
 local idle=dofile('scripts/lib_civilian_idle_pose.lua')
 local bank=dofile('scripts/animations_civilian_female.lua')
 %s
@@ -38,14 +43,14 @@ for name in pairs(bank) do
  if name:match('^UPBODY_EVENT_') then names[#names+1]=name end
 end
 table.sort(names)
-local pieces=Spring.GetUnitPieceMap(1);pieces.x_axis=1;pieces.y_axis=2;pieces.z_axis=3
+local pieces=Spring.GetUnitPieceMap(1);pieces.x_axis=x_axis;pieces.y_axis=y_axis;pieces.z_axis=z_axis
 for _,name in ipairs(names) do
  for sample=0,2 do
   local pose={UpArm1={0,0,0},UpArm2={0,0,0},LowArm1={0,0,0},LowArm2={0,0,0}}
   for _,frame in ipairs(bank[name]) do
    for _,cmd in ipairs(frame.commands) do
     if cmd.c=='turn' and pose[cmd.p] then
-     local axis=cmd.a==2 and 3 or cmd.a==3 and 2 or 1
+     local axis=cmd.a==y_axis and z_axis or cmd.a==z_axis and y_axis or x_axis
      local offset=0
      if cmd.rl or cmd.ru then offset=(cmd.rl or 0)+((cmd.ru or .01)-(cmd.rl or 0))*sample/2 end
      pose[cmd.p][axis]=cmd.t+offset
