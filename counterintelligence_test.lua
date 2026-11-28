@@ -103,6 +103,10 @@ local function world()
         end,
         SetUnitExperience=function(id,v) w.units[id].experience=v end,
         SetUnitCloak=function(id,v) w.units[id].cloak=v end,
+        SetUnitNeutral=function(id,v) w.units[id].neutral=v end,
+        SetUnitSensorRadius=function(id,sensor,radius)
+            local u=w.units[id];u.sensors=u.sensors or {};u.sensors[sensor]=radius
+        end,
         SetUnitStealth=function() end,SetUnitAlwaysVisible=function() end,
         SetUnitLosMask=function() end,SetUnitLosState=function() end,
         SetUnitTooltip=function(id,text) w.units[id].tooltip=text end,
@@ -176,6 +180,11 @@ w.units[15].built=1;w:tick(15)
 eq(w:count(5),1,'completed last product never needs another build or another icon')
 local icon=GG.DoubleAgents[10]
 eq(w.units[icon].x,1000,'marker world coordinates');eq(w.units[icon].y,64)
+eq(w.units[icon].team,2,'sensorless marker remains owned by the handler')
+assert(w.units[icon].neutral,'marker must not trip enemy proximity decloaking')
+for _,sensor in ipairs({'los','airLos','radar','sonar','seismic','radarJammer','sonarJammer'}) do
+    eq(w.units[icon].sensors[sensor],0,'marker must not reveal/jam the hub or nearby units')
+end
 assert(not w:issue(10,CMD_BUILD_INVESTIGATION,{11}),'safehouses cannot investigate')
 assert(not w:issue(12,CMD_BUILD_INVESTIGATION,{11}),'factories cannot investigate')
 assert(not w:issue(11,CMD_BUILD_INVESTIGATION,{11}),'no self investigation')

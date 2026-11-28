@@ -355,6 +355,33 @@ do
     for _,o in ipairs(w.orders) do if o.cmd==-names.antagonsafehouse.id then last=o end end
     eq(last.params[1],1200,'retry uses another city building')
 end
+-- Replay regression: two nearest sites timed out in turn for 28 attempts.
+-- Expiry must not make a known failure outrank a safe, untested third site.
+do
+    local w=world('protagon');w.add(10,'operativeinvestigator',1)
+    for id=100,102 do w.add(id,'house_asian1',0,600+(id-100)*600,500) end
+    for f=2,4052,90 do w.tick(f) end
+    local sites={}
+    for _,o in ipairs(w.orders) do
+        if o.cmd==-names.protagonsafehouse.id then sites[#sites+1]=o.params[1] end
+    end
+    eq(#sites,3);eq(sites[1],600);eq(sites[2],1200);eq(sites[3],1800,
+        'third attempt must leave the two-site retry loop')
+end
+-- With only one available site, retries remain possible, but repeated failures
+-- extend the quarantine instead of issuing an order every timeout forever.
+do
+    local w=world('antagon');w.add(10,'operativepropagator',1)
+    w.add(100,'house_asian1',0,600,500)
+    w.tick(2);w.tick(1892);w.tick(3692);w.tick(5582);w.tick(7382)
+    local builds=0
+    for _,o in ipairs(w.orders) do if o.cmd==-names.antagonsafehouse.id then builds=builds+1 end end
+    eq(builds,2,'second failure must wait longer than the original cooldown')
+    w.tick(9182)
+    builds=0
+    for _,o in ipairs(w.orders) do if o.cmd==-names.antagonsafehouse.id then builds=builds+1 end end
+    eq(builds,3,'failed sites can recover after their cooldown')
+end
 -- An unavailable morph menu waits explicitly rather than issuing -destination.
 do
     local w=world('protagon');w.metal=2000;w.energy=2000;w.menus=false
