@@ -721,7 +721,14 @@ local wrapper = section(read('luarules/gadgets/unit_script.lua'),
 execute(wrapper, {ud = UnitDefs[5], callins = callins, unitID = 21, GG = GG})
 check(not callins.BlockShot(1, 1, false), 'normal queued attack reaches original firing policy')
 eq(originalCalls, 1, 'original policy invoked once')
+local audioStops={}
+GG.WeaponFireAudio={Set=function(unit,slot,family,firing)
+    check(firing==false,'forced cancellation must explicitly stop sound')
+    audioStops[unit]=true
+end}
 w:capture(1, 10)
+check(audioStops[1],'human shield acquisition ends active weapon audio')
+GG.WeaponFireAudio=nil
 check(callins.BlockShot(1, 1, false), 'already queued pistol attack stops after hostage acquisition')
 eq(originalCalls, 1, 'blocked shot never invokes original side effects')
 check(callins.BlockShot(2, 1, true), 'sniper still honors original veto')

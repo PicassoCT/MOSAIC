@@ -6,9 +6,10 @@ local function loadIn(path, env)
     return assert(loadfile(path,'t',env))()
 end
 local function setup()
-    local s={projectiles={},deleted={},tracers={},flashes=0,turns={},explosions=0,damage=0}
+    local s={projectiles={},deleted={},tracers={},flashes=0,turns={},explosions=0,damage=0,audio={}}
     local env={include=noop,piece=function(n)return n end,script={},unitID=1,unitDefID=1,
         x_axis=1,y_axis=2,z_axis=3,Game={gameSpeed=30},UnitDefs={{name='ground_turret_mg'}},
+        GG={WeaponFireAudio={Set=function(...)s.audio[#s.audio+1]={...}end}},
         WeaponDefs={},WeaponDefNames={interceptiontracer={id=99}},Spring={},
         getCruiseMissileProjectileTypes=function()return {[12]=true}end,
         getGameConfig=function()return {military={cruiseMissiles={interceptOneIn=10}}}end,
@@ -47,6 +48,7 @@ s.projectiles[1007]={def=11,x=100,y=50,z=0}
 s.env.playProjectileInterceptAnimation({[1007]=11,[500]=11},500,1)
 assert(s.deleted[500] and not s.deleted[1007],'sparse target list or cap was mishandled')
 assert(#s.tracers==3 and s.flashes==3 and s.explosions==1)
+assert(#s.audio==2 and s.audio[1][4]==true and s.audio[2][4]==false)
 assert(s.turns[1][1]=='center' and s.turns[2][1]=='Turret' and s.turns[2][3]<0)
 -- Empty selections never divide by zero or fire.
 s=setup();s.env.playProjectileInterceptAnimation({},500,4)
@@ -56,6 +58,7 @@ s=setup();s.projectiles[500]={def=11,x=100,y=50,z=0}
 s.onSleep=function()s.projectiles[500]=nil end
 s.env.playProjectileInterceptAnimation({[500]=11},500,1)
 assert(s.flashes==1 and #s.tracers==1 and s.explosions==0)
+assert(#s.audio==2 and s.audio[2][4]==false,'target loss must actively end the firing sound')
 -- Cruise-missile resistance uses the actual weapon ID, not a misspelled global.
 s=setup();s.projectiles[500]={def=12,x=100,y=50,z=0}
 s.env.math=setmetatable({random=function()return 2 end},{__index=math})
