@@ -118,7 +118,7 @@ local function fixture(rubbleName)
         if name=='gcscrapheap' then
             addPieces(u,{'center','scrapHeap1','scrapHeap2','corn1','girder1','wall1',
                 'winWall1','winDebB1','skyscrape1','excavatorcenter','Excavator',
-                'ExArm','ExArmLow','Shovell','Base'})
+                'ExYaw','ExArm','ExArmLow','Shovell','Base'})
         elseif name=='house_ruin' then
             addPieces(u,{'Ruin','RuinSub1','RuinCore','RuinCoreSub1','RuinCoreSub1Sub1'})
         else
