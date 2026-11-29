@@ -217,14 +217,6 @@ local function workingDepth()
     return deepest
 end
 
-local function dust(angle, sound)
-    local x,y,z=Spring.GetUnitPiecePosDir(unitID,Shovell)
-    if not x then return end
-    y=y+motion.bucketBottom(geometry,angle)
-    Spring.SpawnCEG("excavator_dust",x,y,z,0,1,0)
-    if sound then Spring.PlaySoundFile("sounds/physics/stone_impacts/stone_building_ground_01_stone_grit.ogg",0.12,x,y,z) end
-end
-
 function excavator()
     if not cacheGeometry() then return end
     local sites=motion.parkingSites(geometry)
@@ -259,21 +251,16 @@ function excavator()
         end
         while true do
             routeTo(workingDepth())
-            local wx,wz=worldPoint(position.x,position.z)
             local completed=0
             local dumpSign=math.random(0,1)==0 and -1 or 1
             local dumpAngle=math.random(55,70)
             for i=1,math.random(5,15) do
                 local target=digTarget()
                 if not target then break end
-                if completed==0 then
-                    Spring.PlaySoundFile("sounds/building/construction/construction"..math.random(1,7)..".ogg",0.08,wx,groundY+position.height,wz)
-                end
                 completed=completed+1
                 local tempo=math.random(90,110)/100
                 setPose(target.reach,1.2*tempo)
                 setPose(target.bite,0.9*tempo)
-                dust(math.rad(-25),i%2==1)
                 setPose(target.curl,1.5*tempo)
                 Sleep(250)
                 setPose(target.lift,1.0*tempo)
@@ -283,7 +270,7 @@ function excavator()
                 local dump={boom=loaded.boom,stick=loaded.stick,swing=swing}
                 -- Absolute bucket angle = -(boom+stick+bucket).
                 dump.bucket=math.rad(65)-dump.boom-dump.stick
-                setPose(dump,0.85*tempo);dust(math.rad(-65),false)
+                setPose(dump,0.85*tempo)
                 Sleep(300)
                 setPose(loaded,0.7*tempo)
                 setPose(target.lift,1.4*tempo)
