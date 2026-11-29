@@ -64,7 +64,11 @@ local function aimAndFireIntercept(position, duration)
     -- The same muzzle routine as normal shooting, plus visible travelling
     -- rounds. Sample moving targets again for each shot; disappeared targets
     -- end the burst without an explosion at stale coordinates.
+    -- Scripted interception also pushes an explicit start/end pair. Slot zero
+    -- is separate from the two engine weapons; projectile spawning is unchanged.
+    if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(unitID,0,'machinegun',true) end
     fireFlowers(3, position, duration / 6)
+    if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(unitID,0,'machinegun',false) end
     return position() ~= nil
 end
 
@@ -138,10 +142,8 @@ function droneDefense()
                     end
                 end
             )
-            boolPlayGunSound= false
             if projectilesToIntercept and count(projectilesToIntercept) > 0 then
                 StartThread(playProjectileInterceptAnimation, projectilesToIntercept, 500, GameConfig.military.droneInterception.maxPerSecond / 2)
-                boolPlayGunSound = true
             else 
                 dronesToIntercept = {}
                 foreach(getAllNearUnitNotInTeam(unitID, droneInterceptDistance, myTeamID),
@@ -154,11 +156,7 @@ function droneDefense()
                         )
                 if count(dronesToIntercept) > 0 then
                    StartThread(playDroneInterceptAnimation, dronesToIntercept, 500, GameConfig.military.droneInterception.maxPerSecond / 2)
-                    boolPlayGunSound = true
                 end
-            end
-            if boolPlayGunSound == true then
-                StartThread(PlaySoundByUnitDefID, unitDefID, "sounds/weapons/machinegun/salvo.ogg", 1.0, 5000, 2)
             end
             Sleep(250)
         end
@@ -320,8 +318,6 @@ end
 
 function script.FireWeapon1()
     StartThread(fireFlowers, 15)
-    StartThread(PlaySoundByUnitDefID, unitDefID,
-    "sounds/weapons/machinegun/salvo.ogg", 1.0, 5000, 2)
     boolGroundAiming = false
     StartThread(guardSwivelTurret)
     return true
@@ -346,17 +342,11 @@ end
 
 function script.FireWeapon2()
     StartThread(fireFlowers, 15)
-    StartThread(PlaySoundByUnitDefID, unitDefID,
-    "sounds/weapons/machinegun/salvo2.ogg", 1.0, 5000, 1)
     StartThread(guardSwivelTurret)
     return true
 end
 
 function fireFlowers(itterations, targetPosition, shotInterval)
-    if targetPosition then
-        StartThread(PlaySoundByUnitDefID, unitDefID,
-            "sounds/weapons/machinegun/salvo.ogg", 1.0, 5000, 2)
-    end
     for i = 1, itterations do
         if targetPosition then
             local tx, ty, tz = targetPosition()

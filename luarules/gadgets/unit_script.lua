@@ -670,6 +670,9 @@ local function Wrap_AimShield(unitID, callins)
     end
 end
 
+local weaponFireAudio=VFS.Include('luarules/gadgets/include/weapon_fire_audio.lua')
+local weaponAudioSlots=weaponFireAudio.WeaponSlots(UnitDefs,WeaponDefs)
+
 local function Wrap_Killed(unitID, callins)
     local Killed = callins["Killed"]
     if (not Killed) then return end
@@ -810,6 +813,13 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeamID, parentID)
                 end
             end
         end
+    end
+
+    local audioSlots=weaponAudioSlots[unitDefID]
+    if audioSlots then
+        weaponFireAudio.Wrap(callins,audioSlots,function(slot,family,firing)
+            if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(unitID,slot,family,firing) end
+        end)
     end
 
     -- A queued or explicit target bypasses AllowWeaponTarget. Check each shot,

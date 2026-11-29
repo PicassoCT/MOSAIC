@@ -120,6 +120,7 @@ function M.New(config, officers, position, move, spawnLocation, report)
                             Spring.GiveOrderToUnit(id,CMD.FIRE_STATE,{0},{})
                             for n in ipairs(UnitDefs[carDef].weapons or {}) do
                                 Spring.SetUnitWeaponState(id,n,{salvoLeft=0})
+                                if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(id,n,nil,false) end
                             end
                             move(id,goal)
                         end

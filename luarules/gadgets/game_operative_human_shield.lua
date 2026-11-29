@@ -405,6 +405,7 @@ local function take(id, civilian)
         end
         for weaponNum in ipairs(UnitDefs[Spring.GetUnitDefID(state.agent)].weapons or {}) do
             Spring.SetUnitWeaponState(state.agent, weaponNum, {salvoLeft = 0})
+            if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(state.agent,weaponNum,nil,false) end
         end
     end
     -- Avoid new targeting callbacks before anyone has used the ability. Watch
@@ -424,6 +425,7 @@ local function take(id, civilian)
     -- round. Cancel an in-progress burst without changing reload or ammo costs.
     for weaponNum in ipairs(UnitDefs[Spring.GetUnitDefID(id)].weapons or {}) do
         Spring.SetUnitWeaponState(id, weaponNum, {salvoLeft = 0})
+        if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(id,weaponNum,nil,false) end
     end
     Spring.SetUnitCloak(id, false)
     callScript(id, "setHumanShieldActive", true)
