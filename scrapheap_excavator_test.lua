@@ -65,7 +65,7 @@ end
 print('PASS actual-model swept clearance, sinking gates, tall ruins and independent IK forward checks')
 
 local function simulate(paused,seed)
- local state={time=0,tasks={},moves={},turns={},visible={},dust=0,travel=0,shownAt=nil, samples=0,trace={}}
+ local state={time=0,tasks={},moves={},turns={},visible={},dumps=0,travel=0,shownAt=nil, samples=0,trace={}}
  local ids={};for id,name in ipairs(model.names) do ids[name]=id;state.visible[id]=true end
  local env=setmetatable({script={},unitID=1,Game={mapSizeX=8192,mapSizeZ=8192},
   x_axis=1,y_axis=3,z_axis=2,GG={CityRubble={[1]={elapsed=0}}}}, {__index=_G})
@@ -96,7 +96,11 @@ local function simulate(paused,seed)
   local a=store[p] and store[p][axis];if a and a.start+a.duration>state.time+.001 then env.Sleep(a.start+a.duration-state.time) end
  end
  env.WaitForMove=function(p,axis)wait(state.moves,p,axis)end
- env.WaitForTurn=function(p,axis)wait(state.turns,p,axis)end
+ local captureDump
+ env.WaitForTurn=function(p,axis)
+  wait(state.turns,p,axis)
+  if p==ids.Shovell and axis==1 and captureDump then captureDump() end
+ end
  env.Show=function(id)state.visible[id]=true;if id==ids.Base then state.shownAt=state.shownAt or state.time;state.lastShown=state.time end end
  env.Hide=function(id)state.visible[id]=false end
  env.showT=function(t)for _,id in ipairs(t) do env.Show(id) end end
@@ -118,21 +122,28 @@ local function simulate(paused,seed)
   if ids[info.parent] then return localPoint(info.parent,v) end
   return v
  end
+ captureDump=function()
+  local angle=-(value(state.turns,ids.ExArm,1)+value(state.turns,ids.ExArmLow,1)+value(state.turns,ids.Shovell,1))
+  if math.abs(angle-math.rad(-65))>1e-6 or math.abs(value(state.turns,ids.Excavator,2))<0.1 then return end
+  local p=localPoint('Shovell',{0,0,0})
+  assert(p[2]+motion.bucketBottom(g,angle)>=-1,'dump bucket below ground')
+  state.dumps=state.dumps+1
+  local t={time=state.time,name='dump',moves={}}
+  for _,n in ipairs({'Base','Excavator','ExArm','ExArmLow','Shovell','excavatorcenter'}) do
+   t[n]={};t.moves[n]={};for axis=1,3 do t[n][axis]=value(state.turns,ids[n],axis);t.moves[n][axis]=value(state.moves,ids[n],axis) end
+  end
+  state.trace[#state.trace+1]=t
+ end
  env.Spring={
-  PlaySoundFile=function()end,SetUnitAlwaysVisible=function()end,
+  PlaySoundFile=function(path)
+   assert(path:match('^sounds/building/collapse/collapse[1-4]%.ogg$'),'excavator work sound must remain disabled')
+  end,SetUnitAlwaysVisible=function()end,
   GetUnitPieceMap=function()return ids end,GetUnitPieceInfo=function(_,p)return model.infos[model.names[p]]end,
   GetUnitPosition=function()return 4096,10,4096 end,
   GetUnitVectors=function()return {0,0,1},{0,1,0},{-1,0,0}end,
   GetGroundHeight=function()state.samples=state.samples+1;return 10 end,
   GetUnitPiecePosDir=function(_,id)local p=localPoint(model.names[id],{0,0,0});return p[1]+4096,p[2]+10,p[3]+4096,0,1,0 end,
-  SpawnCEG=function(name,x,y,z)
-   assert(name=='excavator_dust');assert(y>=9,'bucket contact below ground');state.dust=state.dust+1
-   local t={time=state.time,name=name,moves={}}
-   for _,n in ipairs({'Base','Excavator','ExArm','ExArmLow','Shovell','excavatorcenter'}) do
-    t[n]={};t.moves[n]={};for axis=1,3 do t[n][axis]=value(state.turns,ids[n],axis);t.moves[n][axis]=value(state.moves,ids[n],axis) end
-   end
-   state.trace[#state.trace+1]=t
-  end,
+  SpawnCEG=function()error('excavator must not emit dust effects')end,
   UnitScript={GetPieceTranslation=function(p)return value(state.moves,p,1),value(state.moves,p,2),value(state.moves,p,3)end},
   DestroyUnit=function()error('managed rubble lifetime must remain city-owned')end,
  }
@@ -167,10 +178,10 @@ local function simulate(paused,seed)
   if task.wake<=295000 then schedule(task.co) end
  end
  assert(state.shownAt and state.shownAt>=60010,'arrival delay changed')
- if paused or seed~=73 then assert(state.dust>=2,'no complete working cycles occurred: shown='..tostring(state.shownAt)..' dust='..state.dust..' samples='..state.samples..' lastShown='..tostring(state.lastShown)) end
+ if paused or seed~=73 then assert(state.dumps>=1,'no complete working cycles occurred: shown='..tostring(state.shownAt)..' dumps='..state.dumps..' samples='..state.samples..' lastShown='..tostring(state.lastShown)) end
  assert(state.travel>0,'safe arrival/reposition never happened')
  assert(state.samples<15000,'terrain sampling regressed to per-frame/per-piece polling')
- print('PASS coroutine run '..(paused and 'paused rubble' or 'sinking rubble')..': '..state.dust..' puffs, '..state.samples..' height samples; no track/rubble overlaps')
+ print('PASS coroutine run '..(paused and 'paused rubble' or 'sinking rubble')..': '..state.dumps..' dumps, '..state.samples..' height samples; no track/rubble overlaps')
  if paused and os.getenv('EXCAVATOR_TRACE_PATH') then
   local function json(v)
    if type(v)=='table' then
