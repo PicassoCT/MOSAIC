@@ -1011,6 +1011,9 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
     
         --Find known CivilianEscapePointTable (StartPoints) 
         if not persPack.CivilianEscapeIndex then persPack.CivilianEscapeIndex = math.random(1,4) end
+        if GG.RefugeeExitGuards and GG.GlobalGameState ~= GameConfig.game.states.normal then
+            GG.RefugeeExitGuards.Register(myID, persPack.CivilianEscapeIndex)
+        end
 
         ex,ez = getEscapePoint(persPack.CivilianEscapeIndex)
         ey = spGetGroundHeight(ex,ez)

@@ -51,6 +51,8 @@ local gaiaTeamID = Spring.GetGaiaTeamID()
 local isFailedState = (( getDetermenisticMapHash(Game) % 2 ) == 0) or true
 local MAX_STUCK_COUNTER = 3
 local isPeaceTime= true
+local exitGuards
+local cityRefugees = {}
 
 -- Spring.Echo("Game:Civilians: Map is a failed state ".. toString(isFailedState))
 
@@ -112,6 +114,19 @@ function gadget:Initialize()
     for i=1,4 do
         setUpRefugeeWayPoints(i)
     end
+    exitGuards = VFS.Include("luarules/gadgets/include/refugee_exit_guards.lua").New(
+        Spring, Game, UnitDefs, UnitDefNames, CMD, getRefugeePoint)
+    GG.RefugeeExitGuards = exitGuards
+end
+
+function gadget:UnitDestroyed(id)
+    cityRefugees[id] = nil
+    if exitGuards then exitGuards.UnitDestroyed(id) end
+end
+
+function gadget:Shutdown()
+    if exitGuards then exitGuards.StandDown() end
+    if GG.RefugeeExitGuards == exitGuards then GG.RefugeeExitGuards = nil end
 end
 
 local militaryExitPointType = getMilitarySpawnExitTypes(UnitDefs)
@@ -175,7 +190,7 @@ function getRefugeeEntryPoint(index, boolIgnoreObjectives)
     if not isPeaceTime then
         unitId, pos =  randDict(GG.BuildingTable)
         if unitId then
-            return pos.x, pos.z
+            return pos.x, pos.z, true
         end
     end
 
@@ -244,6 +259,9 @@ function refugeeStream(frame)
                     end
                 end,
             function(id)
+                if not isPeaceTime and cityRefugees[id] then
+                    exitGuards.Register(id, ((escapeeHash + 1 + indexOffset)%4)+1)
+                end
                 if distanceUnitToPoint(id, ex,ey,ez) < 150 or rStuck[id].counter > MAX_STUCK_COUNTER then
                     spDestroyUnit(id, false, true)
                     refugeeTable[id] = nil
@@ -273,7 +291,7 @@ function refugeeStream(frame)
     end
 
     if count(refugeeTable) < math.random(3,5) then
-       sx,sz = getRefugeeEntryPoint(((escapeeHash+ indexOffset) % 4) + 1, maRa())
+       local sx,sz,fromCity = getRefugeeEntryPoint(((escapeeHash+ indexOffset) % 4) + 1, maRa())
        if spGetGroundHeight(sx,sz) < 0 then
             indexOffset = indexOffset +1
             return
@@ -284,6 +302,10 @@ function refugeeStream(frame)
        --assert(payloadID)
 
        refugeeTable[id]= id   
+       if fromCity then
+           cityRefugees[id] = true
+           exitGuards.Register(id, ((escapeeHash + 1 + indexOffset)%4)+1)
+       end
        Spring.SetUnitTooltip(id, "Refugee from ".. getCountryByCulture(GameConfig.game.culture , escapeeHash + math.random(0,1)*randSign()))
 
         offx, offz = math.random(25, 50) * randSign(), math.random(25, 50) * randSign()
@@ -378,6 +400,7 @@ function gadget:GameFrame(frame)
         if isFailedState or not isPeaceTime  then
             refugeeStream(frame)
         end
+        exitGuards.Step(isPeaceTime, ((escapeeHash + 1 + indexOffset)%4)+1)
     end
 
     if (isFailedState or not isPeaceTime) and frame % 600 == 0 then
