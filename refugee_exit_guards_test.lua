@@ -1,0 +1,206 @@
+local controller = dofile('luarules/gadgets/include/refugee_exit_guards.lua')
+local units, created, nextID, blocked = {}, {}, 100, false
+local exits = {{25,1000},{4000,1000},{1000,25},{1000,4000}}
+local CMD = {MOVE=10,STOP=0,MOVE_STATE=50,FIRE_STATE=45}
+local function civilian(id,x,z)
+    units[id]={x=x,z=z,team=0,visible=true,flags=64}
+end
+local Spring = {
+    GetGaiaTeamID=function() return 0 end,
+    GetTeamAllyTeamID=function() return 0 end,
+    ValidUnitID=function(id) return units[id] ~= nil end,
+    GetUnitIsDead=function(id) return units[id].dead end,
+    GetUnitTeam=function(id) return units[id].team end,
+    GetGroundHeight=function() return 10 end,
+    TestMoveOrder=function(_,x,_,z)
+        assert(x>=96 and z>=96 and x<=3904 and z<=3904)
+        return not blocked
+    end,
+    CreateUnit=function(name,x,y,z,heading,team)
+        assert(name=='ground_tank_day' and team==0)
+        nextID=nextID+1; civilian(nextID,x,z)
+        created[#created+1]=nextID
+        return nextID
+    end,
+    DestroyUnit=function(id,explosion,reclaimed)
+        assert(not explosion and reclaimed); units[id].dead=true
+    end,
+    SetUnitAlwaysVisible=function() end,
+    GetUnitWeaponState=function(id,weapon,key)
+        assert(weapon==1 and key=='avoidFlags'); return units[id].flags
+    end,
+    SetUnitWeaponState=function(id,weapon,state) units[id].flags=state.avoidFlags end,
+    GiveOrderToUnit=function(id,cmd,params)
+        local u=units[id]
+        if cmd==CMD.MOVE then u.move=params
+        elseif cmd==CMD.STOP then u.move=nil
+        elseif cmd==CMD.MOVE_STATE then u.moveState=params[1]
+        elseif cmd==CMD.FIRE_STATE then u.fireState=params[1]
+        else error('unexpected order') end
+    end,
+    GetUnitPosition=function(id) local u=units[id];return u.x,10,u.z end,
+    GetUnitIsCloaked=function(id) return units[id].cloaked end,
+    GetUnitLosState=function(id) return {los=units[id].visible} end,
+    SetUnitTarget=function(id,target,manual,user)
+        if target then assert(manual==false and user==true,'Gaia targeting must be explicit') end
+        units[id].target=target
+    end,
+}
+local api=controller.New(Spring,{mapSizeX=4000,mapSizeZ=4000},
+    {[1]={maxWeaponRange=650}},{ground_tank_day={id=1}},CMD,
+    function(index) return exits[index][1],exits[index][2] end)
+
+api.Step(true,1)
+assert(#created==0,'peace must not create checkpoints')
+civilian(1,450,1000); civilian(2,450,1000); civilian(3,300,1000)
+api.Register(2,1); api.Register(1,1)
+api.Step(false,1)
+local first=created[1]
+assert(first and units[first].target==1,'stable tie-break targets registered city refugees only')
+assert(units[first].flags==74,'allow Gaia shots while retaining terrain avoidance')
+assert(units[first].moveState==0 and units[first].fireState==0,'guard must hold position and avoid automatic targets')
+api.Step(false,1)
+assert(#created==1,'stationary guards must survive ordinary updates')
+units[1].cloaked=true; api.Step(false,1)
+assert(units[first].target==2)
+units[2].visible=false; api.Step(false,1)
+assert(not units[first].target,'hidden and unrelated civilian traffic must not be targeted')
+units[1].cloaked=false; units[1].x=2000; api.Step(false,1)
+assert(not units[first].target,'guard must not chase distant refugees')
+units[1].x=450; units[1].team=1; api.Step(false,1)
+assert(not units[first].target,'captured refugee must leave checkpoint registry')
+units[2].visible=true
+units[first].dead=true; api.UnitDestroyed(first); api.Step(false,1)
+local replacement=created[2]
+assert(replacement and units[replacement].target==2,'destroyed guard must be replaced')
+
+exits[1][2]=2000; units[2].z=2000; api.Step(false,1)
+assert(#created==2 and units[replacement].move[3]~=904 and not units[replacement].target,
+    'exit changes must relocate the existing guard before firing')
+units[replacement].x=units[replacement].move[1]
+units[replacement].z=units[replacement].move[3]
+api.Step(false,1); assert(units[replacement].target==2)
+
+civilian(4,3600,1000); api.Register(4,2); api.Step(false,1)
+local second=created[3]
+assert(second and units[second].target==4,'each active escape point needs a guard')
+units[second].team=1; api.Step(false,1)
+assert(not units[second].dead and units[second].flags==64 and #created==4,
+    'captured guards must be released with normal weapon settings and replaced')
+api.UnitDestroyed(4); units[4].dead=true; api.Step(false,1)
+assert(units[created[4]].dead,'inactive checkpoints must be removed')
+api.Step(true,1)
+assert(units[replacement].dead and not units[replacement].target,'peace must stand down guards')
+local count=#created; api.Step(true,1); assert(#created==count)
+blocked=true; api.Step(false,1); assert(#created==count,'never spawn in obstructed terrain')
+blocked=false; api.Step(false,1)
+assert(#created==count+1 and not units[created[#created]].target,
+    'retry placement, but do not retain refugees across peace')
+api.StandDown()
+print('PASS: wartime guards, explicit Gaia fire, replacement, relocation, visibility, ownership and peace')
+
+-- Exercise the existing civilian evacuation callback with an already-converted
+-- refugee; peacetime trauma still uses this callback but must not register.
+local f=assert(io.open('luarules/gadgets/game_civilians.lua'))
+local source=f:read('*a'); f:close()
+local travel=assert(source:match('(function travelInWarTimes%([^\n]*\n.-\nend)'))
+local registrations=0
+local env={
+    GG={GlobalGameState='war',RefugeeExitGuards={Register=function(id,index)
+        assert(id==7 and index==2); registrations=registrations+1
+    end}},
+    GameConfig={game={states={normal='normal'}}}, maRa=function() return false end,
+    getEscapePoint=function() return 4000,1000 end,
+    spGetGroundHeight=function() return 10 end,
+    distanceUnitToPoint=function() return 500 end,
+    Command=function() end,
+}
+setmetatable(env,{__index=_G})
+if setfenv then setfenv(assert(loadstring(travel)),env)()
+else assert(load(travel,'travel','t',env))() end
+local pack={boolRefugee=true,CivilianEscapeIndex=2}
+env.travelInWarTimes(1,60,pack,0,7); assert(registrations==1)
+env.GG.GlobalGameState='normal'
+env.travelInWarTimes(1,120,pack,0,7); assert(registrations==1)
+print('PASS: city traffic joins wartime checkpoints without changing peacetime trauma travel')
+
+-- Load the whole refugee gadget and drive its real frame callback. The first
+-- truck enters in peace; the second originates in the city after war starts.
+local streamUnits, streamID, peaceTruck, cityTruck = {}, 200
+local game={mapSizeX=4000,mapSizeZ=4000}
+local state={GlobalGameState='normal',Objectives={},BuildingTable={[9]={x=3600,z=2000}}}
+local S={}
+for k,v in pairs(Spring) do S[k]=v end
+S.ValidUnitID=function(id) return streamUnits[id]~=nil end
+S.GetUnitIsDead=function(id) return streamUnits[id].dead end
+S.GetUnitTeam=function() return 0 end
+S.GetUnitDefID=function() return 2 end
+S.GetUnitPosition=function(id) local u=streamUnits[id];return u.x,10,u.z end
+S.GetUnitIsCloaked=function() return false end
+S.GetUnitLosState=function() return {los=true} end
+S.GetUnitWeaponState=function() return 0 end
+S.SetUnitWeaponState=function() end
+S.GiveOrderToUnit=function() end
+S.SetUnitTarget=function(id,target,manual,user)
+    if target then assert(manual==false and user==true) end
+    streamUnits[id].target=target
+end
+S.DestroyUnit=function(id) streamUnits[id].dead=true end
+S.SetUnitTooltip=function() end
+S.SetUnitMoveGoal=function() end
+S.GetUnitEstimatedPath=function() return {} end
+S.CreateUnit=function(name,x,y,z)
+    streamID=streamID+1;streamUnits[streamID]={name=name,x=x,z=z}
+    if name~='ground_tank_day' then
+        if not peaceTruck then peaceTruck=streamID else cityTruck=streamID end
+    end
+    return streamID
+end
+local function noTypes() return {} end
+local E={gadget={},gadgetHandler={IsSyncedCode=function() return true end},Spring=S,
+    Game=game,GG=state,CMD=CMD,UnitDefs={[1]={maxWeaponRange=650}},
+    getGameConfig=function() return {game={culture='arabic',states={normal='normal'}}} end,
+    getUnitDefNames=function() return {ground_tank_day={id=1}} end,
+    getCultureUnitModelTypes=noTypes,getLoadAbleTruckTypes=noTypes,getRefugeeAbleTruckTypes=noTypes,
+    getMilitarySpawnExitTypes=noTypes,getRefugeeSpawnExitTypes=noTypes,
+    getSpawnedMilitaryUnitTypeTable=function() return {'ground_tank_day'} end,
+    getDetermenisticMapHash=function() return 0 end,
+    randDict=function(t) return next(t) end, maRa=function() return false end,
+    getCountryByCulture=function() return 'test' end,randSign=function() return 1 end,
+    Command=function() end,distance=function() return 100 end,
+    distanceUnitToPoint=function() return 1000 end,
+    count=function(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end,
+    foreach=function(t,...)
+        local callbacks={...}
+        for _,id in pairs(t) do
+            for _,fn in ipairs(callbacks) do id=fn(id);if not id then break end end
+        end
+    end,
+    -- Stable RNG: initialization creates exits at the middle of each edge.
+    math=setmetatable({random=function(a,b) if b==1000 then return 500 end;return a end},{__index=math}),
+}
+E.getRefugeePoint=function(index)
+    if index==1 then return 25,2000 end
+    if index==2 then return 4000,2000 end
+    if index==3 then return 2000,25 end
+    return 2000,4000
+end
+E.VFS={Include=function(path)
+    if path=='luarules/gadgets/include/refugee_exit_guards.lua' then return controller end
+end}
+setmetatable(E,{__index=_G})
+f=assert(io.open('luarules/gadgets/game_refugees.lua'));source=f:read('*a');f:close()
+if setfenv then setfenv(assert(loadstring(source)),E)()
+else assert(load(source,'refugees','t',E))() end
+E.gadget:Initialize();E.gadget:GameFrame(60)
+assert(streamID==201 and peaceTruck and not cityTruck,'peacetime must only spawn its ordinary refugee truck')
+-- Put that incoming truck alongside the next city refugee to prove that only
+-- the latter is selected, even though the peacetime truck has the lower ID.
+streamUnits[peaceTruck].x=3600;streamUnits[peaceTruck].z=2000
+state.GlobalGameState='war';E.gadget:GameFrame(120)
+assert(cityTruck and streamID==203 and streamUnits[203].target==cityTruck,
+    'wartime checkpoint must shoot city-origin refugees, not the incoming peace stream')
+state.GlobalGameState='normal';E.gadget:GameFrame(180)
+assert(streamUnits[203].dead and not streamUnits[203].target,'real frame callback must stand down in peace')
+E.gadget:Shutdown();assert(not state.RefugeeExitGuards)
+print('PASS: full refugee gadget preserves peace stream, selects city-origin war refugees and stands down')
