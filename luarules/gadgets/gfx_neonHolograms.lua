@@ -135,7 +135,7 @@ if (gadgetHandler:IsSyncedCode()) then
 		if frame > frameGameStart then  
             updateDataFromEnvironments()
             _G.NeonHologramPieces = GG.VisibleUnitPieces
-            if count(neonUnitDataTransfer) > 0 then
+            if next(neonUnitDataTransfer) ~= nil then
                 --echo("gadget:GameFrame:gfx_neonHolograms.lua "..frame)
                 local VisibleUnitPieces = GG.VisibleUnitPieces   
                 if VisibleUnitPieces then

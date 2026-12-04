@@ -97,6 +97,7 @@ local selectedUnits = Spring.GetSelectedUnits()
 local selectedUnitsCount = Spring.GetSelectedUnitsCount()
 local trackedUnits = {}
 local worldDialogueCache = {}
+local markerLabelCache = {}
 WG.ObservedCivilianUnits = trackedUnits
 local trackKey = 111 --'O'
 local untrackKey = 127 --'DELETE'
@@ -148,6 +149,7 @@ local function untrackUnit(unitID)
   if not trackedUnits[unitID] then return end
   trackedUnits[unitID] = nil
   worldDialogueCache[unitID] = nil
+  markerLabelCache[unitID] = nil
   trackedUnitsCount = math.max(0, trackedUnitsCount - 1)
   setUntrackedUnit(unitID)
 end
@@ -195,6 +197,7 @@ function widget:KeyRelease(key)
    for id in pairs(trackedUnits) do setUntrackedUnit(id) end
    trackedUnits = {}
    worldDialogueCache = {}
+   markerLabelCache = {}
    WG.ObservedCivilianUnits = trackedUnits
    trackedUnitsCount = 0
   end		
@@ -205,6 +208,7 @@ function widget:UnitDestroyed(id)
   if trackedUnits[id] then
     trackedUnits[id]=nil
     worldDialogueCache[id]=nil
+    markerLabelCache[id]=nil
     trackedUnitsCount=math.max(0,trackedUnitsCount-1)
   end
 end
@@ -322,7 +326,17 @@ end
 
 local function DrawSuspectMarker(yshift, designator, name, unitID)
 
-  local maxstringlength = math.max(math.max(string.len(designator),string.len(name)),iconsizeX)*2
+  local label = markerLabelCache[unitID]
+  if not label or label.designator ~= designator or label.name ~= name then
+    label = {
+      designator = designator, name = name,
+      width = math.max(math.max(string.len(designator), string.len(name)), iconsizeX)*2,
+      heading = "\255\0\0\0◪ " .. string.upper(designator),
+      caption = "\255\0\255\0⧉⬚ " .. string.upper(name),
+    }
+    markerLabelCache[unitID] = label
+  end
+  local maxstringlength = label.width
   glColor(baseWhite)
   glRect(-1, maxstringlength+ iconsizeX/2, 1, 0)
   glTranslate(0,yshift,0)
@@ -335,9 +349,9 @@ local function DrawSuspectMarker(yshift, designator, name, unitID)
   glColor(baseBlack)
   gl.BeginText ( ) 
   glColor(baseBlack)
-  gl.Text ("\255\0\0\0◪ "..string.upper(designator), -iconsizeX+2, iconsizeZ*0.9, textSize*3.75 , "lto" ) 
+  gl.Text (label.heading, -iconsizeX+2, iconsizeZ*0.9, textSize*3.75 , "lto" )
   glColor(suspectCol)
-  gl.Text ("\255\0\255\0⧉⬚ "..string.upper(name), -iconsizeX+2, -iconsizeZ*0.3, textSize*1.5 , "lto" ) 
+  gl.Text (label.caption, -iconsizeX+2, -iconsizeZ*0.3, textSize*1.5 , "lto" )
   gl.EndText()
   -- Use the same translated billboard so speech stays attached beneath this
   -- marker as the civilian moves and as the camera zooms/rotates.
