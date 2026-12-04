@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 local controller = dofile('luarules/gadgets/include/refugee_exit_guards.lua')
 local units, created, nextID, blocked = {}, {}, 100, false
 local exits = {{25,1000},{4000,1000},{1000,25},{1000,4000}}
@@ -116,6 +117,7 @@ local env={
     Command=function() end,
 }
 setmetatable(env,{__index=_G})
+travel=withApiCaches(source,travel)
 if setfenv then setfenv(assert(loadstring(travel)),env)()
 else assert(load(travel,'travel','t',env))() end
 local pack={boolRefugee=true,CivilianEscapeIndex=2}

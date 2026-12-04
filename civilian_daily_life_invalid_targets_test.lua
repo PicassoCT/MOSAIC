@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Lua 5.1 standalone regression for the civilian GameFrame error at frame 300.
 -- Run from repository root: lua tests/civilian_daily_life_invalid_targets_test.lua
 local function read(path)
@@ -13,7 +14,7 @@ end
 local function section(source,first,last)
     local a=assert(source:find(first,1,true))
     local b=assert(source:find(last,a+#first,true))
-    return source:sub(a,b-1)
+    return withApiCaches(source, source:sub(a,b-1))
 end
 
 local units={

@@ -1,10 +1,11 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Exercise the production synced API and unsynced receiver with the same wire args.
 local f=assert(io.open('luarules/gadgets/gfx_neonHolograms.lua'))
 local source=f:read('*a');f:close()
 local function section(first,last)
     local a=assert(source:find(first,1,true))
     local b=assert(source:find(last,a+#first,true))
-    return source:sub(a,b-1)
+    return withApiCaches(source, source:sub(a,b-1))
 end
 local receiver=assert(loadstring('local objectiveRadiancePieces={}\n'..
     section('    local function setObjectiveRadiancePiece(', '    local function setUnitNeonLuaDraw(')..

@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Lua 5.1+: distance lifecycle, native script animation, and shared neon protocol.
 unpack = unpack or table.unpack
 local catalog = dofile('scripts/lib_truck_parade_payloads.lua')
@@ -242,7 +243,7 @@ check('late join, parade suppression, LOS and cloaking share the draw and cascad
     local source=file:read('*a'); file:close()
     local function section(a,b)
         local start=assert(source:find(a,1,true)); local finish=assert(source:find(b,start+#a,true))
-        return source:sub(start,finish-1)
+        return withApiCaches(source, source:sub(start,finish-1))
     end
     local body='local neonUnitTables,UnitUnitDefIDMap={},{}; local counterNeonUnits=0; '..
         'local neonSnapshotPending,objectiveSnapshotPending=true,false; local objectiveRadiancePieces={}\n'..

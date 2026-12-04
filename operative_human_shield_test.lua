@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Run through run.sh against the game checkout with Lua 5.1+.
 -- Actual synced gadget: Antagon-only capture, native command acceptance,
 -- mixed weapons, car/arena lifecycle, cleanup and speed composition.
@@ -642,7 +643,7 @@ end
 local function section(text, first, following)
     local a = assert(text:find(first, 1, true), first)
     local b = assert(text:find(following, a + #first, true), following)
-    return text:sub(a, b - 1)
+    return withApiCaches(text, text:sub(a, b - 1))
 end
 local function execute(text, env)
     setmetatable(env, {__index = _G})

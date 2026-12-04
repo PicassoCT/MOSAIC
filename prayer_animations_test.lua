@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Run from the repository root: lua tests/prayer_animations_test.lua
 local function read(path)
     local file = assert(io.open(path))
@@ -111,7 +112,7 @@ for _, culture in ipairs({"arabic", "international"}) do
             end},
             math={random=function(_, high) if high==10 then return roll end; return 1 end},
             Spring={PlaySoundFile=function(path) sounds[#sounds+1]=path end}}
-        local update = compile(selection .. "\nreturn updatePrayerCall", e)()
+        local update = compile(withApiCaches(sunshine, selection .. "\nreturn updatePrayerCall"), e)()
         update(1); update(32)
         if empty then
             assert(#sounds == 0 and e.GG.ActivePrayerCall == nil)

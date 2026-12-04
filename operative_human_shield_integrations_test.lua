@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Run through run.sh against the game checkout with Lua 5.1+.
 -- Exercise the actual impact/interrogation and city-traffic entry points. The
 -- narrow chunks keep unrelated projectile setup and city generation out of the
@@ -12,7 +13,7 @@ end
 local function between(text, first, following)
     local a = assert(text:find(first, 1, true), first)
     local b = assert(text:find(following, a + #first, true), following)
-    return text:sub(a, b - 1)
+    return withApiCaches(text, text:sub(a, b - 1))
 end
 local function run(text, env)
     setmetatable(env, {__index = _G})
@@ -135,7 +136,7 @@ local internal = between(civilians, 'function startInternalBehaviourOfState(', '
 local travel = between(civilians, 'function travellFunction(', 'function getTargetNodeInWalkingDistance(')
 local arrivals = between(civilians, 'function issueArrivedUnitsCommands(', 'function decimateArrivedCivilians(')
 local decimate = assert(civilians:match('(function decimateArrivedCivilians%([%s%S]-\nend)'))
-run(heldHelper .. travel .. arrivals .. decimate .. '\n' .. internal .. '\npassenger = isCivilianPassenger', city)
+run(withApiCaches(civilians, heldHelper .. travel .. arrivals .. decimate .. '\n' .. internal .. '\npassenger = isCivilianPassenger'), city)
 assert(not city.passenger('10') and not city.passenger(0/0) and not city.passenger({}),
     'invalid IDs do not reach a native transporter query')
 local pack = {unitID = 10, myTeam = 0, stuckCounter = 99, currPos = {0, 0, 0}}

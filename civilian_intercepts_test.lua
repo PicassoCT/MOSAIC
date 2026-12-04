@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Execute the actual dispatcher and social-engineering scan, including their
 -- integration: tagging a reserved civilian alone is not a successful takeover.
 local function read(path) local f=assert(io.open(path));local s=f:read('*a');f:close();return s end
@@ -47,7 +48,7 @@ local function fixture()
     G.HumanShield={IsHostage=function(id) return f.units[id].held==true end}
     G.CivilianGatherings={OwnsUnit=function(_,id) return id==11 or id==14 or id==16 end}
     G.CityParade={OwnsUnit=function(_,id) return id==12 end}
-    run(source:sub(first,last-1),env)
+    run(withApiCaches(source, source:sub(first,last-1)),env)
     G.StartCivilianBehaviour=env.startInternalBehaviourOfState
     local icon=read('scripts/socialEngineeringScript.lua')
     run(icon:sub((assert(icon:find('function socialEngineeringPosWriteUp()',1,true)))),env)

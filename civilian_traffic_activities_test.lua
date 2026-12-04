@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Real traffic controller and road geometry; engine commands/physics are spies.
 local function loadEnv(path,env)
     local f=assert(loadfile(path))
@@ -190,7 +191,7 @@ e.GG.UnitArrivedAtTarget={}
 local f=assert(io.open("luarules/gadgets/game_civilians.lua"));local source=f:read("*a");f:close()
 local function section(first,last)
     local a=assert(source:find(first,1,true));local b=assert(source:find(last,a+#first,true))
-    return source:sub(a,b-1)
+    return withApiCaches(source, source:sub(a,b-1))
 end
 local code=section("local metaStuckDetection =", "CivilianInternalDebugStateStartTabel =")
     ..section("function packStep(","function getTargetNodeInWalkingDistance(")

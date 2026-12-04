@@ -1,8 +1,7 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Execute the production pool and the actual shooting-triggered spawn branch.
 local f=assert(io.open('luarules/gadgets/game_ProjectileImpacts.lua'))
 local source=f:read('*a'):gsub('\r','');f:close()
--- Preserve the production cache when executing this fragment outside its gadget.
-local cachedDeadCheck=source:match('local spGetUnitIsDead%s*=%s*Spring%.GetUnitIsDead') or ''
 local pool=assert(source:match('(    local MAX_SHOT_BIRD_SWARMS.-)    function gadget:ProjectileCreated'))
 local trigger=assert(source:match('(        if loudLongRangeWeaponTypes%[projWeaponDefID%] and GG.GlobalGameState.-)    coolDownTimerCrowsInFrame'))
 local compile=loadstring or load
@@ -40,7 +39,7 @@ genericCallUnitFunctionPassArgs=function(id,name,args)
 end
 local function reload()
     gadget={}
-    assert(compile(cachedDeadCheck..'\n'..pool..'\nfunction fire(proID,proOwnerID,projWeaponDefID)\n'..trigger))()
+    assert(compile(withApiCaches(source, pool..'\nfunction fire(proID,proOwnerID,projWeaponDefID)\n'..trigger)))()
 end
 local function shoot()
     house=house+1;coastal=not coastal;fire(1,2,1)

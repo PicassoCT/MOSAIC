@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Lua 5.1+: run from the repository root. Exercise the production selector,
 -- loader callback, inherited UnitDef and complete unitscript with engine mocks.
 local function loadEnv(path, env)
@@ -64,8 +65,8 @@ local function loaderFixture(hasServiceDefinition)
     end
     env.Spring.Echo = noop
     local source=read('luarules/gadgets/game_civilians.lua')
-    run(callback(source,'attachPayload'),env)
-    run(callback(source,'loadTruck'),env)
+    run(withApiCaches(source,callback(source,'attachPayload')),env)
+    run(withApiCaches(source,callback(source,'loadTruck')),env)
     f.load=function(name) return env.loadTruck(10,name or 'truckpayload') end
     f.reload=function() env.servicePayloadSelector=catalog.newSelector(options) end
     return f

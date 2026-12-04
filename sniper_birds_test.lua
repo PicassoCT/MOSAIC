@@ -1,3 +1,4 @@
+local withApiCaches = dofile("tests/fixtures/gadget_api_caches.lua")
 -- Exercise the production weapon selection, projectile trigger and swarm script.
 local function source(path)
     local f=assert(io.open(path));local s=f:read('*a');f:close();return s:gsub('\r','')
@@ -25,7 +26,7 @@ Spring={GetProjectilePosition=function() return 10,120,10 end,
  GetUnitHeight=function() return 180 end,
  CreateUnit=function(name,x,y,z) spawned[#spawned+1]={name=name,y=y};return 99 end}
 genericCallUnitFunctionPassArgs=function(id,name,args) called={id,name,args} end
-assert(compile('function fire(proID,proOwnerID,projWeaponDefID)\n'..trigger))()
+assert(compile(withApiCaches(impacts, 'function fire(proID,proOwnerID,projWeaponDefID)\n'..trigger)))()
 fire(500,1,1);assert(#spawned==1 and spawned[1].name=='ravenswarm' and spawned[1].y==180)
 assert(registered==99)
 assert(called[1]==99 and called[2]=='setShotNearby' and called[3].x==10)
