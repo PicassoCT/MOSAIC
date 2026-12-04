@@ -34,16 +34,27 @@ local CruiseMissileAntiArmorWDefID = WeaponDefNames["cm_antiarmor"].id
 local TruckTypeTable = getTruckTypeTable(UnitDefs)
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetFeaturePosition = Spring.GetFeaturePosition
+local spGetGameFrame = Spring.GetGameFrame
+local spGetProjectilePosition = Spring.GetProjectilePosition
+local spSetProjectileTarget = Spring.SetProjectileTarget
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetProjectileOwnerID = Spring.GetProjectileOwnerID
+local spCreateUnit = Spring.CreateUnit
+local spGetUnitTeam Spring.GetUnitTeam
+
+
+
 local UNIT_TARGETTYPE = string.byte('u')
 
 onImpact = {
     [CruiseMissileAirstrikeWDefID] = function(projID, tx, ty, tz)
-        Spring.SetProjectileTarget(projID, tx, Spring.GetGroundHeight(tx, tz), tz)
+        spSetProjectileTarget(projID, tx, spGetGroundHeight(tx, tz), tz)
     end,
 
     [CruiseMissileTransportWDefID] = function(projID, tx, ty, tz)     
-        px, py, pz = Spring.GetProjectilePosition(projID)
-        projectileParent = Spring.GetProjectileOwnerID (projID)
+        px, py, pz = spGetProjectilePosition(projID)
+        projectileParent = spGetProjectileOwnerID(projID)
         if projectileParent and  GG.CruiseMissileTransport and  GG.CruiseMissileTransport[projectileParent]  then
                 stat = GG.CruiseMissileTransport[projectileParent]
                 stat.pos.x = px
@@ -63,16 +74,16 @@ onImpact = {
             end           
         else
             if projectileParent then
-                Spring.CreateUnit("air_parachut_dropdrone",px,py+50,pz, 0, Spring.GetUnitTeam(projectileParent))
-                Spring.CreateUnit("air_parachut_dropdrone",px,py+50,pz, 0, Spring.GetUnitTeam(projectileParent))
+                spCreateUnit("air_parachut_dropdrone",px,py+50,pz, 0, spGetUnitTeam(projectileParent))
+                spCreateUnit("air_parachut_dropdrone",px,py+50,pz, 0, spGetUnitTeam(projectileParent))
             end
         end
-        Spring.SetProjectileTarget(projID, tx, Spring.GetGroundHeight(tx, tz)+ 2000, tz)
+        spSetProjectileTarget(projID, tx, spGetGroundHeight(tx, tz)+ 2000, tz)
         delayedKillProjectile(projID, 1000)    
     end,
 
     [CruiseMissileAntiArmorWDefID] = function(projID, tx, ty, tz)
-        Spring.SetProjectileTarget(projID, tx, Spring.GetGroundHeight(tx, tz),  tz)
+       spSetProjectileTarget(projID, tx, spGetGroundHeight(tx, tz),  tz)
     end,
 }
 
@@ -238,7 +249,7 @@ function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
         redirectedProjectiles[proID] = proWeaponDefID
 
         local tx, ty, tz = getProjectileTargetXYZ(proID)
-        local x, y, z = Spring.GetUnitPosition(proOwnerID)
+        local x, y, z = spGetUnitPosition(proOwnerID)
         local resolution = 10
         local preCog = 1
         redirectList = {orgX=tx, orgY=ty, orgZ= tz}
@@ -303,7 +314,7 @@ function getProjectileTargetXYZ(proID)
         return target[1], target[2], target[3]
     end
     if targetTypeInt == string.byte("u") then
-        return Spring.GetUnitPosition(target)
+        return spGetUnitPosition(target)
     end
     if targetTypeInt == string.byte("f") then
         return Spring.GetFeaturePosition(target)
