@@ -48,6 +48,7 @@ local screenY = (vsy*centerPosY) + (screenHeight/2)
   
 local spIsGUIHidden = Spring.IsGUIHidden
 
+local glColor = gl.Color
 
 
 local glCreateList = gl.CreateList
@@ -169,7 +170,7 @@ function DrawSidebar(x,y,width,height)
 	local fontOffsetX	= versionOffsetX
 	
 	-- background
-	gl.Color(0.7,0.5,0.15,0.14)
+	glColor(0.7,0.5,0.15,0.14)
 	RectRound(x,y-height,x+width,y,2.5*widgetScale)
 	
 	-- version links
@@ -244,7 +245,7 @@ function DrawTextarea(x,y,width,height,scrollbar)
 			scrollbarPos             = scrollbarPos + ((startLine-1) / totalChangelogLines) * scrollbarPosHeight	-- correct position taking position bar height into account
 
 			-- background
-			gl.Color(scrollbarBackgroundColor)
+			glColor(scrollbarBackgroundColor)
 			RectRound(
 				x+width-scrollbarMargin-scrollbarWidth,
 				scrollbarBottom-(scrollbarWidth-scrollbarPosWidth),
@@ -253,7 +254,7 @@ function DrawTextarea(x,y,width,height,scrollbar)
 				scrollbarWidth/2
 			)
 			-- bar
-			gl.Color(scrollbarBarColor)
+			glColor(scrollbarBarColor)
 			RectRound(
 				x+width-scrollbarMargin-scrollbarWidth + (scrollbarWidth - scrollbarPosWidth),
 				scrollbarPos,
@@ -336,22 +337,22 @@ function DrawWindow()
 	
 	-- background
 	if WG['guishader'] then
-		gl.Color(0,0,0,0.8)
+		glColor(0,0,0,0.8)
 	else
-		gl.Color(0,0,0,0.85)
+		glColor(0,0,0,0.85)
 	end
 	RectRound(x-bgMargin,y-screenHeight-bgMargin,x+screenWidth+bgMargin,y+bgMargin,8, 0,1,1,1)
 	-- content area
-	gl.Color(0.33,0.33,0.33,0.15)
+	glColor(0.33,0.33,0.33,0.15)
 	RectRound(x,y-screenHeight,x+screenWidth,y,5.5)
 	
 	-- title
     local title = "Changelog"
 	local titleFontSize = 18
 	if WG['guishader'] then
-		gl.Color(0,0,0,0.8)
+		glColor(0,0,0,0.8)
 	else
-		gl.Color(0,0,0,0.85)
+		glColor(0,0,0,0.85)
 	end
     titleRect = {x-bgMargin, y+bgMargin, x+(font2:GetTextWidth(title)*titleFontSize)+27-bgMargin, y+37}
 	RectRound(titleRect[1], titleRect[2], titleRect[3], titleRect[4], 8, 1,1,0,0)
@@ -449,9 +450,9 @@ function widget:DrawScreen()
 				local y2 = textY+yOffsetDown
 				if IsOnRect(x, y, x1, y1, x2, y2) then
 					if pressed then
-						gl.Color(1,0.93,0.75,0.23)
+						glColor(1,0.93,0.75,0.23)
 					else
-						gl.Color(1,0.93,0.75,0.15)
+						glColor(1,0.93,0.75,0.15)
 					end
 					RectRound(x1, y1, x2, y2, 3*widgetScale)
 					break;

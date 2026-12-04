@@ -48,6 +48,7 @@ controllCommand_window_positionY = "70%"
 
 ---------------------------------------------------------------------------------------
 
+local spGetSelectedUnits = Spring.GetSelectedUnits
 
 
 if not WG.SelectedCommand then WG.SelectedCommand ={} end
@@ -81,7 +82,7 @@ genericStateTriColor = {
 }
 
 function ActionCommand(self, x, y, button, mods) 
-		selectedUnits = Spring.GetSelectedUnits()
+		selectedUnits = spGetSelectedUnits()
 		if not selectedUnits  or type(selectedUnits) ~= "table" or type(selectedUnits[1]) ~= "number" then Spring.Echo("Abort ActionCommand" );return end
 	
 		local index = Spring.GetCmdDescIndex(self.cmdID)
@@ -109,7 +110,7 @@ function StateCommand(self, x, y, button, mods)
   if boolOverrideShiftOn == true then mods.shift = boolOverrideShiftOn end
 
 
-	selectedUnits = Spring.GetSelectedUnits()
+	selectedUnits = spGetSelectedUnits()
 	if not selectedUnits  or type(selectedUnits) ~= "table" or type(selectedUnits[1]) ~= "number" then return end
 	
 	states = Spring.GetUnitStates(selectedUnits[1])	
@@ -621,7 +622,7 @@ end
 
 function widget:CommandsChanged()
 	updateRequired = true -- the active cmd descs haven't changed yet; wait until the next widget:Update
-	selectedUnits= Spring.GetSelectedUnits()
+	selectedUnits= spGetSelectedUnits()
 	if not selectedUnits or #selectedUnits < 1 then
 		forAllButtonsDo(function(self) self:SetSelectable(false); self:SetSelected(false); return self; end)
 	end

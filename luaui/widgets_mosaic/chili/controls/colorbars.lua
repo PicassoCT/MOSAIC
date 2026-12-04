@@ -35,6 +35,7 @@ end
 
 local glRect     = gl.Rect
 local glColor    = gl.Color
+local glBeginEnd = gl.BeginEnd
 
 function Colorbars:DrawControl()
   local barswidth  = self.width - (self.height + 4)
@@ -63,7 +64,7 @@ function Colorbars:DrawControl()
   glColor(self.color)
   glRect(barswidth + 2,self.height,self.width - 2,0)
 
-  gl.BeginEnd(GL.TRIANGLE_STRIP, theme.DrawBorder_, barswidth + 2,0,self.width - barswidth - 4,self.height, 1, self.borderColor, self.borderColor2)
+  glBeginEnd(GL.TRIANGLE_STRIP, theme.DrawBorder_, barswidth + 2,0,self.width - barswidth - 4,self.height, 1, self.borderColor, self.borderColor2)
 end
 
 --//=============================================================================

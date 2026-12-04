@@ -27,6 +27,7 @@ local autofocusFocalLength = 0.03		-- Autofocus Focal Length
 -----------------------------------------------------------------
 
 local spGetCameraPosition   = Spring.GetCameraPosition
+local spGetMouseState       = Spring.GetMouseState
 local diag = math.diag
 
 local glCopyToTexture = gl.CopyToTexture
@@ -439,7 +440,7 @@ function widget:DrawScreenEffects()
 	glCopyToTexture(screenTex, 0, 0, 0, 0, vsx, vsy) -- the original screen image
 	glCopyToTexture(depthTex, 0, 0, 0, 0, vsx, vsy) -- the original screen image
 
-	local mx, my = Spring.GetMouseState()
+	local mx, my = spGetMouseState()
 
 	glUseShader(dofShader)
 		glUniform(distanceLimitsLoc, gl.GetViewRange())

@@ -32,6 +32,7 @@ local CruiseMissileAntiArmorWDefID = WeaponDefNames["cm_antiarmor"].id
  
 
 local TruckTypeTable = getTruckTypeTable(UnitDefs)
+local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDefID = Spring.GetUnitDefID
 local UNIT_TARGETTYPE = string.byte('u')
 
@@ -236,7 +237,7 @@ function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
         redirectedProjectiles[proID] = proWeaponDefID
 
         local tx, ty, tz = getProjectileTargetXYZ(proID)
-        local x, y, z = Spring.GetUnitPosition(proOwnerID)
+        local x, y, z = spGetUnitPosition(proOwnerID)
         local resolution = 10
         local preCog = 1
         redirectList = {orgX=tx, orgY=ty, orgZ= tz}
@@ -301,7 +302,7 @@ function getProjectileTargetXYZ(proID)
         return target[1], target[2], target[3]
     end
     if targetTypeInt == string.byte("u") then
-        return Spring.GetUnitPosition(target)
+        return spGetUnitPosition(target)
     end
     if targetTypeInt == string.byte("f") then
         return Spring.GetFeaturePosition(target)

@@ -43,6 +43,7 @@ ShockWave.Default = {
 -----------------------------------------------------------------------------------------------------------------
 -----------------------------------------------------------------------------------------------------------------
 
+local glUniform   = gl.Uniform
 local glUseShader = gl.UseShader
 local glCallList  = gl.CallList
 local glMultiTexCoord = gl.MultiTexCoord
@@ -169,7 +170,7 @@ end
 
 function ShockWave.ViewResize()
   gl.UseShader(warpShader)
-    gl.Uniform(screenLoc,1/vsx,1/vsy)
+    glUniform(screenLoc,1/vsx,1/vsy)
   gl.UseShader(0)
 end
 

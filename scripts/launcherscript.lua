@@ -24,6 +24,7 @@ stepHeight = rocketHeigth / GameConfig.military.launcher.readySteps
 rocket= piece"Step1"
 payLoadTypes= getLaunchablePayloadTypes(UnitDefs)
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitTeam = Spring.GetUnitTeam
 
 function moveRocketToPos(height,speed)
     Move(RocketAttach, upaxis, height, speed)
@@ -229,7 +230,7 @@ function workCycle()
 end
 
 function script.Killed(recentDamage, _)
-    myTeamID = Spring.GetUnitTeam(unitID)
+    myTeamID = spGetUnitTeam(unitID)
     x,y,z = Spring.GetUnitPosition(unitID)
     if GG.Launchers[teamID][unitID] then 
         if GG.Launchers[teamID][unitID].payload then

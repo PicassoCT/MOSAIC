@@ -53,6 +53,7 @@ local GL_BACK = GL.BACK
 local GL_FRONT = GL.FRONT
 local glCulling = gl.Culling
 local glUnit = gl.Unit
+local glUniform = gl.Uniform
 local glColor = gl.Color
 local glMultiTexCoord = gl.MultiTexCoord
 
@@ -61,7 +62,7 @@ local glMultiTexCoord = gl.MultiTexCoord
 
 function UnitJitter:BeginDrawDistortion()
   gl.UseShader(warpShader)
-  gl.Uniform(timerUniform,  Spring.GetGameSeconds()*0.1 - 0.5 )
+  glUniform(timerUniform,  Spring.GetGameSeconds()*0.1 - 0.5 )
   --gl.PolygonOffset(0,-1)
   lastCullFace = GL_FRONT
   gl.Culling(GL_FRONT)

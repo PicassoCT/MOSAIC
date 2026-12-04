@@ -38,6 +38,7 @@ local glTranslate = gl.Translate
 local glResetState = gl.ResetState
 local glResetMatrices = gl.ResetMatrices
 local glDepthTest = gl.DepthTest
+local glVertex = gl.Vertex
 local glBeginEnd = gl.BeginEnd
 local glCallList = gl.CallList
 local glDeleteList = gl.DeleteList
@@ -128,57 +129,57 @@ local function Rect(px,py,sx,sy,c,scale)
 end
 
 local function DrawRectRound(px,py,sx,sy,cs)
-	gl.Vertex(px+cs, py, 0)
-	gl.Vertex(sx-cs, py, 0)
-	gl.Vertex(sx-cs, sy, 0)
-	gl.Vertex(px+cs, sy, 0)
+	glVertex(px+cs, py, 0)
+	glVertex(sx-cs, py, 0)
+	glVertex(sx-cs, sy, 0)
+	glVertex(px+cs, sy, 0)
 	
-	gl.Vertex(px, py+cs, 0)
-	gl.Vertex(px+cs, py+cs, 0)
-	gl.Vertex(px+cs, sy-cs, 0)
-	gl.Vertex(px, sy-cs, 0)
+	glVertex(px, py+cs, 0)
+	glVertex(px+cs, py+cs, 0)
+	glVertex(px+cs, sy-cs, 0)
+	glVertex(px, sy-cs, 0)
 	
-	gl.Vertex(sx, py+cs, 0)
-	gl.Vertex(sx-cs, py+cs, 0)
-	gl.Vertex(sx-cs, sy-cs, 0)
-	gl.Vertex(sx, sy-cs, 0)
+	glVertex(sx, py+cs, 0)
+	glVertex(sx-cs, py+cs, 0)
+	glVertex(sx-cs, sy-cs, 0)
+	glVertex(sx, sy-cs, 0)
 
 	-- top left
 	if py <= 0 or px <= 0 then
-		gl.Vertex(px, py, 0)
+		glVertex(px, py, 0)
 	else
-		gl.Vertex(px+cs, py, 0)
+		glVertex(px+cs, py, 0)
 	end
-	gl.Vertex(px+cs, py, 0)
-	gl.Vertex(px+cs, py+cs, 0)
-	gl.Vertex(px, py+cs, 0)
+	glVertex(px+cs, py, 0)
+	glVertex(px+cs, py+cs, 0)
+	glVertex(px, py+cs, 0)
 	-- top right
 	if py <= 0 or sx >= vsx then
-		gl.Vertex(sx, py, 0)
+		glVertex(sx, py, 0)
 	else
-		gl.Vertex(sx-cs, py, 0)
+		glVertex(sx-cs, py, 0)
 	end
-	gl.Vertex(sx-cs, py, 0)
-	gl.Vertex(sx-cs, py+cs, 0)
-	gl.Vertex(sx, py+cs, 0)
+	glVertex(sx-cs, py, 0)
+	glVertex(sx-cs, py+cs, 0)
+	glVertex(sx, py+cs, 0)
 	-- bottom left
 	if sy >= vsy or px <= 0 then
-		gl.Vertex(px, sy, 0)
+		glVertex(px, sy, 0)
 	else
-		gl.Vertex(px+cs, sy, 0)
+		glVertex(px+cs, sy, 0)
 	end
-	gl.Vertex(px+cs, sy, 0)
-	gl.Vertex(px+cs, sy-cs, 0)
-	gl.Vertex(px, sy-cs, 0)
+	glVertex(px+cs, sy, 0)
+	glVertex(px+cs, sy-cs, 0)
+	glVertex(px, sy-cs, 0)
 	-- bottom right
 	if sy >= vsy or sx >= vsx then
-		gl.Vertex(sx, sy, 0)
+		glVertex(sx, sy, 0)
 	else
-		gl.Vertex(sx-cs, sy, 0)
+		glVertex(sx-cs, sy, 0)
 	end
-	gl.Vertex(sx-cs, sy, 0)
-	gl.Vertex(sx-cs, sy-cs, 0)
-	gl.Vertex(sx, sy-cs, 0)
+	glVertex(sx-cs, sy, 0)
+	glVertex(sx-cs, sy-cs, 0)
+	glVertex(sx, sy-cs, 0)
 end
 
 function RectRoundOrg(px,py,sx,sy,cs)
@@ -250,13 +251,13 @@ end
 local function RectQuad(px,py,sx,sy)
 	local o = 0.008		-- texture offset, because else grey line might show at the edges
 	gl.TexCoord(o,1-o)
-	gl.Vertex(px, py, 0)
+	glVertex(px, py, 0)
 	gl.TexCoord(1-o,1-o)
-	gl.Vertex(sx, py, 0)
+	glVertex(sx, py, 0)
 	gl.TexCoord(1-o,o)
-	gl.Vertex(sx, sy, 0)
+	glVertex(sx, sy, 0)
 	gl.TexCoord(o,o)
-	gl.Vertex(px, sy, 0)
+	glVertex(px, sy, 0)
 end
 
 function DrawRect(px,py,sx,sy)

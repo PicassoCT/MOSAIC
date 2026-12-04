@@ -41,6 +41,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local turnCoatFactoryType = getTurnCoatFactoryType(UnitDefs)
 
     local spGetGameFrame = Spring.GetGameFrame
+    local spGetUnitIsDead = Spring.GetUnitIsDead
     local spGetUnitDefID = Spring.GetUnitDefID
     local spGetUnitTeam = Spring.GetUnitTeam
     local spGetProjectileTeamID = Spring.GetProjectileTeamID
@@ -50,6 +51,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local spGiveOrderToUnit = Spring.GiveOrderToUnit
     local spGetTeamList = Spring.GetTeamList
     local spSpawnCEG = Spring.SpawnCEG
+    local spEcho =  Spring.Echo
     local GaiaTeamID = Spring.GetGaiaTeamID()
 
     local function humanShieldProtects(unitID, attackerID, attackerTeam, weaponDefID)
@@ -360,7 +362,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
         local postRaidCleanup = function(persPack, reason)
                                     raidExposure.End(persPack.interrogatorID)
-                                   Spring.Echo(string.format("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
+                                   spEcho(string.format("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
                                         tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
                                         tostring(persPack.interrogatorID), tostring(persPack.visibleRaiderID),
                                         tostring(persPack.IconID), reason or "resolved"))
@@ -512,7 +514,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
                         GG.raidStatus[persPack.IconID] = GG.raidStatus[persPack.IconID] or {}
                         GG.raidStatus[persPack.IconID].boolInterogationComplete = false
-                        Spring.Echo(string.format("[Raid] start target=%s house=%s raider=%s body=%s icon=%s",
+                        spEcho(string.format("[Raid] start target=%s house=%s raider=%s body=%s icon=%s",
                             tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
                             tostring(persPack.interrogatorID), tostring(persPack.visibleRaiderID), tostring(persPack.IconID)))
                     else
@@ -1089,7 +1091,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local function registerShotBirdSwarm(swarm)
         for i = #shotBirdSwarms, 1, -1 do
             local id = shotBirdSwarms[i]
-            if id == swarm or not Spring.ValidUnitID(id) or Spring.GetUnitIsDead(id) then
+            if id == swarm or not Spring.ValidUnitID(id) or spGetUnitIsDead(id) then
                 table.remove(shotBirdSwarms, i)
             end
         end

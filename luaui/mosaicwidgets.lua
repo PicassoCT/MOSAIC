@@ -17,6 +17,7 @@ Spring.Echo("widgets.lua::Custom Widgethandler starts loading")
 
 local vfsInclude = VFS.Include
 local vfsGame = VFS.GAME
+local spSendCommands = Spring.SendCommands
 
 function pwl() -- ???  (print widget list)
   for k,v in ipairs(widgetHandler.widgets) do
@@ -98,7 +99,7 @@ local detailLevel = Spring.GetConfigInt("widgetDetailLevel", 3)
 
 -- install bindings for TweakMode and the Widget Selector
 
-Spring.SendCommands({
+spSendCommands({
   "unbindkeyset  Any+f11",
   "unbindkeyset Ctrl+f11",
   "bind    f11  luaui selector",

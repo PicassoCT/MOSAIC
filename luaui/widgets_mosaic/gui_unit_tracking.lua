@@ -32,6 +32,7 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitToolTip = Spring.GetUnitTooltip 
 local houseTypeTable = {}
 
+local glDepthTest      = gl.DepthTest
 local glColor          = gl.Color
 local glRect           = gl.Rect
 local glTranslate      = gl.Translate
@@ -350,7 +351,7 @@ function widget:DrawWorld()
   if not trackedUnits or Spring.IsGUIHidden() then return end
 
   gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-  gl.DepthTest(true)
+  glDepthTest(true)
   gl.PolygonOffset(-0.5, -0.5)
  
   if  trackedUnitsCount > 0 then
@@ -362,7 +363,7 @@ function widget:DrawWorld()
 
   gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
   gl.PolygonOffset(false)
-  gl.DepthTest(false)
+  glDepthTest(false)
 end
 
 widget.DrawWorldReflection = widget.DrawWorld

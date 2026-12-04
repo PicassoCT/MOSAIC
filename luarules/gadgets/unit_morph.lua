@@ -1397,6 +1397,7 @@ local glTranslate    = gl.Translate
 local glRotate       = gl.Rotate
 local glUnitShape    = gl.UnitShape
 local glPopMatrix    = gl.PopMatrix
+local glText         = gl.Text
 local glCulling		 = gl.Culling
 local glPushAttrib   = gl.PushAttrib
 local glPopAttrib    = gl.PopAttrib
@@ -1616,7 +1617,7 @@ local function DrawMorphUnit(unitID, morphData, localTeamID)
     glTranslate(px, py+14, pz)
     glBillboard()
     local progStr = string.format("%.1f%%", 100 * morphData.progress)
-    gl.Text(progStr, 0, -20, 9, "oc")
+    glText(progStr, 0, -20, 9, "oc")
     glPopAttrib()
     glPopMatrix()
   end

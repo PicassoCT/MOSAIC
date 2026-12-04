@@ -28,7 +28,9 @@ end
 local sepiaShader
 local sepiaRenderTexture = nil
 
+local glCreateShader = gl.CreateShader
 local glUseShader = gl.UseShader
+local glDeleteShader = gl.DeleteShader
 local glTexture = gl.Texture
 local glTexRect = gl.TexRect
 local glRenderToTexture = gl.RenderToTexture
@@ -39,7 +41,7 @@ local sepiaIntensity = sepiaMax -- change this dynamically as needed (0.0 to 1.0
 local vsx,vsy
 
 local function CreateSepiaShader()
-    local shader = gl.CreateShader({
+    local shader = glCreateShader({
         fragment = [[
             uniform sampler2D tex0;
             uniform float intensity;
@@ -126,7 +128,7 @@ end
 
 
 function widget:Shutdown()
-    if sepiaShader then gl.DeleteShader(sepiaShader) end
+    if sepiaShader then glDeleteShader(sepiaShader) end
 end
 
 function widget:Update(dt)

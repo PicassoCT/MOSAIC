@@ -195,6 +195,7 @@ local DrawUnitCommands  = Spring.DrawUnitCommands
 local GetSelectedUnits  = Spring.GetSelectedUnits
 local GetFullBuildQueue = Spring.GetFullBuildQueue
 local GetUnitIsBuilding = Spring.GetUnitIsBuilding
+local glRect      = gl.Rect
 local glShape     = gl.Shape
 local glColor     = gl.Color
 local glTexture   = gl.Texture
@@ -325,9 +326,9 @@ function RectRound(px,py,sx,sy,cs)
 	
 	local px,py,sx,sy,cs = math.floor(px),math.floor(py),math.floor(sx),math.floor(sy),math.floor(cs)
 	
-	gl.Rect(px+cs, py, sx-cs, sy)
-	gl.Rect(sx-cs, py+cs, sx, sy-cs)
-	gl.Rect(px+cs, py+cs, px, sy-cs)
+	glRect(px+cs, py, sx-cs, sy)
+	glRect(sx-cs, py+cs, sx, sy-cs)
+	glRect(px+cs, py+cs, px, sy-cs)
 	
 	gl.Texture(bgcorner)
 	

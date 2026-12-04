@@ -75,6 +75,7 @@ local spGetCameraPosition	= Spring.GetCameraPosition
 local spIsGUIHidden         = Spring.IsGUIHidden
 
 local glCreateList			= gl.CreateList
+local glDeleteList			= gl.DeleteList
 local glCallList			= gl.CallList
 
 local floor					= math.floor
@@ -252,7 +253,7 @@ end
 function deleteDlists()
     for playerID, dlists in pairs(allycursorDrawList) do
         for opacityMultiplier, dlist in pairs(dlists) do
-            gl.DeleteList(allycursorDrawList[playerID][opacityMultiplier])
+            glDeleteList(allycursorDrawList[playerID][opacityMultiplier])
         end
     end
     allycursorDrawList = {}

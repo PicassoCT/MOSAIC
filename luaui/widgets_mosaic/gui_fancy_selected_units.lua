@@ -42,6 +42,8 @@ local glCallList					= gl.CallList
 local glDrawListAtUnit				= gl.DrawListAtUnit
 
 local spIsUnitSelected				= Spring.IsUnitSelected
+local spGetSelectedUnitsCount		= Spring.GetSelectedUnitsCount
+local spGetSelectedUnitsSorted		= Spring.GetSelectedUnitsSorted
 local spGetUnitTeam					= Spring.GetUnitTeam
 local spLoadCmdColorsConfig			= Spring.LoadCmdColorsConfig
 local spGetUnitDirection			= Spring.GetUnitDirection
@@ -480,8 +482,8 @@ function GetUsedRotationAngle(unitID, shapeName, opposite)
 end
 
 
-local selectedUnitsSorted = Spring.GetSelectedUnitsSorted()
-local selectedUnitsCount = Spring.GetSelectedUnitsCount()
+local selectedUnitsSorted = spGetSelectedUnitsSorted()
+local selectedUnitsCount = spGetSelectedUnitsCount()
 function widget:SelectionChanged(sel)
 	checkSelectionChanges = true
 end
@@ -584,8 +586,8 @@ function widget:Update(dt)
 	selChangedSec = selChangedSec + dt
 	if checkSelectionChanges and selChangedSec >= 0.05 then
 		selChangedSec = 0
-		selectedUnitsSorted = Spring.GetSelectedUnitsSorted()
-		selectedUnitsCount = Spring.GetSelectedUnitsCount()
+		selectedUnitsSorted = spGetSelectedUnitsSorted()
+		selectedUnitsCount = spGetSelectedUnitsCount()
 		updateSelectedUnitsData()
 		checkSelectionChanges = false
 	end

@@ -25,6 +25,12 @@
 - Refactors, readability improvements, performance work, and harness/tool suggestions do not authorize content reduction. Preserve existing content and reachable behavior while improving the surrounding system.
 - If a proposed change would reduce that complexity, explain the concrete loss and wait for confirmation before making it.
 
+# Preserve local API caches
+
+- Before removing an unused alias such as `local spGetUnitPosition = Spring.GetUnitPosition`, check for later qualified calls to that function within the alias's lexical scope.
+- When those calls exist, retain the alias and replace the qualified calls with it. Apply the same rule to other cached functions, including `gl` and standard-library functions.
+- Preserve the declaration's scope and initialization order; do not rewrite calls outside that scope or before the declaration.
+
 # External regression tests
 
 - Test sources and fixtures live outside the game checkout at `/home/picasso/MosaicDev/tests/MOSAIC`, on the separate `mosaic-tests` branch of this repository.

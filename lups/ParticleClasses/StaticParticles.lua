@@ -84,6 +84,7 @@ local glTranslate   = gl.Translate
 local glCallList    = gl.CallList
 local glRotate      = gl.Rotate
 
+local glBeginEnd     = gl.BeginEnd
 local glMultiTexCoord= gl.MultiTexCoord
 local glVertex       = gl.Vertex
 
@@ -264,7 +265,7 @@ function StaticParticles:CreateParticle()
       local color = self.colormap[i]
       glUniform( colormapUniform[i] , color[1], color[2], color[3], color[4] )
     end
-    gl.BeginEnd(GL.QUADS, function()
+    glBeginEnd(GL.QUADS, function()
       for i=1,self.count do
         local life,size,x,y,z = self:CreateParticleAttributes(partposCode,i-1)
         DrawParticleForDList(size,life,

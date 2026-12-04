@@ -111,8 +111,16 @@ local GetCameraPosition  		= Spring.GetCameraPosition
 local GetUnitPosition    		= Spring.GetUnitPosition
 local GetFPS					= Spring.GetFPS
 
+local glPushMatrix      		= gl.PushMatrix
+local glPopMatrix       		= gl.PopMatrix
+local glDepthTest        		= gl.DepthTest
+local glColor            		= gl.Color
 local glTranslate        		= gl.Translate
+local glScale          			= gl.Scale
 
+local glCreateList				= gl.CreateList
+local glBeginEnd				= gl.BeginEnd
+local glDeleteList				= gl.DeleteList
 local glCallList				= gl.CallList
 
 --------------------------------------------------------------------------------
@@ -136,7 +144,7 @@ function widget:PlayerChanged(playerID)
 end
 
 local function DrawMyBox(minX,minY,minZ, maxX,maxY,maxZ)
-  gl.BeginEnd(GL.QUADS, function()
+  glBeginEnd(GL.QUADS, function()
     --// top
     gl.Vertex(minX, maxY, minZ);
     gl.Vertex(maxX, maxY, minZ);
@@ -148,7 +156,7 @@ local function DrawMyBox(minX,minY,minZ, maxX,maxY,maxZ)
     gl.Vertex(maxX, minY, maxZ);
     gl.Vertex(maxX, minY, minZ);
   end);
-  gl.BeginEnd(GL.QUAD_STRIP, function()
+  glBeginEnd(GL.QUAD_STRIP, function()
     --// sides
     gl.Vertex(minX, minY, minZ);
     gl.Vertex(minX, maxY, minZ);
@@ -171,7 +179,7 @@ local function createComnameList(x, y, name, teamID, color)
 	comnameList[teamID] = {}
 	comnameList[teamID]['x'] = math.floor(x)
 	comnameList[teamID]['y'] = math.floor(y)
-	comnameList[teamID]['list'] = gl.CreateList( function()
+	comnameList[teamID]['list'] = glCreateList( function()
 		local outlineColor = {0,0,0,1}
 		if (color[1] + color[2]*1.2 + color[3]*0.4) < 0.8 then
 			outlineColor = {1,1,1,1}
@@ -206,7 +214,7 @@ local function DrawName(x, y, name, teamID, color)
 	-- not optimal, everytime you move camera the x and y are different so it has to recreate the drawlist
 	if comnameList[teamID] == nil or comnameList[teamID]['x'] ~= math.floor(x) or comnameList[teamID]['y'] ~= math.floor(y) then		-- using floor because the x and y values had a a tiny change each frame
 		if comnameList[teamID] ~= nil then
-			gl.DeleteList(comnameList[teamID]['list'])
+			glDeleteList(comnameList[teamID]['list'])
 		end
 		createComnameList(x, y, name, teamID, color)
 	end
@@ -216,9 +224,9 @@ end
 
 function createInfotextList()
   if infotextList then
-    gl.DeleteList(infotextList)
+    glDeleteList(infotextList)
   end
-  infotextList = gl.CreateList(function()
+  infotextList = glCreateList(function()
     font:Begin()
     font:SetTextColor(0.75,0.75,0.75,1)
     font:Print(infotext, 0,0, infotextFontsize*widgetScale, "cno")
@@ -242,18 +250,18 @@ function widget:Initialize()
   end
 
   -- flip and scale  (using x & y for gl.Rect())
-  xformList = gl.CreateList(function()
+  xformList = glCreateList(function()
     gl.LoadIdentity()
     gl.Translate(0, 1, 0)
-    gl.Scale(1 / msx, -1 / msz, 1)
+    glScale(1 / msx, -1 / msz, 1)
   end)
 
   -- cone list for world start positions
-  coneList = gl.CreateList(function()
+  coneList = glCreateList(function()
     local h = 100
     local r = 25
     local divs = 32
-    gl.BeginEnd(GL.TRIANGLE_FAN, function()
+    glBeginEnd(GL.TRIANGLE_FAN, function()
       gl.Vertex( 0, h,  0)
       for i = 0, divs do
         local a = i * ((math.pi * 2) / divs)
@@ -265,7 +273,7 @@ function widget:Initialize()
   end)
 
   if (drawGroundQuads) then
-    startboxDListStencil = gl.CreateList(function()
+    startboxDListStencil = glCreateList(function()
       local minY,maxY = Spring.GetGroundExtremes()
       minY = minY - 200; maxY = maxY + 500;
       for _,at in ipairs(Spring.GetAllyTeamList()) do
@@ -287,7 +295,7 @@ function widget:Initialize()
       end
     end)
 
-    startboxDListColor = gl.CreateList(function()
+    startboxDListColor = glCreateList(function()
       local minY,maxY = Spring.GetGroundExtremes()
       minY = minY - 200; maxY = maxY + 500;
       for _,at in ipairs(Spring.GetAllyTeamList()) do
@@ -296,11 +304,11 @@ function widget:Initialize()
           if (xn and ((xn ~= 0) or (zn ~= 0) or (xp ~= msx) or (zp ~= msz))) then
 
             if (at == Spring.GetMyAllyTeamID()) then
-              gl.Color( 0, 1, 0, 0.22 )  --  green
+              glColor( 0, 1, 0, 0.22 )  --  green
               gl.StencilMask(stencilBit2);
               gl.StencilFunc(GL.NOTEQUAL, 0, stencilBit2);
             else
-              gl.Color( 1, 0, 0, 0.22 )  --  red
+              glColor( 1, 0, 0, 0.22 )  --  red
               gl.StencilMask(stencilBit1);
               gl.StencilFunc(GL.NOTEQUAL, 0, stencilBit1);
             end
@@ -315,11 +323,11 @@ end
 
 
 function removeLists()
-  gl.DeleteList(infotextList)
-  gl.DeleteList(xformList)
-  gl.DeleteList(coneList)
-  gl.DeleteList(startboxDListStencil)
-  gl.DeleteList(startboxDListColor)
+  glDeleteList(infotextList)
+  glDeleteList(xformList)
+  glDeleteList(coneList)
+  glDeleteList(startboxDListStencil)
+  glDeleteList(startboxDListColor)
   removeTeamLists()
 end
 
@@ -333,7 +341,7 @@ end
 function removeTeamLists()
   for _, teamID in ipairs(Spring.GetTeamList()) do
     if comnameList[teamID] ~= nil then
-      gl.DeleteList(comnameList[teamID].list)
+      glDeleteList(comnameList[teamID].list)
     end
   end
   comnameList = {}
@@ -395,7 +403,7 @@ local function DrawStartboxes3dWithStencil()
   gl.DepthMask(false);
   if (gl.DepthClamp) then gl.DepthClamp(true); end
 
-  gl.DepthTest(true);
+  glDepthTest(true);
   gl.StencilTest(true);
   gl.ColorMask(false, false, false, false);
   gl.Culling(false);
@@ -405,7 +413,7 @@ local function DrawStartboxes3dWithStencil()
   gl.CallList(startboxDListStencil);   --// draw
 
   gl.Culling(GL.BACK);
-  gl.DepthTest(false);
+  glDepthTest(false);
 
   gl.ColorMask(true, true, true, true);
 
@@ -413,7 +421,7 @@ local function DrawStartboxes3dWithStencil()
 
   if (gl.DepthClamp) then gl.DepthClamp(false); end
   gl.StencilTest(false);
-  gl.DepthTest(true);
+  glDepthTest(true);
   gl.Culling(false);
 end
 
@@ -437,11 +445,11 @@ function widget:DrawWorld()
 	  if (x ~= nil and x > 0 and z > 0 and y > -500) and not isNewbie then
         local color = GetTeamColor(teamID)
         local alpha = 0.5 + math.abs(((time * 3) % 1) - 0.5)
-        gl.PushMatrix()
+        glPushMatrix()
         gl.Translate(x, y, z)
-        gl.Color(color[1], color[2], color[3], alpha)
+        glColor(color[1], color[2], color[3], alpha)
         gl.CallList(coneList)
-        gl.PopMatrix()
+        glPopMatrix()
         if teamID == myTeamID then
           amPlaced = true
         end
@@ -488,11 +496,11 @@ function widget:DrawScreen()
   if chobbyInterface then return end
 
   if not isSpec then
-		gl.PushMatrix()
+		glPushMatrix()
 			gl.Translate(vsx/2, vsy/6.2, 0)
-			gl.Scale(1*widgetScale, 1*widgetScale, 1)
+			glScale(1*widgetScale, 1*widgetScale, 1)
 		  gl.CallList(infotextList)
-	  gl.PopMatrix()
+	  glPopMatrix()
   end
 end
 
@@ -505,7 +513,7 @@ function widget:DrawInMiniMap(sx, sz)
     widgetHandler:RemoveWidget(self)
   end
 
-  gl.PushMatrix()
+  glPushMatrix()
   gl.CallList(xformList)
 
   gl.LineWidth(1.49)
@@ -527,10 +535,10 @@ function widget:DrawInMiniMap(sx, sz)
         else
           color = { 1, 0, 0, 0.1 }  --  red
         end
-        gl.Color(color)
+        glColor(color)
         gl.Rect(xn, zn, xp, zp)
         color[4] = 0.5  --  pump up the volume
-        gl.Color(color)
+        glColor(color)
         gl.PolygonMode(GL.FRONT_AND_BACK, GL.LINE)
         gl.Rect(xn, zn, xp, zp)
         gl.PolygonMode(GL.FRONT_AND_BACK, GL.FILL)
@@ -553,11 +561,11 @@ function widget:DrawInMiniMap(sx, sz)
         local time = Spring.DiffTimers(Spring.GetTimer(), startTimer)
         local i = 2 * math.abs(((time * 3) % 1) - 0.5)
         gl.PointSize(11)
-        gl.Color(i, i, i)
-        gl.BeginEnd(GL.POINTS, gl.Vertex, x, z)
+        glColor(i, i, i)
+        glBeginEnd(GL.POINTS, gl.Vertex, x, z)
         gl.PointSize(7.5)
-        gl.Color(r, g, b)
-        gl.BeginEnd(GL.POINTS, gl.Vertex, x, z)
+        glColor(r, g, b)
+        glBeginEnd(GL.POINTS, gl.Vertex, x, z)
       end
     end
   end
@@ -565,7 +573,7 @@ function widget:DrawInMiniMap(sx, sz)
   gl.LineWidth(1.0)
   gl.PointSize(1.0)
   gl.PopAttrib() --reset point smoothing
-  gl.PopMatrix()
+  glPopMatrix()
 end
 
 

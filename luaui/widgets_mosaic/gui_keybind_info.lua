@@ -28,6 +28,7 @@ local screenWidth = 1050-bgMargin-bgMargin
 
 local spIsGUIHidden = Spring.IsGUIHidden
 
+local glColor = gl.Color
 
 
 local glCreateList = gl.CreateList
@@ -73,36 +74,36 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	local csyMult = 1 / ((sy-py)/cs)
 
 	if c2 then
-		gl.Color(c1[1],c1[2],c1[3],c1[4])
+		glColor(c1[1],c1[2],c1[3],c1[4])
 	end
 	gl.Vertex(px+cs, py, 0)
 	gl.Vertex(sx-cs, py, 0)
 	if c2 then
-		gl.Color(c2[1],c2[2],c2[3],c2[4])
+		glColor(c2[1],c2[2],c2[3],c2[4])
 	end
 	gl.Vertex(sx-cs, sy, 0)
 	gl.Vertex(px+cs, sy, 0)
 
 	-- left side
 	if c2 then
-		gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
+		glColor(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 	end
 	gl.Vertex(px, py+cs, 0)
 	gl.Vertex(px+cs, py+cs, 0)
 	if c2 then
-		gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
+		glColor(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 	end
 	gl.Vertex(px+cs, sy-cs, 0)
 	gl.Vertex(px, sy-cs, 0)
 
 	-- right side
 	if c2 then
-		gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
+		glColor(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 	end
 	gl.Vertex(sx, py+cs, 0)
 	gl.Vertex(sx-cs, py+cs, 0)
 	if c2 then
-		gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
+		glColor(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 	end
 	gl.Vertex(sx-cs, sy-cs, 0)
 	gl.Vertex(sx, sy-cs, 0)
@@ -110,7 +111,7 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 
 	-- bottom left
 	if c2 then
-		gl.Color(c1[1],c1[2],c1[3],c1[4])
+		glColor(c1[1],c1[2],c1[3],c1[4])
 	end
 	if ((py <= 0 or px <= 0)  or (bl ~= nil and bl == 0)) and bl ~= 2   then
 		gl.Vertex(px, py, 0)
@@ -119,13 +120,13 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	end
 	gl.Vertex(px+cs, py, 0)
 	if c2 then
-		gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
+		glColor(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 	end
 	gl.Vertex(px+cs, py+cs, 0)
 	gl.Vertex(px, py+cs, 0)
 	-- bottom right
 	if c2 then
-		gl.Color(c1[1],c1[2],c1[3],c1[4])
+		glColor(c1[1],c1[2],c1[3],c1[4])
 	end
 	if ((py <= 0 or sx >= vsx) or (br ~= nil and br == 0)) and br ~= 2 then
 		gl.Vertex(sx, py, 0)
@@ -134,13 +135,13 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	end
 	gl.Vertex(sx-cs, py, 0)
 	if c2 then
-		gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
+		glColor(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 	end
 	gl.Vertex(sx-cs, py+cs, 0)
 	gl.Vertex(sx, py+cs, 0)
 	-- top left
 	if c2 then
-		gl.Color(c2[1],c2[2],c2[3],c2[4])
+		glColor(c2[1],c2[2],c2[3],c2[4])
 	end
 	if ((sy >= vsy or px <= 0) or (tl ~= nil and tl == 0)) and tl ~= 2 then
 		gl.Vertex(px, sy, 0)
@@ -149,13 +150,13 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	end
 	gl.Vertex(px+cs, sy, 0)
 	if c2 then
-		gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
+		glColor(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 	end
 	gl.Vertex(px+cs, sy-cs, 0)
 	gl.Vertex(px, sy-cs, 0)
 	-- top right
 	if c2 then
-		gl.Color(c2[1],c2[2],c2[3],c2[4])
+		glColor(c2[1],c2[2],c2[3],c2[4])
 	end
 	if ((sy >= vsy or sx >= vsx)  or (tr ~= nil and tr == 0)) and tr ~= 2 then
 		gl.Vertex(sx, sy, 0)
@@ -164,7 +165,7 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	end
 	gl.Vertex(sx-cs, sy, 0)
 	if c2 then
-		gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
+		glColor(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 	end
 	gl.Vertex(sx-cs, sy-cs, 0)
 	gl.Vertex(sx, sy-cs, 0)
@@ -220,22 +221,22 @@ function DrawWindow()
     
 	-- background
 	if WG['guishader'] then
-		gl.Color(0,0,0,0.8)
+		glColor(0,0,0,0.8)
 	else
-		gl.Color(0,0,0,0.85)
+		glColor(0,0,0,0.85)
 	end
 	RectRound(x-bgMargin,y-screenHeight-bgMargin,x+screenWidth+bgMargin,y+bgMargin,8, 0,1,1,1, {0.05,0.05,0.05,WG['guishader'] and 0.8 or 0.88}, {0,0,0,WG['guishader'] and 0.8 or 0.88})
 	-- content area
-	gl.Color(0.33,0.33,0.33,0.15)
+	glColor(0.33,0.33,0.33,0.15)
 	RectRound(x,y-screenHeight,x+screenWidth,y,5.5, 1,1,1,1, {0.25,0.25,0.25,0.2}, {0.5,0.5,0.5,0.2})
 	
 	-- title background
     local title = "Keybinds"
     local titleFontSize = 18
 	if WG['guishader'] then
-		gl.Color(0,0,0,0.8)
+		glColor(0,0,0,0.8)
 	else
-		gl.Color(0,0,0,0.85)
+		glColor(0,0,0,0.85)
 	end
     titleRect = {x-bgMargin, y+bgMargin, x-bgMargin+(font2:GetTextWidth(title)*titleFontSize)+27, y+37}
 	RectRound(titleRect[1], titleRect[2], titleRect[3], titleRect[4], 8, 1,1,0,0)
@@ -252,7 +253,7 @@ function DrawWindow()
     x = x + 350
     DrawTextTable(Units_III,x,y-24)
 	
-    gl.Color(1,1,1,1)
+    glColor(1,1,1,1)
 	font:Begin()
     font:Print("These keybinds are set by default. If you remove/replace hotkey widgets, or use your own uikeys, they might stop working!", screenX+12, y-screenHeight + 14, 12.5)
 	font:End()

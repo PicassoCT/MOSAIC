@@ -80,6 +80,7 @@ local initialized = false --// if LUPS isn't started yet, we try it once a gamef
 local GetUnitRadius        = Spring.GetUnitRadius
 local GetFeatureRadius     = Spring.GetFeatureRadius
 local spGetFeatureDefID    = Spring.GetFeatureDefID
+local spGetTeamColor       = Spring.GetTeamColor
 local spGetGameFrame       = Spring.GetGameFrame
 
 local type  = type
@@ -308,7 +309,7 @@ function gadget:GameFrame(frame)
 					local allyID = Spring.GetUnitAllyTeam(unitID)
 					local unitDefID = Spring.GetUnitDefID(unitID)
 					local faction = GetFaction(unitDefID)
-					local teamColor = {Spring.GetTeamColor(teamID)}
+					local teamColor = {spGetTeamColor(teamID)}
 					local nanoPieces = Spring.GetUnitNanoPieces(unitID) or {}
 
 					for j=1,#nanoPieces do

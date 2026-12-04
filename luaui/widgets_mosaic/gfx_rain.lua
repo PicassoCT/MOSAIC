@@ -49,6 +49,7 @@ local glBlending             = gl.Blending
 local glCopyToTexture        = gl.CopyToTexture
 local glCreateShader         = gl.CreateShader
 local glCreateTexture        = gl.CreateTexture
+local glDeleteShader         = gl.DeleteShader
 local glDeleteTexture        = gl.DeleteTexture
 local glGetShaderLog         = gl.GetShaderLog
 local glGetUniformLocation   = gl.GetUniformLocation
@@ -483,7 +484,7 @@ function widget:Shutdown()
     end
 
     if rainShader then
-        gl.DeleteShader(rainShader)
+        glDeleteShader(rainShader)
     end
 end
 

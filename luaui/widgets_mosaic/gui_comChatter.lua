@@ -19,11 +19,13 @@ local abs					= math.abs
 
 local udefs					= UnitDefs
 local spGetUnitDefID        = Spring.GetUnitDefID
+local spEcho                = Spring.Echo
+local spGetMyPlayerID       = Spring.GetMyPlayerID
 
 
 --Internals------------------------------------------------------
 local myTeamID = Spring.GetMyTeamID()
-local myPlayerID = Spring.GetMyPlayerID()
+local myPlayerID = spGetMyPlayerID()
 
 local selectedUnits = {}
 local loudness = 0.15
@@ -31,13 +33,13 @@ local loudness = 0.15
 
 local nextComFrame = Spring.GetGameFrame() + 1
 function widget:Initialize()
-	Spring.Echo("Initialize Comm Chatter")
+	spEcho("Initialize Comm Chatter")
 	nextComFrame = Spring.GetGameFrame() + 1
 	return true
 end
 
 function widget:Shutdown()
-	Spring.Echo("Comchatter shutting down")
+	spEcho("Comchatter shutting down")
 	return true
 end
 

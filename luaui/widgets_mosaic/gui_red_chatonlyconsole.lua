@@ -38,6 +38,7 @@ local sreverse = string.reverse
 local sGetPlayerRoster = Spring.GetPlayerRoster
 local sGetTeamColor = Spring.GetTeamColor
 local sGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local sGetModKeyState = Spring.GetModKeyState
 local spPlaySoundFile = Spring.PlaySoundFile
 local sGetMyPlayerID = Spring.GetMyPlayerID
 
@@ -186,7 +187,7 @@ local function createconsole(r)
 		
 		mousewheel=function(up,mx,my,self)
 			if (vars.browsinghistory) then
-				local alt,ctrl,meta,shift = Spring.GetModKeyState()
+				local alt,ctrl,meta,shift = sGetModKeyState()
 				local step = 1
 				if (shift) then
 					step = 5
@@ -239,7 +240,7 @@ local function createconsole(r)
 			if (vars._empty) then
 				background.sy = (r.minlines*lines.fontsize + (lines.px-background.px)*2)
 			end
-			local alt,ctrl,meta,shift = Spring.GetModKeyState()
+			local alt,ctrl,meta,shift = sGetModKeyState()
 			if (ctrl and not vars.browsinghistory) then
 				if (vars._skipagecheck == nil) then
 					vars._forceupdate = true
