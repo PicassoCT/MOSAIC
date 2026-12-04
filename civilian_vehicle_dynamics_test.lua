@@ -78,11 +78,14 @@ local function detach(child)
     gadget:UnitUnloaded(child,units[child].def,units[child].team,parent)
 end
 tick();near(car.motion.maxSpeed,75);assert(car.rules.vehicle_profile=='rigid')
+assert(car.rules.vehicle_total_mass==7000)
 api.SetLongBody(11,3);tick();assert(long.rules.vehicle_profile=='bus');near(long.motion.maxSpeed,81)
 api.SetLongBody(11,5);tick();assert(long.rules.vehicle_profile=='limousine')
+assert(long.rules.vehicle_total_mass==3000)
 api.SetLongBody(11,1);tick();assert(long.rules.vehicle_profile=='articulated')
 attach(20,10);api.SetPayload(20,'legacy',11);tick()
 local loadedSpeed=car.motion.maxSpeed;assert(loadedSpeed<75)
+assert(car.rules.vehicle_total_mass==19000)
 near(car.motion.accRate,config.Calculate(config.profiles.rigid,12000,1).accRate)
 api.ScaleSpeed(10,0.2);near(car.motion.maxSpeed,loadedSpeed/5)
 api.SetPayload(20,'legacy',25);tick();near(car.motion.maxSpeed,15)
@@ -137,6 +140,7 @@ near(long.motion.maxSpeed,expected);assert(long.rules.vehicle_profile=='articula
 for index=1,5 do
     local pieces={3,80,11,50,20}
     local env={unitID=11,GG=GG,TablesOfPiecesGroups={Truck=pieces,Wheel={},Cabin={}},
+        closeDefenseOffsets={positionLongBody=function() end},
         LimoTruck=20,Show=function() end,Hide=function() end,Move=function() end,
         hideT=function() end,showT=function() end,
         showOne=function(group) return group==pieces and pieces[index] or nil end}
