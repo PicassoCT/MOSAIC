@@ -1,0 +1,185 @@
+DISABLED WIDGET / GADGET AUDIT — 2026-12-04
+Branch: cleanup/unused-code
+
+Scope and interpretation
+------------------------
+22 non-debug modules report enabled=false in the current game source:
+13 widgets and 9 gadgets. Nine contain concrete faults described below.
+Being disabled is not itself evidence that a module is broken or unused.
+This inventory does not enable, delete, or repair these modules.
+
+These are source-level disabled settings. I could not establish which were
+switched off through your current widget selector. The saved MOSAIC.lua in
+/home/picasso/.spring/luaui/Config is dated 2020-10-04. The current handler
+instead uses LuaUI/configs/MOSAIC_order.lua and MOSAIC_data.lua; no populated
+current settings were found in the inspected engine/game locations. The
+tracked luaui/configs/MOSAIC_data.lua is empty. The latest engine log reports
+LUAUI_DIRNAME = LuaUI/. Source flags therefore provide the reliable inventory,
+but do not establish who disabled each module or why.
+
+Excluded diagnostics: Deferred Buffer visualizer, Frame Grapher,
+globalgamestatedebuggui, Startbox Editor, Widget Profiler, Show Unit ID and
+projectiles, Debug, Spawn TestUnits, and GPU mem Broadcast.
+
+Concrete defects
+----------------
+1. gui_controllwindow — widget, fails immediately when enabled.
+   luaui/widgets_mosaic/gui_controllCommands.lua:435
+   Initialize begins with assert(true == false). Even after removing that
+   assertion it requires WG.Chili, whose provider is also disabled by default.
+   Evidence: direct inspection of the initialization path.
+
+2. Lua UiKeys loader — widget, ignores its documented input folder.
+   luaui/widgets_mosaic/cmd_uikeys_loader.lua:14
+   Existence is checked in LuaUI/widgets/uikeys.txt, but the file is loaded
+   from LuaUI/widgets_mosaic/uikeys.txt. A file present only in the documented
+   latter directory is skipped. Confirmed by executing Initialize with that
+   filesystem state represented by VFS stubs.
+
+3. Bloom Shader Deferred — widget, logs an unfinished-feature message every
+   rendered world frame.
+   luaui/widgets_mosaic/gfx_bloom_shader_deferred.lua:566
+   DrawWorld calls Bloom, which unconditionally echoes the hologram-buffer
+   TODO. This creates continuous log noise; the hologram integration is marked
+   unfinished. This does not establish that ordinary unit bloom is broken.
+   Evidence: direct inspection of the DrawWorld -> Bloom path.
+
+4. Unit Limitations — gadget, crashes on unit transfer to a new recipient.
+   luarules/gadgets/game_UnitLimitations.lua:41
+   UnitTaken reads UnitCount[newTeam][unitDefID] without initializing the
+   receiving team's table/counter. The successful-transfer branch then
+   increments the old team's count instead of the recipient's count.
+   Reproduced: create limited unit for team 1, transfer to previously empty
+   team 2; Lua raises an attempt-to-index-nil error.
+
+5. Wildlife Behaviour Gadget — gadget, population maintenance cannot work
+   with its current inputs.
+   luarules/gadgets/game_wildlife.lua:28
+   getAnimalTypeTables returns a set of unitDefID -> true. foreach passes the
+   values, so the callback receives true rather than a unitDefID. Additionally,
+   getAnimalTypeNumbers returns an empty table. Even with those repaired, the
+   count guard skips absent entries, preventing recovery from zero animals.
+   Evidence: actual foreach/type-table helpers executed with representative
+   unit definitions; true reaches the callback, target counts are empty, and
+   no animals spawn. Supporting helpers: scripts/lib_mosaic.lua:2365 and
+   scripts/lib_UnitScript.lua:2260.
+
+6. Generic Event — gadget, loses callback arguments.
+   luarules/gadgets/game_genericEvents.lua:58
+   DispatchUnitEvent forwards varargs to genericCallUnitFunctionPassArgs,
+   but that helper accepts only one argument after the function name.
+   UnitGiven(unitID, unitDefID, newTeam, oldTeam), for example, reaches the unit
+   script with only unitDefID. Confirmed by executing the gadget and helper.
+   The dispatch path also discards callback return values, so it cannot relay
+   UnitPreDamaged damage/impulse overrides.
+   Supporting helper: scripts/lib_mosaic.lua:2462.
+
+7. LandLord — gadget, terrain smoothing changes a constant-height surface.
+   luarules/gadgets/game_LandLord.lua:76
+   getNine returns inside the first iteration of its three-row loop. It sums
+   four cells and divides by nine instead of averaging all nine neighbors.
+   Reproduced: a 3x3 grid filled with height 9 yields 4 at the center.
+   The borderblur filter invokes this helper at line 108.
+
+8. Unit glass pieces — gadget, destruction does not clear the unit caches.
+   luarules/gadgets/gfx_glass.lua:206
+   GlassUnitDestroyed expects only unitID, but sync-action dispatch supplies
+   (actionName, unitID). It consequently deletes the string-keyed entry and
+   retains the destroyed unit. Reproduced using the actual callback body.
+   Shutdown at line 316 also calls RemoveSyncAction with dot syntax, passing
+   the action name into the wrapper's ignored self slot and leaving cmd nil.
+   Handler contract: luarules/gadgets.lua:386 and luarules/actions.lua:210.
+
+9. Building Windows Rendering — gadget, initialization and cleanup faults.
+   luarules/gadgets/gfx_interiorWindows.lua:309
+   Registers resetUnitWindowLuaDraw, which is undefined; the actual local
+   callback is named unsetUnitWindowLuaDraw (line 265).
+   At line 354, gl.GetUniformLocation receives the LuaShader wrapper table
+   instead of a numeric shader handle. If compilation succeeds, this violates
+   the engine API contract. The wrapper stores its handle as shaderObj;
+   the engine's GetProgram(lua_State*, ...) uses luaL_checkint.
+   Shutdown at lines 493-494 repeats the incorrect RemoveSyncAction dot call.
+   Evidence: source inspection against the included LuaShader implementation,
+   the gadget-handler wrapper, and the local engine's LuaShaders.cpp.
+
+Other disabled non-debug modules
+-------------------------------
+These remain candidates for in-engine validation, not confirmed broken items.
+
+10. Chili Framework — widget (luaui/widgets_mosaic/api_chili.lua).
+    Optional UI framework exporting WG.Chili. No defect established in this
+    review; dependent widgets need it enabled.
+
+11. Metalspot Finder — widget (luaui/widgets_mosaic/api_metalspot_finder.lua).
+    Publishes metal-spot helpers in WG, then removes itself intentionally.
+    No defect established; self-removal is not evidence of failure.
+
+12. Disable Bad Widgets — widget (luaui/widgets_mosaic/bad_widget_disabler.lua).
+    One-shot map-widget blacklist, then intentionally removes itself.
+    No defect established. Its entries refer to particular older maps.
+
+13. MOSAIC AR Bridge — widget (luaui/widgets_mosaic/camera_mosaic_ar_bridge.lua).
+    Optional external-device integration requiring LuaSocket and a device.
+    Missing socket support is handled by removal. Hardware pairing was not
+    exercised during this audit.
+
+14. Factory Auto-Repeat — widget (luaui/widgets_mosaic/cmd_factory_repeat.lua).
+    No confirmed runtime fault. Its undefined self argument in maybeRemoveSelf
+    initially looks suspicious, but the actual widget-handler wrapper ignores
+    that argument and captures the correct widget. This path was checked.
+
+15. BlurApi — widget (luaui/widgets_mosaic/gfx_blurapi.lua).
+    Optional rendering API with hardware checks. Needs a supported graphics
+    context and a consumer for useful validation; no defect established here.
+
+16. Depth of Field — widget (luaui/widgets_mosaic/gfx_dof.lua).
+    Optional visual effect. No defect established by this source audit;
+    graphical output and compatibility remain untested.
+
+17. Changelog Info — widget (luaui/widgets_mosaic/gui_changelog_info.lua).
+    Optional changelog panel. No defect established in the inspected loading
+    path; missing changelog content is guarded.
+
+18. Red Console (In-game chat only) — widget
+    (luaui/widgets_mosaic/gui_red_chatonlyconsole.lua).
+    Requires Red UI Framework; intentionally skips headless execution.
+    No defect established in this audit.
+
+19. TacticalGrid (legacy) — widget (luaui/widgets_mosaic/gui_tacticalgrid.lua).
+    Deliberately retired when scripts/lib_city_roads.lua exists, as it does
+    here. City roads owns the replacement renderer. This is intentional
+    replacement, not a current runtime failure.
+
+20. Zeppelin Physics — gadget (luarules/gadgets/game_zeppelin.lua).
+    No reproduced fault. The initial satellite entries are booleans and must
+    be replaced by Initialize's matching profiles before altitude lookup;
+    validating that requires the resolved engine UnitDefs. Do not treat this
+    conditional concern as proof that the gadget currently crashes.
+
+21. Relative Unit Scale — gadget
+    (luarules/gadgets/gfx_relativeScalingUnits.lua).
+    Optional camera-height scaling. Its description warns of a frame-rate
+    cost, but that is not a measured result of this audit. No confirmed fault.
+    Bare GetInfo() is valid here: gadgets execute in their own gadget table.
+
+22. LupsNanoSpray — gadget (luarules/gadgets/lups_nano_spray.lua).
+    Optional LUPS builder-particle integration. Needs LUPS and active builders
+    for visual validation; no defect established here.
+
+Validation and limits
+---------------------
+All 22 module files compile as Lua 5.1. Focused diagnostics reproduced six
+faults (UiKeys, limits, wildlife, event arguments, terrain averaging, glass
+cache cleanup) and cleared the suspected factory-removal fault. Three more
+modules have direct source/API-contract findings (control window, bloom,
+window rendering). These findings also exist before the dead-code cleanup;
+they were not introduced or fixed by this branch.
+
+Diagnostic generator and Lua fixture are outside the game, under
+/home/picasso/MosaicDev/Tools/unused-code-audit/disabled_probes.py and
+/home/picasso/MosaicDev/Tools/unused-code-audit/disabled_probes.lua.
+They execute actual module/helper code with narrow engine stubs. Shader
+rendering, device integration, and a complete live match were not run.
+
+Reproduce the focused diagnostics:
+/home/picasso/MosaicDev/tests/MOSAIC/run.sh --game /home/picasso/MosaicDev/worktrees/unused-code -- python3 /home/picasso/MosaicDev/Tools/unit-icon-adaptations-20261127/run_lua51.py /home/picasso/MosaicDev/Tools/unused-code-audit/disabled_probes.lua
