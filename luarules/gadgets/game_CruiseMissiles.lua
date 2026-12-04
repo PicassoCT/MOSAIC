@@ -100,7 +100,7 @@ onImpact = {
     end,
 
     [CruiseMissileAntiArmorWDefID] = function(projID, tx, ty, tz)
-       spSetProjectileTarget(projID, tx, spGetGroundHeight(tx, tz),  tz)
+        spSetProjectileTarget(projID, tx, spGetGroundHeight(tx, tz),  tz)
     end,
 }
 
