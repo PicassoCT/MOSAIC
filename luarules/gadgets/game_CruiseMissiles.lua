@@ -32,6 +32,7 @@ local CruiseMissileAntiArmorWDefID = WeaponDefNames["cm_antiarmor"].id
  
 
 local TruckTypeTable = getTruckTypeTable(UnitDefs)
+-- Cache engine entry points used by guidance and payload callbacks.
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetFeaturePosition = Spring.GetFeaturePosition
@@ -41,11 +42,27 @@ local spSetProjectileTarget = Spring.SetProjectileTarget
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetProjectileOwnerID = Spring.GetProjectileOwnerID
 local spCreateUnit = Spring.CreateUnit
-local spGetUnitTeam Spring.GetUnitTeam
-
-
+local spGetUnitTeam = Spring.GetUnitTeam
+local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
+local spGetProjectileTeamID = Spring.GetProjectileTeamID
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spSpawnProjectile = Spring.SpawnProjectile
+local spSetProjectileAlwaysVisible = Spring.SetProjectileAlwaysVisible
+local spGetProjectileDefID = Spring.GetProjectileDefID
+local spGetSmoothMeshHeight = Spring.GetSmoothMeshHeight
+local spGetProjectileTarget = Spring.GetProjectileTarget
+local spMoveCtrlEnable = Spring.MoveCtrl.Enable
+local spMoveCtrlSetPosition = Spring.MoveCtrl.SetPosition
+local spMoveCtrlDisable = Spring.MoveCtrl.Disable
+local mathRandom = math.random
+local mathMin = math.min
+local mathMax = math.max
+local mathCeil = math.ceil
 
 local UNIT_TARGETTYPE = string.byte('u')
+local GROUND_TARGETTYPE = string.byte('g')
+local FEATURE_TARGETTYPE = string.byte('f')
+local PROJECTILE_TARGETTYPE = string.byte('p')
 
 onImpact = {
     [CruiseMissileAirstrikeWDefID] = function(projID, tx, ty, tz)
@@ -64,9 +81,9 @@ onImpact = {
             transportID = reconstituteUnitFromTable(stat)
  
             if  transportID and doesUnitExistAlive(transportID) then  
-                Spring.MoveCtrl.Enable(transportID)
-                Spring.MoveCtrl.SetPosition(transportID, px, py + 100, pz)
-                Spring.MoveCtrl.Disable(transportID)
+                spMoveCtrlEnable(transportID)
+                spMoveCtrlSetPosition(transportID, px, py + 100, pz)
+                spMoveCtrlDisable(transportID)
                 giveParachutToUnit(transportID, px, py + 50, pz, true)
                 GG.CruiseMissileTransport[projectileParent] = nil
              else
@@ -89,30 +106,30 @@ onImpact = {
 
 onLastPointBeforeImpactSetTargetTo = {
 	[CruiseMissileAirTransportWDefID] = function(projID, redirectList) 
-		projectileParent = Spring.GetProjectileOwnerID (projID)
-		px, py, pz = Spring.GetProjectilePosition(projID)
-		id= Spring.CreateUnit("air_plane_rocket",px,py,pz, 0, Spring.GetUnitTeam(projectileParent))
-		Spring.SetUnitMoveGoal(id, px + 5, py + 50, pz +5)
+		projectileParent = spGetProjectileOwnerID (projID)
+		px, py, pz = spGetProjectilePosition(projID)
+		id= spCreateUnit("air_plane_rocket",px,py,pz, 0, spGetUnitTeam(projectileParent))
+		spSetUnitMoveGoal(id, px + 5, py + 50, pz +5)
 		delayedKillProjectile(projID, 100)    
 	end,
     [CruiseMissileAirstrikeWDefID] = function(projID, redirectList) 
-        Spring.SetProjectileTarget(projID, redirectList.orgX, Spring.GetGroundHeight(redirectList.orgX, redirectList.orgZ) , redirectList.orgZ)
+        spSetProjectileTarget(projID, redirectList.orgX, spGetGroundHeight(redirectList.orgX, redirectList.orgZ) , redirectList.orgZ)
     end,
     [CruiseMissileTransportWDefID] = function(projID, redirectList)
         tx,ty,tz =  getProjectileTargetXYZ(projID)
-        Spring.SetProjectileTarget(projID, tx, Spring.GetGroundHeight(tx, tz) + 900, tz)
+        spSetProjectileTarget(projID, tx, spGetGroundHeight(tx, tz) + 900, tz)
  
     end,
     [CruiseMissileAntiArmorWDefID] = function(projID, redirectList) 
              tx,ty,tz =  getProjectileTargetXYZ(projID)
-             px, py, pz = Spring.GetProjectilePosition(projID)
-                    teamID = Spring.GetProjectileTeamID(projID)
-                    projectileTeamID = Spring.GetProjectileTeamID(projID)
+             px, py, pz = spGetProjectilePosition(projID)
+                    teamID = spGetProjectileTeamID(projID)
+                    projectileTeamID = spGetProjectileTeamID(projID)
                     collateralTable = {}
                     allHardTargetsInRange = foreach(
                                             getAllInCircle(tx,tz, GameConfig.military.cruiseMissiles.antiArmorDropletRange),
                                             function(id)
-                                                teamID = Spring.GetUnitTeam(id)
+                                                teamID = spGetUnitTeam(id)
                                                 if teamID == projectileTeamID then return end
                                                 if teamID == gaiaTeamID and GG.GlobalGameState == GameConfig.game.states.normal then
                                                       collateralTable[#collateralTable + 1] = id
@@ -126,7 +143,7 @@ onLastPointBeforeImpactSetTargetTo = {
                                                 end
                                             end,
                                             function (id)
-                                                if not Spring.GetUnitIsCloaked(id) then return id end
+                                                if not spGetUnitIsCloaked(id) then return id end
                                             end
                                             )
 
@@ -146,15 +163,15 @@ onLastPointBeforeImpactSetTargetTo = {
                                     targetUnit = collateralTable[1]
                                 end
                             else
-                                px, py, pz = tx + math.random(50,512) * randSign(), 0, tz + math.random(50,512) * randSign()
+                                px, py, pz = tx + mathRandom(50,512) * randSign(), 0, tz + mathRandom(50,512) * randSign()
                             end
                         end
 
-                        javelinProjID = Spring.SpawnProjectile(WeaponDefNames["javelinrocket"].id, {
+                        javelinProjID = spSpawnProjectile(WeaponDefNames["javelinrocket"].id, {
                             pos = {
-                                px + math.random(-2, 2), 
-                                py + math.random(0, 5),
-                                pz + math.random(-2, 2)
+                                px + mathRandom(-2, 2),
+                                py + mathRandom(0, 5),
+                                pz + mathRandom(-2, 2)
                                 },
                             ["end"] = {tx, ty, tz},
                             spread = {10, 10, 10},
@@ -171,11 +188,11 @@ onLastPointBeforeImpactSetTargetTo = {
                             endAlpha = 1,
                             model = "air_copter_antiarmor_projectile.s3o"
                         })        
-                        Spring.SetProjectileAlwaysVisible(javelinProjID, true)
+                        spSetProjectileAlwaysVisible(javelinProjID, true)
                         if targetUnit then
-                            Spring.SetProjectileTarget(javelinProjID, targetUnit, UNIT_TARGETTYPE)
+                            spSetProjectileTarget(javelinProjID, targetUnit, UNIT_TARGETTYPE)
                         else
-                            Spring.SetProjectileTarget(javelinProjID, px,py,pz)
+                            spSetProjectileTarget(javelinProjID, px,py,pz)
                         end
                     end
             end,    
@@ -201,7 +218,7 @@ end
 
 cruiseMissileFunction = function(evtID, frame, persPack, startFrame)
     projID = persPack.projID
-    px, py, pz = Spring.GetProjectilePosition(projID)
+    px, py, pz = spGetProjectilePosition(projID)
 
     if not px then
         -- echo("Projectile died")
@@ -226,7 +243,7 @@ cruiseMissileFunction = function(evtID, frame, persPack, startFrame)
             persPack.on_LastPointBeforeImpactSetTargetTo(projID,persPack.redirectList)
         end
 
-        persPack.redirectIndex = math.min(#persPack.redirectList,
+        persPack.redirectIndex = mathMin(#persPack.redirectList,
                                           persPack.redirectIndex + 1)
         -- echo("Setting next target:" .. frame .. " to target " .. persPack.redirectIndex)
         nextTarget = persPack.redirectList[persPack.redirectIndex]
@@ -234,7 +251,7 @@ cruiseMissileFunction = function(evtID, frame, persPack, startFrame)
                         nextTarget.targetZ)
     end
 
-    FramesToTarget = math.max(2, math.ceil(dist / CM_Def.projectilespeed) - 2)
+    FramesToTarget = mathMax(2, mathCeil(dist / CM_Def.projectilespeed) - 2)
     setTargetTable(projID, persPack.redirectList[persPack.redirectIndex])
     -- echo("game_cruiseMissiles:" .. (FramesToTarget / 30) .. " seconds till waypoint " .. persPack.redirectIndex)
     return frame + FramesToTarget, persPack
@@ -243,7 +260,7 @@ end
 redirectedProjectiles = {}
 function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
     if (cruiseMissileWeapons[proWeaponDefID] or
-        cruiseMissileWeapons[Spring.GetProjectileDefID(proID)]) then
+        cruiseMissileWeapons[spGetProjectileDefID(proID)]) then
         -- echo("Cruise Missile registered")
         redirectedProjectiles[proID] = proWeaponDefID
 
@@ -257,21 +274,21 @@ function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
             rx, rz = mix(tx, x, i / resolution), mix(tz, z, i / resolution)
             interpolate_Y = 0
             for add = 0, preCog, 1 do
-                it = math.max(1, math.min(resolution, i + add))
+                it = mathMax(1, mathMin(resolution, i + add))
                 ix, iz = mix(tx, x, it / resolution),
                          mix(tz, z, it / resolution)
-                interpolate_Y = math.max(Spring.GetSmoothMeshHeight(ix, iz),
+                interpolate_Y = mathMax(spGetSmoothMeshHeight(ix, iz),
                                          interpolate_Y)
             end
             if #redirectList == 0 then
                  redirectList[#redirectList + 1] =
                                 {
                                     targetX = rx,
-                                    targetY = Spring.GetGroundHeight(x,z) +
+                                    targetY = spGetGroundHeight(x,z) +
                                         GameConfig.military.cruiseMissiles.heightOverGround +
                                         100,
                                     targetZ = rz,
-                                    targetType = string.byte("g")
+                                    targetType = GROUND_TARGETTYPE
                                 }
             else
                 redirectList[#redirectList + 1] =
@@ -280,7 +297,7 @@ function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
                         targetY = interpolate_Y +
                             GameConfig.military.cruiseMissiles.heightOverGround,
                         targetZ = rz,
-                        targetType = string.byte("g")
+                        targetType = GROUND_TARGETTYPE
                     }
             end
         end
@@ -290,7 +307,7 @@ function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
                         targetX = tx,
                         targetY = ty,
                         targetZ = tz,
-                        targetType = string.byte("g")
+                        targetType = GROUND_TARGETTYPE
                     }
 
         GG.EventStream:CreateEvent(cruiseMissileFunction, {
@@ -301,35 +318,35 @@ function gadget:ProjectileCreated(proID, proOwnerID, proWeaponDefID)
             weaponDefID = proWeaponDefID,
             on_Impact = onImpact[proWeaponDefID],
             on_LastPointBeforeImpactSetTargetTo = onLastPointBeforeImpactSetTargetTo[proWeaponDefID]
-        }, Spring.GetGameFrame() + 1)
+        }, spGetGameFrame() + 1)
 
         return true
     end
 end
 
 function getProjectileTargetXYZ(proID)
-    local targetTypeInt, target = Spring.GetProjectileTarget(proID)
-    if targetTypeInt == string.byte("g") then
+    local targetTypeInt, target = spGetProjectileTarget(proID)
+    if targetTypeInt == GROUND_TARGETTYPE then
         return target[1], target[2], target[3]
     end
-    if targetTypeInt == string.byte("u") then
+    if targetTypeInt == UNIT_TARGETTYPE then
         return spGetUnitPosition(target)
     end
-    if targetTypeInt == string.byte("f") then
-        return Spring.GetFeaturePosition(target)
+    if targetTypeInt == FEATURE_TARGETTYPE then
+        return spGetFeaturePosition(target)
     end
-    if targetTypeInt == string.byte("p") then
-        return Spring.GetProjectilePosition(target)
+    if targetTypeInt == PROJECTILE_TARGETTYPE then
+        return spGetProjectilePosition(target)
     end
 end
 
 
 function setTargetTable(proID, targetTable)
-    if targetTable.targetType == string.byte("g") then
-        Spring.SetProjectileTarget(proID, targetTable.targetX,
+    if targetTable.targetType == GROUND_TARGETTYPE then
+        spSetProjectileTarget(proID, targetTable.targetX,
                                    targetTable.targetY, targetTable.targetZ)
     else
-        Spring.SetProjectileTarget(proID, targetTable.targetID,
+        spSetProjectileTarget(proID, targetTable.targetID,
                                    targetTable.targetType)
     end
 end
