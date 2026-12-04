@@ -1,0 +1,140 @@
+local settings = VFS.Include('luarules/configs/truck_shove.lua')
+
+return function(id, defID)
+    local mount = (Spring.GetUnitPieceMap(id) or {}).closeDefense
+    if mount == nil then return nil end -- Compatible with older model exports.
+    local def = UnitDefs[defID]
+    local model = (def.modelname or ''):lower():match('([^/\\]+)%.%w+$')
+    local radius = settings.modelRadius[model] or settings.defaultRadius
+    local fps = Game.gameSpeed or 30
+    local gaia = Spring.GetGaiaTeamID()
+    local driving, session, armToken = false, 0, 0
+    local warming, armed, travel = false, false, 0
+    local nextShot, targetReady = 0, {}
+
+    local function alive(target)
+        return Spring.ValidUnitID(target) and not Spring.GetUnitIsDead(target)
+    end
+
+    local function disarm()
+        armToken = armToken + 1
+        warming, armed, travel = false, false, 0
+    end
+
+    local function warmUp(token)
+        Sleep(settings.armTimeMs)
+        if driving and token == armToken and alive(id) then
+            armed = true
+        end
+    end
+
+    local function eligible(target, team, frame)
+        if target == id or not alive(target) or (targetReady[target] or 0) > frame
+            or Spring.GetUnitTransporter(target) then
+            return false
+        end
+        -- The deployed engine predates GetUnitIsBeingBuilt. GetUnitHealth's
+        -- fifth result exposes build progress on both old and current engines.
+        local _, _, _, _, buildProgress = Spring.GetUnitHealth(target)
+        if not buildProgress or buildProgress < 1 then return false end
+        local targetDef = UnitDefs[Spring.GetUnitDefID(target)]
+        if not targetDef or targetDef.isImmobile or targetDef.canFly then return false end
+        local targetTeam = Spring.GetUnitTeam(target)
+        if targetTeam == nil or Spring.AreTeamsAllied(team, targetTeam) then return false end
+        if targetTeam == gaia or Spring.GetUnitNeutral(target) then
+            local params = targetDef.customParams or {}
+            return settings.hitNeutralCivilians and params.baseclass == 'Civilian'
+        end
+        return true
+    end
+
+    local function pulse(frame, team, x, z, fx, fz)
+        local px, py, pz = Spring.GetUnitPiecePosDir(id, mount)
+        if not px then return end
+        local moveData = Spring.GetUnitMoveTypeData(id)
+        local topSpeed = (moveData and moveData.maxSpeed) or def.speed or 0
+        local mass = Spring.GetUnitRulesParam(id, 'vehicle_total_mass')
+            or Spring.GetUnitMass(id) or def.mass
+        if not mass or mass <= 0 or topSpeed <= 0 then return end
+        for target, ready in pairs(targetReady) do
+            if frame >= ready then targetReady[target] = nil end
+        end
+        local targets = Spring.GetUnitsInSphere(px, py, pz, radius) or {}
+        table.sort(targets)
+        local hit = false
+        for _, target in ipairs(targets) do
+            if eligible(target, team, frame) then
+                local tx, _, tz = Spring.GetUnitPosition(target)
+                if tx then
+                    local dx, dz = tx - x, tz - z
+                    local length = math.sqrt(dx * dx + dz * dz)
+                    if length > 0.001 then dx, dz = dx / length, dz / length
+                    else dx, dz = fx, fz end
+                    local targetMass = Spring.GetUnitMass(target) or UnitDefs[Spring.GetUnitDefID(target)].mass
+                    local shove = settings.ImpulseSpeed(mass, topSpeed, targetMass or 100)
+                    Spring.AddUnitImpulse(target, dx * shove, math.min(0.25, shove * 0.08), dz * shove)
+                    Spring.AddUnitDamage(target, settings.damage, 0, id, -1)
+                    targetReady[target] = frame + math.ceil(settings.targetReloadTimeMs * fps / 1000)
+                    hit = true
+                end
+            end
+        end
+        if hit then
+            nextShot = frame + math.ceil(settings.reloadTimeMs * fps / 1000)
+            local vx, vy, vz = Spring.GetUnitVelocity(id)
+            -- Lose a little speed immediately, then recover through the normal
+            -- acceleration model. No temporary max-speed override to restore.
+            if vx then Spring.SetUnitVelocity(id, vx * settings.retainedSpeed, vy, vz * settings.retainedSpeed) end
+        end
+    end
+
+    local function run(token)
+        local oldX, _, oldZ = Spring.GetUnitPosition(id)
+        local oldTeam = Spring.GetUnitTeam(id)
+        while driving and session == token and alive(id) do
+            local x, _, z = Spring.GetUnitPosition(id)
+            local vx, _, vz = Spring.GetUnitVelocity(id)
+            local fx, _, fz = Spring.GetUnitDirection(id)
+            if not x or not vx or not fx then disarm(); return end
+            local facingLength = math.sqrt(fx * fx + fz * fz)
+            if facingLength > 0 then fx, fz = fx / facingLength, fz / facingLength end
+            local team = Spring.GetUnitTeam(id)
+            if team ~= oldTeam then disarm(); oldTeam = team end
+            local distance = (x - oldX) * fx + (z - oldZ) * fz
+            oldX, oldZ = x, z
+            local states = Spring.GetUnitStates(id)
+            local moving = vx * fx + vz * fz > settings.minimumForwardSpeed and distance > 0
+                and not Spring.GetUnitIsStunned(id) and not Spring.GetUnitTransporter(id)
+                and (not states or states.firestate ~= 0)
+            if not moving then
+                disarm()
+            else
+                travel = travel + distance
+                if not warming then
+                    warming = true
+                    StartThread(warmUp, armToken)
+                end
+                local frame = Spring.GetGameFrame()
+                if armed and travel >= settings.minimumTravel and frame >= nextShot then
+                    pulse(frame, team, x, z, fx, fz)
+                end
+            end
+            Sleep(settings.sampleTimeMs)
+        end
+    end
+
+    return {
+        Start = function()
+            if driving then return end
+            driving = true
+            session = session + 1
+            disarm()
+            StartThread(run, session)
+        end,
+        Stop = function()
+            driving = false
+            session = session + 1
+            disarm()
+        end,
+    }
+end

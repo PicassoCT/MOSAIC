@@ -1,5 +1,7 @@
 local queueEventThread = include "lib_event_threads.lua"
 local newMotionSampler = include "lib_vehicle_motion.lua"
+local newTruckShove = include "lib_truck_shove.lua"
+local truckShove
 
 include "createCorpse.lua"
 include "lib_OS.lua"
@@ -224,6 +226,7 @@ function script.Create()
     Hide(center)
 
     showAndTell()
+    truckShove = newTruckShove(unitID, unitDefID)
     showRandomPieceSubset(TablesOfPiecesGroups["Custom"])
     if boolTowsGuyInAnarchy then
         StartThread(waitForAnarchy, goingIntoAnarchy, goingOutOfAnarchy )
@@ -392,6 +395,7 @@ function script.FireWeapon1() return true end
 
 boolStopped = true
 function script.StartMoving()
+    if truckShove then truckShove.Start() end
     boolStopped = false
     Signal(SIG_HONK)
     if boolIsPoliceTruck == true then
@@ -411,6 +415,7 @@ function honkIfHorny()
 end
 
 function script.StopMoving() 
+    if truckShove then truckShove.Stop() end
     boolStopped = true
     stopSpinT(TablesOfPiecesGroups["wheel"], x_axis, 3) 
     StartThread(honkIfHorny)

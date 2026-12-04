@@ -1,5 +1,8 @@
 local queueEventThread = include "lib_event_threads.lua"
 local newMotionSampler = include "lib_vehicle_motion.lua"
+local closeDefenseOffsets = include "lib_truck_close_defense.lua"
+local newTruckShove = include "lib_truck_shove.lua"
+local truckShove
 
 include "createCorpse.lua"
 include "lib_OS.lua"
@@ -88,9 +91,11 @@ function showAndTell()
 
     if TablesOfPiecesGroups["Truck"] then
         myTruck =  showOne(TablesOfPiecesGroups["Truck"])
-        if GG.CivilianVehicles then
-            for index, selected in pairs(TablesOfPiecesGroups["Truck"]) do
-                if selected == myTruck then GG.CivilianVehicles.SetLongBody(unitID,index); break end
+        for index, selected in pairs(TablesOfPiecesGroups["Truck"]) do
+            if selected == myTruck then
+                closeDefenseOffsets.positionLongBody(unitID, index, Spring, Move)
+                if GG.CivilianVehicles then GG.CivilianVehicles.SetLongBody(unitID,index) end
+                break
             end
         end
 
@@ -225,6 +230,7 @@ function script.Create()
     TablesOfPiecesGroups = getPieceTableByNameGroups(false)
 
     showAndTell()
+    truckShove = newTruckShove(unitID, unitDefID)
     showRandomPieceSubset(TablesOfPiecesGroups["Custom"])
 
     StartThread(turnTrailerLoop)
@@ -294,6 +300,7 @@ ox,oy, oz = 0,0,0
 
 boolMoving = false
 function script.StartMoving()    
+    if truckShove then truckShove.Start() end
     Signal(SIG_HONK)
     spinT(TablesOfPiecesGroups["Wheel"], x_axis, 260, 0.3)
     spinT(TablesOfPiecesGroups["LimoWheel"], x_axis, 260, 0.3)
@@ -309,6 +316,7 @@ function honkIfHorny()
 end
 
 function script.StopMoving() 
+    if truckShove then truckShove.Stop() end
     trailerHoldRequested = true
     holdTrailerYaw()
     stopSpinT(TablesOfPiecesGroups["Wheel"], x_axis, 3) 

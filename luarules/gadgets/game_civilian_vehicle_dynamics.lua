@@ -42,9 +42,11 @@ local function update(id)
     if not default then return end
     local profile=config.profiles[param(id,'profile')] or config.profiles[default]
     if not param(id,'profile') then save(id,'profile',default) end
-    local data,speed=config.Calculate(profile,mass(id),param(id,'speed_factor') or 1)
+    local cargoMass=mass(id)
+    local data,speed=config.Calculate(profile,cargoMass,param(id,'speed_factor') or 1)
     Spring.MoveCtrl.SetGroundMoveTypeData(id,data)
     save(id,'base_speed',speed)
+    save(id,'total_mass',profile.mass+cargoMass)
 end
 local api={}
 function api.SetModel(id,profile)
