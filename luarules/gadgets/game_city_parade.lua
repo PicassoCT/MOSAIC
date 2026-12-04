@@ -23,6 +23,11 @@ local function count(t)
     return total
 end
 
+-- Cache API functions used by callbacks in this scope.
+local spEcho = Spring.Echo
+local spGetGameFrame = Spring.GetGameFrame
+local spIsCheatingEnabled = Spring.IsCheatingEnabled
+
 local function paradeCommand(_, line, words)
     local action = type(words) == "table" and words[1]
         or (type(line) == "string" and line:match("^%s*(%S+)")) or "status"
@@ -30,7 +35,7 @@ local function paradeCommand(_, line, words)
     if action == "status" then
         local phase, waiting, stopped = parade and parade.phase or "unavailable"
         if parade and parade.GetStatus then phase, waiting, stopped = parade:GetStatus() end
-        Spring.Echo("City parade: " .. phase ..
+        spEcho("City parade: " .. phase ..
             ", vehicles=" .. count(parade and parade.vehicles) ..
             ", participants=" .. count(parade and parade.participants) ..
             (waiting and ("; " .. waiting) or "") ..
@@ -38,21 +43,21 @@ local function paradeCommand(_, line, words)
         return true
     end
     if action ~= "start" and action ~= "stop" then
-        Spring.Echo("Usage: /luarules parade start|stop|status")
+        spEcho("Usage: /luarules parade start|stop|status")
         return true
     end
-    if not Spring.IsCheatingEnabled() then
-        Spring.Echo("City parade preview start/stop requires cheats; status is always available.")
+    if not spIsCheatingEnabled() then
+        spEcho("City parade preview start/stop requires cheats; status is always available.")
         return true
     end
     if not parade then return true end
     if action == "start" then
-        local accepted, reason = parade:RequestPreview(Spring.GetGameFrame())
-        Spring.Echo("City parade preview " .. (accepted and "requested" or "unavailable") ..
+        local accepted, reason = parade:RequestPreview(spGetGameFrame())
+        spEcho("City parade preview " .. (accepted and "requested" or "unavailable") ..
             (reason and (": " .. tostring(reason)) or ""))
     else
         parade:Stop("manual preview stop")
-        Spring.Echo("City parade stopped.")
+        spEcho("City parade stopped.")
     end
     return true
 end

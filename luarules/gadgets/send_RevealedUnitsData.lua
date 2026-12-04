@@ -23,29 +23,38 @@ function gadget:Initialize()
     if not GG.RevealedLocations then GG.RevealedLocations = {} end
 end
 
+-- Cache API functions used by callbacks in this scope.
+local mathRandom = math.random
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitBasePosition = Spring.GetUnitBasePosition
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitTeam = Spring.GetUnitTeam
+
 local function addTestLocation()
   local locations = GG.RevealedLocations
-  local allUnits = Spring.GetAllUnits()
+  local allUnits = spGetAllUnits()
   if #allUnits < 1 then return {} end
 
-  local choiceIndex = math.random(1,#allUnits)
+  local choiceIndex = mathRandom(1,#allUnits)
   local locationID = allUnits[choiceIndex]
   local coordinates = {}
-  coordinates.x,coordinates.y, coordinates.z = Spring.GetUnitBasePosition(locationID)
+  coordinates.x,coordinates.y, coordinates.z = spGetUnitBasePosition(locationID)
   local revealedUnits = {}
-  local upperBound = math.random(3,6)
+  local upperBound = mathRandom(3,6)
 
   local i = 1
   local boolOneParentOnly= true
   for i=1,  upperBound do
-    local rIndex = math.random(1,#allUnits)
+    local rIndex = mathRandom(1,#allUnits)
     local dependent = allUnits[rIndex]
 
     if dependent then
         revealedUnits[dependent]={}
-        revealedUnits[dependent].defID = Spring.GetUnitDefID(dependent)
+        revealedUnits[dependent].defID = spGetUnitDefID(dependent)
         revealedUnits[dependent].name = extractNameFromDescription(dependent)
-    	x,y,z = Spring.GetUnitPosition(dependent)
+        x,y,z = spGetUnitPosition(dependent)
         revealedUnits[dependent].pos = {x=x,y=y,z=z}
         if boolOneParentOnly == false then   
           revealedUnits[dependent].boolIsParent = false
@@ -59,12 +68,12 @@ local function addTestLocation()
   local n = #locations +1
   locations[n]  = {}
   locations[n].radius = 50 --coordinates.x
-  locations[n].x = math.random(2000, 4000) --coordinates.x
+  locations[n].x = mathRandom(2000, 4000) --coordinates.x
   locations[n].y = 0 --coordinates.y + 10
-  locations[n].z = math.random(2000, 4000) --coordinates.z
-  locations[n].teamID = Spring.GetUnitTeam(locationID)
+  locations[n].z = mathRandom(2000, 4000) --coordinates.z
+  locations[n].teamID = spGetUnitTeam(locationID)
   locations[n].revealedUnits = revealedUnits
-  locations[n].endFrame = Spring.GetGameFrame() + GG.GameConfig.espionage.raids.revealedGraphLifetimeFrames
+  locations[n].endFrame = spGetGameFrame() + GG.GameConfig.espionage.raids.revealedGraphLifetimeFrames
 
   GG.RevealedLocations = locations
 end
@@ -132,7 +141,7 @@ local function updateLocationData(frame)
             location.endFrame and location.endFrame > frame then
             local anyAlive = false
             for id, data in pairs(location.revealedUnits) do
-                local x,y,z = Spring.GetUnitPosition(id)
+                local x,y,z = spGetUnitPosition(id)
                 if not data or not x or not doesUnitExistAlive(id) then
                     location.revealedUnits[id] = nil
                 else
@@ -165,9 +174,12 @@ else --unsynced
         end
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
+
     function gadget:Initialize()
         gadgetHandler:AddSyncAction('HandleRevealedLocationUpdates', HandleRevealedLocationUpdates)
-        Spring.SendLuaRulesMsg("request_revealed_locations")
+        spSendLuaRulesMsg("request_revealed_locations")
     end
 
     function gadget:Shutdown()

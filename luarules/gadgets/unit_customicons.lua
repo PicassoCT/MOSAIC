@@ -88,8 +88,18 @@ for i = 0, 8 do icons[#icons + 1] = {"truck_arab" .. i, "truck", 0.5} end
 
 
 local iconTypes = {}
+-- Cache API functions used by callbacks in this scope.
+local spAddUnitIcon = Spring.AddUnitIcon
+local spFreeUnitIcon = Spring.FreeUnitIcon
+local spSetConfigFloat = Spring.SetConfigFloat
+local spSetUnitDefIcon = Spring.SetUnitDefIcon
+local stringFind = string.find
+local stringGsub = string.gsub
+local stringMatch = string.match
+local stringSub = string.sub
+
 function addUnitIcon(icon, file, size)
-    Spring.AddUnitIcon(icon, file, size)
+    spAddUnitIcon(icon, file, size)
     iconTypes[icon] = file
 end
 
@@ -97,7 +107,7 @@ local loadedIcons = {}
 function loadUnitIcons()
 
     -- free up icons
-    for i, icon in ipairs(loadedIcons) do Spring.FreeUnitIcon(icon) end
+    for i, icon in ipairs(loadedIcons) do spFreeUnitIcon(icon) end
     iconTypes = {}
     loadedIcons = {}
 
@@ -123,20 +133,20 @@ function loadUnitIcons()
         local scavPrefix = ''
         local scavSuffix = ''
         local inverted = ''
-        if string.find(file, 'inverted') then
+        if stringFind(file, 'inverted') then
             scavPrefix = 'scav_'
             scavSuffix = '_scav'
             inverted = 'inverted/'
         end
-        local name = string.gsub(file, 'icons\\', '') -- when located in spring folder
-        name = string.gsub(name, 'icons/', '') -- when located in game archive
-        name = string.gsub(name, 'inverted/', '') -- when located in game archive
-        local iconname = string.gsub(name, '.png', '')
+        local name = stringGsub(file, 'icons\\', '') -- when located in spring folder
+        name = stringGsub(name, 'icons/', '') -- when located in game archive
+        name = stringGsub(name, 'inverted/', '') -- when located in game archive
+        local iconname = stringGsub(name, '.png', '')
         if iconname then
-            local iconname = string.match(iconname, '([a-z0-9-_]*)')
+            local iconname = stringMatch(iconname, '([a-z0-9-_]*)')
 
             for i, icon in ipairs(icons) do
-                if string.gsub(icon[1], '.user', '') == iconname then
+                if stringGsub(icon[1], '.user', '') == iconname then
 
                     local scalenum = icon[3]
 
@@ -165,19 +175,19 @@ function loadUnitIcons()
         local scavPrefix = ''
         local scavSuffix = ''
 
-        local name = string.gsub(file, 'icons\\', '') -- when located in spring folder
-        name = string.gsub(name, 'icons/', '') -- when located in game archive
-        name = string.gsub(name, 'inverted/', '') -- when located in game archive
-        name = string.gsub(name, '.png', '')
+        local name = stringGsub(file, 'icons\\', '') -- when located in spring folder
+        name = stringGsub(name, 'icons/', '') -- when located in game archive
+        name = stringGsub(name, 'inverted/', '') -- when located in game archive
+        name = stringGsub(name, '.png', '')
         if name then
-            local unitname = string.match(name, '([a-z0-9]*)')
+            local unitname = stringMatch(name, '([a-z0-9]*)')
             if unitname and UnitDefNames[unitname] then
-                local scale = string.gsub(name, unitname, '')
-                scale = string.gsub(scale, '_', '')
+                local scale = stringGsub(name, unitname, '')
+                scale = stringGsub(scale, '_', '')
                 if scale ~= '' and UnitDefNames[unitname] then
                     addUnitIcon(scavPrefix .. unitname .. ".user", file,
                                 tonumber(scale) * iconScale)
-                    Spring.SetUnitDefIcon(UnitDefNames[unitname].id,
+                    spSetUnitDefIcon(UnitDefNames[unitname].id,
                                           scavPrefix .. unitname .. ".user")
                     loadedIcons[#loadedIcons + 1] = unitname .. ".user"
                 end
@@ -190,9 +200,9 @@ local myPlayerID = Spring.GetMyPlayerID()
 
 function gadget:GotChatMsg(msg, playerID)
     if playerID == myPlayerID then
-        if string.sub(msg, 1, 14) == "uniticonscale " then
-            iconScale = tonumber(string.sub(msg, 15))
-            Spring.SetConfigFloat("UnitIconScale", iconScale)
+        if stringSub(msg, 1, 14) == "uniticonscale " then
+            iconScale = tonumber(stringSub(msg, 15))
+            spSetConfigFloat("UnitIconScale", iconScale)
             loadUnitIcons()
             -- Spring.SendCommands("minimap unitsize "..Spring.GetConfigFloat("MinimapIconScale", 3.5-(iconScale-1)))
         end

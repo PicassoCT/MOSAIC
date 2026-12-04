@@ -33,31 +33,39 @@ if (gadgetHandler:IsSyncedCode()) then
                                      GameConfig.game.culture, "civilian",
                                      UnitDefs)
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathRandom = math.random
+    local spGetUnitDefID = Spring.GetUnitDefID
+    local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
+    local spSetUnitNoSelect = Spring.SetUnitNoSelect
+    local tableGetn = table.getn
+    local tableRemove = table.remove
+
     function gadget:GameFrame(frame)
         if frame % disDance == 0 and GG.OnFire ~= nil and #GG.OnFire > 0 then
             local onFireUpInHere = GG.OnFire
             --- -Spring.Echo("Gfire:Test")
             -- disDance=math.ceil(math.random(60,170))
-            for i = 1, table.getn(onFireUpInHere), 1 do
+            for i = 1, tableGetn(onFireUpInHere), 1 do
                 --check if not nil
                 if onFireUpInHere[i] then
                     if onFireUpInHere[i][UnitID] then
                         if onFireUpInHere[i][Heat] >= 0 then
                             onFireUpInHere[i][Heat] = onFireUpInHere[i][Heat] - disDance
 
-                            if not onFireUpInHere[i].DontPanic then onFireUpInHere[i].DontPanic = (isPanicAble[Spring.GetUnitDefID(onFireUpInHere[i][UnitID])] ~= nil) end
+                            if not onFireUpInHere[i].DontPanic then onFireUpInHere[i].DontPanic = (isPanicAble[spGetUnitDefID(onFireUpInHere[i][UnitID])] ~= nil) end
                             if spIsUnitDead(onFireUpInHere[i][UnitID]) == false then
 
                                 x, y, z = spGetPosition(onFireUpInHere[i][UnitID])
                                 if onFireUpInHere[i].DontPanic == true then
-                                    Spring.SetUnitNoSelect(onFireUpInHere[i][UnitID], true)
-                                    Spring.SetUnitMoveGoal(onFireUpInHere[i][UnitID], x + math.random(-20, 20), y, z + math.random(-20, 20))
+                                    spSetUnitNoSelect(onFireUpInHere[i][UnitID], true)
+                                    spSetUnitMoveGoal(onFireUpInHere[i][UnitID], x + mathRandom(-20, 20), y, z + mathRandom(-20, 20))
                                 end
-                                additional = math.random(3, 9)
-                                addx = math.random(0, 4)
-                                addz = math.random(0, 4)
-                                xd = math.random(-1, 1)
-                                zd = math.random(-1, 1)
+                                additional = mathRandom(3, 9)
+                                addx = mathRandom(0, 4)
+                                addz = mathRandom(0, 4)
+                                xd = mathRandom(-1, 1)
+                                zd = mathRandom(-1, 1)
 
                                 dx,dy,dz= spGetGroundNormal(x + addx * xd, z + addz * zd, true)
                                     spSpawnCEG("flames", x + addx * xd, y + additional, z + addz * zd, dx, dy, dz, 50, 0)
@@ -67,7 +75,7 @@ if (gadgetHandler:IsSyncedCode()) then
                                 spAddUnitDamage(onFireUpInHere[i][UnitID], fireDamagePerFrame)
                             end
                         else
-                            Spring.SetUnitNoSelect(onFireUpInHere[i][UnitID], false)
+                            spSetUnitNoSelect(onFireUpInHere[i][UnitID], false)
                             setCivilianUnitInternalStateMode(UnitID, STATE_ENDED, "fire")
                             onFireUpInHere[i][UnitID] = nil
                         end
@@ -78,11 +86,11 @@ if (gadgetHandler:IsSyncedCode()) then
         end
 
         if frame % 5000 == 0 and GG.OnFire ~= nil then
-            y = table.getn(GG.OnFire)
+            y = tableGetn(GG.OnFire)
             countTen = 0
             for i = 1, y, 1 do
                 if GG.OnFire[i] ~= nil and GG.OnFire[i][UnitID] ~= nil and i ~= 1 and y ~= 1 then
-                    table.remove(GG.OnFire, i)
+                    tableRemove(GG.OnFire, i)
                     i = i - 1
                     y = y - 1
                     countTen = countTen + 1

@@ -123,12 +123,16 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
     end
 end
 
+-- Cache API functions used by callbacks in this scope.
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+
 function gadget:GameFrame(n)
     if startup then
-        local allUnits = Spring.GetAllUnits()
+        local allUnits = spGetAllUnits()
         for i = 1, #allUnits do
             local unitID = allUnits[i]
-            local unitDefID = Spring.GetUnitDefID(unitID)
+            local unitDefID = spGetUnitDefID(unitID)
             gadget:UnitCreated(unitID, unitDefID)
         end
         startup = false

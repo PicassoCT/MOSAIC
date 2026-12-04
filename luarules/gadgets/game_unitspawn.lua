@@ -22,6 +22,11 @@ if GG.UnitsToSpawn == nil then
 end
 if GG.UnitsToKill == nil then GG.UnitsToKill = {PushKillUnit = PushKillUnit} end
 
+-- Cache API functions used by callbacks in this scope.
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spGetTeamInfo = Spring.GetTeamInfo
+
 function gadget:GameFrame(frame)
     if (frame > 1 and frame % 10 == 0) then
         if GG.UnitsToSpawn and GG.UnitsToSpawn[1] then
@@ -33,10 +38,10 @@ function gadget:GameFrame(frame)
                 assert(cur[i][4], "Z missing in PushCreateUnit " .. cur[i][1])
                 assert(cur[i][5],
                        "teamID missing in PushCreateUnit " .. cur[i][1])
-                teamID, leader, isDead, isAiTeam, side, allyTeam, customTeamKeys, incomeMultiplier = Spring.GetTeamInfo(cur[i][6])
+                teamID, leader, isDead, isAiTeam, side, allyTeam, customTeamKeys, incomeMultiplier = spGetTeamInfo(cur[i][6])
 
                 if teamID and isDead == false then
-                    Spring.CreateUnit(unpack(cur[i]))
+                    spCreateUnit(unpack(cur[i]))
                 end
             end
         end
@@ -45,7 +50,7 @@ function gadget:GameFrame(frame)
             local cur = GG.UnitsToKill
             GG.UnitsToKill = {PushKillUnit = PushKillUnit}
 
-            for i = 1, #cur, 1 do Spring.DestroyUnit(unpack(cur[i])) end
+            for i = 1, #cur, 1 do spDestroyUnit(unpack(cur[i])) end
         end
     end
 end

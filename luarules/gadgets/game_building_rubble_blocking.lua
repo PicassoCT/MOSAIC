@@ -15,19 +15,26 @@ VFS.Include("scripts/lib_UnitScript.lua")
 VFS.Include("scripts/lib_mosaic.lua")
 local rubbleTypes = getBuildingScrapHeapTypeTable(UnitDefs)
 
+-- Cache API functions used by callbacks in this scope.
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spSetUnitBlocking = Spring.SetUnitBlocking
+local spValidUnitID = Spring.ValidUnitID
+
 local function apply(id, defID)
-    if rubbleTypes[defID] and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) then
+    if rubbleTypes[defID] and spValidUnitID(id) and not spGetUnitIsDead(id) then
         -- Enable the footprint and solid collision; do not make rubble crushable.
         -- The UnitDef owns its closed yardmap. This never modifies a house or
         -- creates a hole corresponding to a missing/render-hidden model piece.
-        Spring.SetUnitBlocking(id, true, true, true, true, false, true, true)
+        spSetUnitBlocking(id, true, true, true, true, false, true, true)
     end
 end
 
 function gadget:Initialize()
     -- Includes preplaced ruins and restores the policy after a rules reload.
-    for _, id in ipairs(Spring.GetAllUnits()) do
-        apply(id, Spring.GetUnitDefID(id))
+    for _, id in ipairs(spGetAllUnits()) do
+        apply(id, spGetUnitDefID(id))
     end
 end
 

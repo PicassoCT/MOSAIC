@@ -37,6 +37,24 @@ for _, group in ipairs({GG.Objectives, GG.DeadObjectives, GG.ObjectiveRestores})
     end
 end
 
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathMin = math.min
+local mathRad = math.rad
+local mathRandom = math.random
+local spCreateUnit = Spring.CreateUnit
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetUnitBuildFacing = Spring.GetUnitBuildFacing
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitTeam = Spring.GetUnitTeam
+local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitTooltip = Spring.SetUnitTooltip
+local tableSort = table.sort
+
 local function getSites()
     local sites, ids, records = {}, {}, {}
     for _, group in ipairs({GG.Objectives, GG.DeadObjectives}) do
@@ -50,7 +68,7 @@ local function getSites()
         if not sites[record.siteID] then sites[record.siteID] = record end
     end
     for id in pairs(sites) do ids[#ids+1] = id end
-    table.sort(ids)
+    tableSort(ids)
     for _, id in ipairs(ids) do records[#records+1] = sites[id] end
     return records
 end
@@ -66,12 +84,12 @@ local function describe(record, dead)
     local defender = record.boolProProtagon and "Protagon" or "Antagon"
     local attacker = record.boolProProtagon and "Antagon" or "Protagon"
     local name = UnitDefs[record.defID].humanName or UnitDefs[record.defID].name
-    Spring.SetUnitTooltip(record.uid, name .. (dead and " <Destroyed objective> " or " <Objective> ")
+    spSetUnitTooltip(record.uid, name .. (dead and " <Destroyed objective> " or " <Objective> ")
         .. defender .. " must defend / " .. attacker .. (dead and " must attack to restore" or " must destroy"))
     -- Public semantic state for AI/UI; this is already disclosed by the tooltip.
-    Spring.SetUnitRulesParam(record.uid, "objective_protagon", record.boolProProtagon and 1 or 0, {public=true})
-    Spring.SetUnitRulesParam(record.uid, "objective_destroyed", dead and 1 or 0, {public=true})
-    Spring.SetUnitAlwaysVisible(record.uid, true)
+    spSetUnitRulesParam(record.uid, "objective_protagon", record.boolProProtagon and 1 or 0, {public=true})
+    spSetUnitRulesParam(record.uid, "objective_destroyed", dead and 1 or 0, {public=true})
+    spSetUnitAlwaysVisible(record.uid, true)
 end
 
 local function newRecord(id, defID, x, y, z, pro, facing, siteID)
@@ -80,18 +98,18 @@ local function newRecord(id, defID, x, y, z, pro, facing, siteID)
         siteID = GG.ObjectiveSiteCounter
     end
     local record = {uid=id, siteID=siteID, defID=defID, x=x, y=y, z=z, boolProProtagon=pro, facing=facing or 0}
-    income.Register(record, Spring.GetGameFrame())
+    income.Register(record, spGetGameFrame())
     return record
 end
 
 local function defaultInit()
     local centerX, centerZ = Game.mapSizeX / 2, Game.mapSizeZ / 2
-    local oz = math.min(Game.mapSizeX, Game.mapSizeZ) - math.random(500, 1000)
-    local angle = math.random(7, 20) * randSign()
+    local oz = mathMin(Game.mapSizeX, Game.mapSizeZ) - mathRandom(500, 1000)
+    local angle = mathRandom(7, 20) * randSign()
     for i = 1, 2 do
-        local rx, rz = Rotate(0, oz - centerZ, math.rad(i * 180 + 90 + angle))
+        local rx, rz = Rotate(0, oz - centerZ, mathRad(i * 180 + 90 + angle))
         rx, rz = rx + centerX, rz + centerZ
-        local height = Spring.GetGroundHeight(rx, rz)
+        local height = spGetGroundHeight(rx, rz)
         local medium = height > 5 and "land" or "water"
         local candidates = {}
         for id, kind in pairs(objectiveTypes) do
@@ -99,7 +117,7 @@ local function defaultInit()
         end
         if next(candidates) then
             local _, defID = randDict(candidates)
-            Spring.CreateUnit(defID, rx, height, rz, 1, gaiaTeamID)
+            spCreateUnit(defID, rx, height, rz, 1, gaiaTeamID)
         end
     end
     initializing = false
@@ -111,14 +129,14 @@ function gadget:Initialize()
 end
 
 function gadget:UnitCreated(id, defID, teamID)
-    defID = defID or Spring.GetUnitDefID(id)
-    teamID = teamID or Spring.GetUnitTeam(id)
+    defID = defID or spGetUnitDefID(id)
+    teamID = teamID or spGetUnitTeam(id)
     if not objectiveTypes[defID] or teamID ~= gaiaTeamID then return end
-    local x, y, z = Spring.GetUnitPosition(id)
+    local x, y, z = spGetUnitPosition(id)
     local pro = count(GG.Objectives) % 2 == 0
-    local facing = Spring.GetUnitBuildFacing(id)
+    local facing = spGetUnitBuildFacing(id)
     local siteID
-    if restoring and restoring.defID == defID and math.abs(x-restoring.x)<1 and math.abs(z-restoring.z)<1 then
+    if restoring and restoring.defID == defID and mathAbs(x-restoring.x)<1 and mathAbs(z-restoring.z)<1 then
         pro, facing = restoring.boolProProtagon, restoring.facing
         siteID = restoring.siteID
     end
@@ -130,11 +148,11 @@ end
 function gadget:UnitDamaged(id, defID, teamID, damage, paralyzer, weaponID, projectileID, attackerID, attackerDefID, attackerTeam)
     local record = GG.Objectives[id] or GG.DeadObjectives[id]
     if not record then return end
-    if not attackerTeam and attackerID then attackerTeam = Spring.GetUnitTeam(attackerID) end
-    local _, maxHealth = Spring.GetUnitHealth(id)
-    income.Damage(record, Spring.GetGameFrame(), damage, maxHealth, attackerTeam, paralyzer)
+    if not attackerTeam and attackerID then attackerTeam = spGetUnitTeam(attackerID) end
+    local _, maxHealth = spGetUnitHealth(id)
+    income.Damage(record, spGetGameFrame(), damage, maxHealth, attackerTeam, paralyzer)
     if GG.Objectives[id] then
-        security.Damage(record, Spring.GetGameFrame(), damage, attackerID, attackerTeam,
+        security.Damage(record, spGetGameFrame(), damage, attackerID, attackerTeam,
             income.Rate)
     end
 end
@@ -147,10 +165,10 @@ function gadget:UnitDestroyed(id, defID, teamID)
     security.SiteDestroyed(record)
     -- Settle only time actually held. A flip just before a tick earns no
     -- full-interval windfall; newly captured states inherit no pressure.
-    income.Pay(record, Spring.GetGameFrame())
+    income.Pay(record, spGetGameFrame())
     GG.Objectives[id], GG.DeadObjectives[id] = nil, nil
     if live then
-        local marker = Spring.CreateUnit("destroyedobjectiveicon", record.x, record.y, record.z, 0, gaiaTeamID)
+        local marker = spCreateUnit("destroyedobjectiveicon", record.x, record.y, record.z, 0, gaiaTeamID)
         if marker then
             local nextRecord = newRecord(marker, record.defID, record.x, record.y, record.z, not record.boolProProtagon, record.facing, record.siteID)
             GG.DeadObjectives[marker] = nextRecord
@@ -178,7 +196,7 @@ local function restorePending()
     local remaining = {}
     for _, record in ipairs(GG.ObjectiveRestores) do
         restoring = record
-        local id = Spring.CreateUnit(record.marker and "destroyedobjectiveicon" or record.defID,
+        local id = spCreateUnit(record.marker and "destroyedobjectiveicon" or record.defID,
             record.x, record.y, record.z, record.facing or 0, gaiaTeamID)
         restoring = nil
         if not id then
@@ -195,12 +213,12 @@ end
 local function payAll(records, frame)
     local ids = {}
     for id in pairs(records) do ids[#ids+1] = id end
-    table.sort(ids)
+    tableSort(ids)
     for _, id in ipairs(ids) do
         if doesUnitExistAlive(id) then
             local record = records[id]
             income.Pay(record, frame)
-            Spring.SetUnitRulesParam(id, "objective_income", income.Rate(record, frame), {public=true})
+            spSetUnitRulesParam(id, "objective_income", income.Rate(record, frame), {public=true})
         end
     end
 end

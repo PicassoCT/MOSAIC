@@ -84,23 +84,40 @@ if gadgetHandler:IsSyncedCode() then
     -- factor to divide the rgb values
     divFactor = 255
     -- Calculates the suns color depending on daytime
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbs = math.abs
+    local mathCeil = math.ceil
+    local mathCos = math.cos
+    local mathFloor = math.floor
+    local mathMax = math.max
+    local mathMin = math.min
+    local mathMix = math.mix
+    local mathRad = math.rad
+    local mathRandom = math.random
+    local mathSin = math.sin
+    local mathSqrt = math.sqrt
+    local spPlaySoundFile = Spring.PlaySoundFile
+    local spSetAtmosphere = Spring.SetAtmosphere
+    local spSetSunDirection = Spring.SetSunDirection
+    local spSetSunLighting = Spring.SetSunLighting
+
     function getsunColor(percent)
         percent = clamp(percent, 0, 1)
-        pMin = math.floor(percent * (#sunCol))
-        pMax = math.min(pMin + 1, #sunCol)
+        pMin = mathFloor(percent * (#sunCol))
+        pMax = mathMin(pMin + 1, #sunCol)
         -- clamp
-        pMax = math.max(2, math.min(pMax, #sunCol))
-        pMin = math.min(pMax - 1, math.max(1, pMin))
+        pMax = mathMax(2, mathMin(pMax, #sunCol))
+        pMin = mathMin(pMax - 1, mathMax(1, pMin))
 
         onePart = 1 / #sunCol
-        diff = math.abs(percent - (pMin * onePart)) / onePart
+        diff = mathAbs(percent - (pMin * onePart)) / onePart
 
         return {
-            r = math.abs(math.mix(sunCol[pMin].x, sunCol[pMax].x, diff)) /
+            r = mathAbs(mathMix(sunCol[pMin].x, sunCol[pMax].x, diff)) /
                 divFactor,
-            g = math.abs(math.mix(sunCol[pMin].y, sunCol[pMax].y, diff)) /
+            g = mathAbs(mathMix(sunCol[pMin].y, sunCol[pMax].y, diff)) /
                 divFactor,
-            b = math.abs(math.mix(sunCol[pMin].z, sunCol[pMax].z, diff)) /
+            b = mathAbs(mathMix(sunCol[pMin].z, sunCol[pMax].z, diff)) /
                 divFactor,
             a = 0.5
         }
@@ -159,7 +176,7 @@ if gadgetHandler:IsSyncedCode() then
 
     function getunitSpecularColor(percent)
         rgba = getsunColor(percent)
-        rgba.r = math.min(rgba.r, rgba.r * 0.8)
+        rgba.r = mathMin(rgba.r, rgba.r * 0.8)
         return rgba
     end
 
@@ -179,7 +196,7 @@ if gadgetHandler:IsSyncedCode() then
     function getcloudColor(percent) return factor(getsunColor(percent), 0.3) end
 
     function normalizeVector(vec)
-        local length = math.sqrt(vec.x^2 + vec.y^2 + vec.z^2)
+        local length = mathSqrt(vec.x^2 + vec.y^2 + vec.z^2)
         vec.x = vec.x/length
         vec.y = vec.y/length
         vec.z = vec.z/length
@@ -206,29 +223,29 @@ if gadgetHandler:IsSyncedCode() then
         local azimuth = (daytimeFrames * SUN_MOVE_SPEED) % 360.0
 
         -- Adjust elevation angle for sunrise and sunset effect 
-        local elevation = math.abs(math.sin(dayPercent*math.pi))* REGIONAL_MAX_ALTITUDE 
+        local elevation = mathAbs(mathSin(dayPercent*math.pi))* REGIONAL_MAX_ALTITUDE
 
-        elevation = math.max(1, math.min(90.0, math.abs(elevation)))
+        elevation = mathMax(1, mathMin(90.0, mathAbs(elevation)))
 
         -- Convert to Cartesian coordinates
-        local rElevation = math.rad(elevation)
-        local rAzimuth = math.rad(azimuth)
+        local rElevation = mathRad(elevation)
+        local rAzimuth = mathRad(azimuth)
         local resultVec = {
-            x= math.cos(rElevation) * math.cos(rAzimuth),
-            z= math.cos(rElevation) * math.sin(rAzimuth), --
-            y= math.abs(math.sin(rElevation))
+            x= mathCos(rElevation) * mathCos(rAzimuth),
+            z= mathCos(rElevation) * mathSin(rAzimuth), --
+            y= mathAbs(mathSin(rElevation))
             }
 
         -- Normalize the vector
         local resultVec = normalizeVector(resultVec)
 --        Spring.Echo(getDayTimeString(daytimeFrames, DAYLENGTH).."REG:"..REGIONAL_MAX_ALTITUDE.." -> ("..resultVec.x.."/"..resultVec.y .."/"..resultVec.z..")")
-        Spring.SetSunDirection(resultVec.x, resultVec.y, resultVec.z)
+        spSetSunDirection(resultVec.x, resultVec.y, resultVec.z)
     end
 
     -- calculates a fog curve with peak at midnight and zero at dawn and dusk
     function getFogFactor(percent)
         cosFac = (percent * 2 * math.pi) - math.pi
-        invCosRes = math.cos(cosFac) * -1
+        invCosRes = mathCos(cosFac) * -1
         if invCosRes < 0 then invCosRes = 0 end
         return invCosRes
     end
@@ -236,55 +253,55 @@ if gadgetHandler:IsSyncedCode() then
     -- sets the sunconfiguration given to it
     function setSun(c, totalPercent)
 
-        Spring.SetSunLighting({
+        spSetSunLighting({
             groundAmbientColor = {
                 c.groundAmbientColor[1], c.groundAmbientColor[2],
                 c.groundAmbientColor[3], c.groundAmbientColor[4]
             }
         })
-        Spring.SetSunLighting({
+        spSetSunLighting({
             groundDiffuseColor = {
                 c.groundDiffuseColor[1], c.groundDiffuseColor[2],
                 c.groundDiffuseColor[3], c.groundDiffuseColor[4]
             }
         })
-        Spring.SetSunLighting({
+        spSetSunLighting({
             groundSpecularColor = {
                 c.groundSpecularColor[1], c.groundSpecularColor[2],
                 c.groundSpecularColor[3], c.groundSpecularColor[4]
             }
         })
-        Spring.SetSunLighting({
+        spSetSunLighting({
             unitAmbientColor = {
                 c.unitAmbientColor[1], c.unitAmbientColor[2],
                 c.unitAmbientColor[3], c.unitAmbientColor[4]
             }
         })
-        Spring.SetSunLighting({
+        spSetSunLighting({
             unitDiffuseColor = {
                 c.unitDiffuseColor[1], c.unitDiffuseColor[2],
                 c.unitDiffuseColor[3], c.unitDiffuseColor[4]
             }
         })
-        Spring.SetSunLighting({
+        spSetSunLighting({
             unitSpecularColor = {
                 c.unitSpecularColor[1], c.unitSpecularColor[2],
                 c.unitSpecularColor[3], c.unitSpecularColor[4]
             }
         })
-        Spring.SetSunLighting({specularExponent = c.specularExponent})
+        spSetSunLighting({specularExponent = c.specularExponent})
 
-        Spring.SetAtmosphere({
+        spSetAtmosphere({
             sunColor = {
                 c.sunColor[1], c.sunColor[2], c.sunColor[3], c.sunColor[4]
             }
         }) -- c.sunColor[4]
-        Spring.SetAtmosphere({
+        spSetAtmosphere({
             skyColor = {
                 c.skyColor[1], c.skyColor[2], c.skyColor[3], c.skyColor[4]
             }
         })
-        Spring.SetAtmosphere({
+        spSetAtmosphere({
             cloudColor = {
                 c.cloudColor[1], c.cloudColor[2], c.cloudColor[3],
                 c.cloudColor[4]
@@ -299,8 +316,8 @@ if gadgetHandler:IsSyncedCode() then
     function getDayTimeString(now, total)
         Frame = now % total
         percent = Frame / DAYLENGTH
-        hours = math.floor((Frame / DAYLENGTH) * 24)
-        minutes = math.ceil((((Frame / DAYLENGTH) * 24) - hours) * 60)
+        hours = mathFloor((Frame / DAYLENGTH) * 24)
+        minutes = mathCeil((((Frame / DAYLENGTH) * 24) - hours) * 60)
         seconds = 60 - ((24 * 60 * 60 - (hours * 60 * 60) - (minutes * 60)) % 60)
         if minutes < 10 then minutes = "0"..minutes end
         if hours < 10 then hours = "0"..hours end
@@ -310,9 +327,9 @@ if gadgetHandler:IsSyncedCode() then
     local dampenFactor = 1.0
     function dampenSunColorIfRaining(rgba)
         if isRaining() then
-            dampenFactor = math.max(0.25, dampenFactor -0.01)
+            dampenFactor = mathMax(0.25, dampenFactor -0.01)
         else
-            dampenFactor = math.min(1.0, dampenFactor + 0.01)
+            dampenFactor = mathMin(1.0, dampenFactor + 0.01)
         end
         return {r= rgba.r * dampenFactor, g = rgba.g * dampenFactor, b = rgba.b* dampenFactor, a= rgba.a}
     end
@@ -384,10 +401,10 @@ if gadgetHandler:IsSyncedCode() then
         GG.ActivePrayerCall = nil
         -- Choose once per window, in synced code. Publish the actual filename
         -- index before civilians start; never infer it from directory ordering.
-        if #prayerCalls > 0 and math.random(1, 10) > 5 then
-            local call = prayerCalls[math.random(1, #prayerCalls)]
+        if #prayerCalls > 0 and mathRandom(1, 10) > 5 then
+            local call = prayerCalls[mathRandom(1, #prayerCalls)]
             GG.ActivePrayerCall = {slot = slot, index = call.index, startFrame = frame}
-            Spring.PlaySoundFile(call.path, 0.9)
+            spPlaySoundFile(call.path, 0.9)
         end
     end
     -- set the sun

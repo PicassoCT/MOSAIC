@@ -50,15 +50,20 @@ else
     local fields={'mode','stiffness','gravity','hang','unitID','piece','directionPiece','directionSpace','scale','length','width','curl','speed','seed','strands','enabled','distanceFactor',
         'groundDirected','windAffected','motionAffected','windInfluence','motionInfluence','trailTime',
         'padPiece','distanceCulling','drawInIcon','endFrame','fadeFrames'}
+    -- Cache API functions used by callbacks in this scope.
+    local spEcho = Spring.Echo
+    local spGetMyPlayerID = Spring.GetMyPlayerID
+    local spGetSelectedUnits = Spring.GetSelectedUnits
+
     function gadget:Initialize()
         local err
         renderer,err=VFS.Include('luarules/gadgets/include/smoke_ribbon_renderer.lua')()
         if not renderer then
-            Spring.Echo('Smoke ribbons disabled: '..tostring(err)); gadgetHandler:RemoveGadget(self)
+            spEcho('Smoke ribbons disabled: '..tostring(err)); gadgetHandler:RemoveGadget(self)
             return
         end
         gadgetHandler:AddSyncAction('smoke_ribbon_command',function(_,playerID,message)
-            if playerID==Spring.GetMyPlayerID() then
+            if playerID==spGetMyPlayerID() then
                 return self:TextCommand('smokeribbon '..message)
             end
         end)
@@ -93,7 +98,7 @@ else
         local piece,preset=command:match('^smokeribbon%s+(%S+)%s*(%S*)$')
         if not piece or not renderer then return false end
         if piece=='off' then preview=nil;return true end
-        local unitID=(Spring.GetSelectedUnits() or {})[1]
+        local unitID=(spGetSelectedUnits() or {})[1]
         if piece=='status' then
             refresh()
             local count,electric=0,0
@@ -103,12 +108,12 @@ else
                     if r.mode=='electric' or r.mode=='canopy_arc' then electric=electric+1 end
                 end
             end
-            Spring.Echo('Smoke ribbons: renderer ready; synced registry '
+            spEcho('Smoke ribbons: renderer ready; synced registry '
                 ..(SYNCED.SmokeRibbonRevision~=nil and 'ready' or 'MISSING')
                 ..'; selected unit slots '..count..' ('..electric..' electric)')
             return true
         end
-        if not unitID then Spring.Echo('Smoke ribbon: select a unit first');return true end
+        if not unitID then spEcho('Smoke ribbon: select a unit first');return true end
         local options={}
         if preset=='hair' then
             options={mode='hair'}
@@ -120,7 +125,7 @@ else
             options={colorStart={0.9,0.95,1,0.45},colorEnd={0.85,0.9,1,0},width=14,speed=0.7}
         end
         local ok,result=pcall(Config.Normalize,unitID,tonumber(piece) or piece,options)
-        if ok then preview=result else Spring.Echo('Smoke ribbon: '..tostring(result)) end
+        if ok then preview=result else spEcho('Smoke ribbon: '..tostring(result)) end
         return true
     end
     function gadget:Shutdown()

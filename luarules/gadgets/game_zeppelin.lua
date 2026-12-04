@@ -28,11 +28,19 @@ zeppelin_waiting = {}
 -- SYNCED
 if (gadgetHandler:IsSyncedCode()) then
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbs = math.abs
+    local mathAsin = math.asin
+    local mathSqrt = math.sqrt
+    local spEcho = Spring.Echo
+    local spGetUnitDefID = Spring.GetUnitDefID
+    local spGetUnitHealth = Spring.GetUnitHealth
+
     function gadget:Initialize()
-        Spring.Echo(GetInfo().name .. " Initialization started")
+        spEcho(GetInfo().name .. " Initialization started")
         for id, unitDef in pairs(UnitDefs) do
             if unitDef.myGravity == 0 and unitDef.maxElevator == 0 then
-                Spring.Echo(unitDef.name .. " is a zeppelin with cruisealt " ..
+                spEcho(unitDef.name .. " is a zeppelin with cruisealt " ..
                                 unitDef.wantedHeight)
                 zeppelins[id] = {
                     pitch = unitDef.maxPitch,
@@ -41,16 +49,16 @@ if (gadgetHandler:IsSyncedCode()) then
                 }
             end
         end
-        Spring.Echo(GetInfo().name .. " Initialization ended")
+        spEcho(GetInfo().name .. " Initialization ended")
     end
 
     function gadget:UnitCreated(UnitID, whatever)
-        local type = Spring.GetUnitDefID(UnitID);
+        local type = spGetUnitDefID(UnitID);
         if zeppelins[type] then zeppelin_waiting[UnitID] = type end
     end
 
     function gadget:UnitDestroyed(UnitID, whatever)
-        local type = Spring.GetUnitDefID(UnitID);
+        local type = spGetUnitDefID(UnitID);
         if zeppelins[type] then zeppelin[UnitID] = nil end
     end
 
@@ -71,7 +79,7 @@ if (gadgetHandler:IsSyncedCode()) then
         if f % 30 == 0 then
             for id, types in pairs(zeppelin_waiting) do
                 if doesUnitExistAlive(id) == true then
-                    hp, mHp, pD, cP, buildProgress = Spring.GetUnitHealth(id)
+                    hp, mHp, pD, cP, buildProgress = spGetUnitHealth(id)
                     if buildProgress and buildProgress >= 1.0 then
                         zeppelin[id] = types
                         zeppelin_waiting[id] = nil
@@ -90,12 +98,12 @@ if (gadgetHandler:IsSyncedCode()) then
                 local dx, dy, dz = spGetUnitDirection(zid)
                 local altitude = uy - spGetGroundHeight(ux, uz)
                 local wanted = zeppelins[zepp].alt
-                if math.abs(altitude - wanted) > 10 then
+                if mathAbs(altitude - wanted) > 10 then
                     spSetUnitVelocity(zid, vx, vy + sign(wanted - altitude), vz)
                 end
 
                 if dy > 0 then
-                    local h = math.asin(-dx / math.sqrt(dx * dx + dz * dz))
+                    local h = mathAsin(-dx / mathSqrt(dx * dx + dz * dz))
                     spSetUnitRotation(zid, 0, h, 0)
                 end
             end -- for

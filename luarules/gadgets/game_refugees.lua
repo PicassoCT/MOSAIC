@@ -44,13 +44,24 @@ local cityRefugees = {}
 
 -- Spring.Echo("Game:Civilians: Map is a failed state ".. toString(isFailedState))
 
+-- Cache API functions used by callbacks in this scope.
+local mathFloor = math.floor
+local mathMax = math.max
+local mathRandom = math.random
+local spEcho = Spring.Echo
+local spGetUnitEstimatedPath = Spring.GetUnitEstimatedPath
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
+local spSetUnitTooltip = Spring.SetUnitTooltip
+local spUnitAttach = Spring.UnitAttach
+
 function attachPayload(payLoadID, id)
     if payLoadID then
            --echo("Attaching payload to refugee")
-           Spring.SetUnitAlwaysVisible(payLoadID,true)
-           pieceMap = Spring.GetUnitPieceMap(id)
+           spSetUnitAlwaysVisible(payLoadID,true)
+           pieceMap = spGetUnitPieceMap(id)
            --assert(pieceMap["attachPoint"], "Truck has no attachpoint")
-           Spring.UnitAttach(id, payLoadID, pieceMap["attachPoint"])
+           spUnitAttach(id, payLoadID, pieceMap["attachPoint"])
            return payLoadID
     end
 end
@@ -77,7 +88,7 @@ end
 function getCultureDependentDiretion(culture)
     if culture == "arabic" then return 0 end
     
-    return math.max(1, math.floor(math.random(1, 3)))
+    return mathMax(1, mathFloor(mathRandom(1, 3)))
  end
 
 function spawnUnit(defID, x, z)
@@ -203,12 +214,12 @@ function getMilitaryPoint(index)
     if index == 2 then return Game.mapSizeX,  GG.CivilianEscapePointTable[index] * Game.mapSizeZ end
     if index == 3 then return GG.CivilianEscapePointTable[index] * Game.mapSizeX, 25 end
     if index == 4 then return GG.CivilianEscapePointTable[index] * Game.mapSizeX, Game.mapSizeZ end
-    Spring.Echo("Unknown EscapePoint")
+    spEcho("Unknown EscapePoint")
 end
 
 function setUpRefugeeWayPoints(index)
     if not GG.CivilianEscapePointTable then GG.CivilianEscapePointTable = {} end
-     GG.CivilianEscapePointTable[index] = math.random(1,1000)/1000  
+     GG.CivilianEscapePointTable[index] = mathRandom(1,1000)/1000
 end
 
 
@@ -240,7 +251,7 @@ function refugeeStream(frame)
                             if dist < 30 then
                                rStuck[id].counter = rStuck[id].counter + 1 
                             else
-                                rStuck[id].counter = math.max(0, rStuck[id].counter -1)
+                                rStuck[id].counter = mathMax(0, rStuck[id].counter -1)
                             end
                         rStuck[id].pos.x,rStuck[id].pos.y,rStuck[id].pos.z = x,y,z
                         return id
@@ -264,10 +275,10 @@ function refugeeStream(frame)
                      if ey < 0 then
                         indexOffset = indexOffset +1
                      end
-                     offx, offz = math.random(25, 50) , math.random(25, 50) 
+                     offx, offz = mathRandom(25, 50) , mathRandom(25, 50)
                      Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {"shift"})
                      Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
-                     path = Spring.GetUnitEstimatedPath(id)
+                     path = spGetUnitEstimatedPath(id)
                      if path then
                         boolAtLeastOnePath = true
                     end
@@ -278,7 +289,7 @@ function refugeeStream(frame)
         setUpRefugeeWayPoints(((escapeeHash + 1 + indexOffset)%4)+1)
     end
 
-    if count(refugeeTable) < math.random(3,5) then
+    if count(refugeeTable) < mathRandom(3,5) then
        local sx,sz,fromCity = getRefugeeEntryPoint(((escapeeHash+ indexOffset) % 4) + 1, maRa())
        if spGetGroundHeight(sx,sz) < 0 then
             indexOffset = indexOffset +1
@@ -294,10 +305,10 @@ function refugeeStream(frame)
            cityRefugees[id] = true
            exitGuards.Register(id, ((escapeeHash + 1 + indexOffset)%4)+1)
        end
-       Spring.SetUnitTooltip(id, "Refugee from ".. getCountryByCulture(GameConfig.game.culture , escapeeHash + math.random(0,1)*randSign()))
+       spSetUnitTooltip(id, "Refugee from ".. getCountryByCulture(GameConfig.game.culture , escapeeHash + mathRandom(0,1)*randSign()))
 
-        offx, offz = math.random(25, 50) * randSign(), math.random(25, 50) * randSign()
-        Spring.SetUnitMoveGoal(id, ex, ey, ez)
+        offx, offz = mathRandom(25, 50) * randSign(), mathRandom(25, 50) * randSign()
+        spSetUnitMoveGoal(id, ex, ey, ez)
         Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
     end   
 end
@@ -339,7 +350,7 @@ function militaryStream(frame)
                         if dist < 30 then
                            mStuck[id].counter = mStuck[id].counter + 1 
                         else
-                            mStuck[id].counter = math.max(0, mStuck[id].counter -1)                      
+                            mStuck[id].counter = mathMax(0, mStuck[id].counter -1)
                         end
 
                     mStuck[id].pos.x,mStuck[id].pos.y,mStuck[id].pos.z= x,y,z        
@@ -354,10 +365,10 @@ function militaryStream(frame)
                     end
                     mStuck[id] = nil              
                 else                    
-                     offx, offz = math.random(25, 50) , math.random(25, 50) 
+                     offx, offz = mathRandom(25, 50) , mathRandom(25, 50)
                      Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {"shift"})
                      Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
-                     path = Spring.GetUnitEstimatedPath(id)
+                     path = spGetUnitEstimatedPath(id)
                      if path then
                         boolAtLeastOnePath = true
                     end
@@ -368,15 +379,15 @@ function militaryStream(frame)
         setUpRefugeeWayPoints(((escapeeHash + indexOffset)%4)+1)
     end
 
-    target =  math.max(0,math.random(3,5) - count(militaryTable))
+    target =  mathMax(0,mathRandom(3,5) - count(militaryTable))
     for i= 1, target, 1 do
        local sx,sz = getMilitarySpawnPoint(((escapeeHash + indexOffset + 1)%4)+1)
-       local id =  spawnUnit(militaryUnitTypesTable[math.random(1,#militaryUnitTypesTable)], sx, sz) 
+       local id =  spawnUnit(militaryUnitTypesTable[mathRandom(1,#militaryUnitTypesTable)], sx, sz)
        militaryTable[id]= id         
       
         --Spring.AddUnitImpulse(id, math.random(-10,10)/2, 5, math.random(-10,10)/2)
-        offx, offz = math.random(25, 50) * randSign(), math.random(25, 50) * randSign()
-        Spring.SetUnitMoveGoal(id, ex, ey, ez)
+        offx, offz = mathRandom(25, 50) * randSign(), mathRandom(25, 50) * randSign()
+        spSetUnitMoveGoal(id, ex, ey, ez)
         Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
     end   
 end

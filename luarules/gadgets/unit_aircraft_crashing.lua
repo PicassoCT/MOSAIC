@@ -26,24 +26,51 @@ local ruleName = "aircraft_crash_deadline"
 local icarusDefID = UnitDefNames and UnitDefNames.air_plane_artillery
     and UnitDefNames.air_plane_artillery.id
 
+-- Cache API functions used by callbacks in this scope.
+local mathMax = math.max
+local spDestroyUnit = Spring.DestroyUnit
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
+local spGetUnitMoveTypeData = Spring.GetUnitMoveTypeData
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitSelfDTime = Spring.GetUnitSelfDTime
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spSetUnitCOBValue = Spring.SetUnitCOBValue
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitCrashing = Spring.SetUnitCrashing
+local spSetUnitNeutral = Spring.SetUnitNeutral
+local spSetUnitNoSelect = Spring.SetUnitNoSelect
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitSensorRadius = Spring.SetUnitSensorRadius
+local spSetUnitWeaponState = Spring.SetUnitWeaponState
+local spValidUnitID = Spring.ValidUnitID
+local tableSort = table.sort
+
 local function IsReleasedIcarus(unitID, unitDefID)
     -- The native falling bomb keeps this hidden owner alive only for damage
     -- attribution. Its script reclaims the owner after the projectile ends.
     return unitDefID == icarusDefID
-        and Spring.GetUnitRulesParam(unitID, "icarus_released") == 1
+        and spGetUnitRulesParam(unitID, "icarus_released") == 1
 end
 
 local function DisableAircraft(unitID, unitDefID, deadline)
     -- Forced cancellation does not run the engine's EndBurst callback.
     if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(unitID,nil,nil,false) end
-    Spring.SetUnitNoSelect(unitID, true)
-    Spring.SetUnitNeutral(unitID, true)
-    Spring.SetUnitCloak(unitID, false)
+    spSetUnitNoSelect(unitID, true)
+    spSetUnitNeutral(unitID, true)
+    spSetUnitCloak(unitID, false)
     for _, sensor in ipairs({"los", "airLos", "radar", "sonar"}) do
-        Spring.SetUnitSensorRadius(unitID, sensor, 0)
+        spSetUnitSensorRadius(unitID, sensor, 0)
     end
     for weapon = 1, #UnitDefs[unitDefID].weapons do
-        Spring.SetUnitWeaponState(unitID, weapon, {
+        spSetUnitWeaponState(unitID, weapon, {
             reloadState = deadline + timeoutFrames,
             reloadTime = 99999,
             range = 0,
@@ -60,37 +87,37 @@ end
 
 local function BeginCrash(unitID, attackerID)
     if crashing[unitID] then return true end
-    local unitDefID = Spring.GetUnitDefID(unitID)
+    local unitDefID = spGetUnitDefID(unitID)
     if IsReleasedIcarus(unitID, unitDefID) then return false end
-    if not crashable[unitDefID] or Spring.GetUnitIsDead(unitID) then return false end
-    local health, _, _, _, build = Spring.GetUnitHealth(unitID)
-    if not health or (build and build < 1) or Spring.GetUnitTransporter(unitID) then
+    if not crashable[unitDefID] or spGetUnitIsDead(unitID) then return false end
+    local health, _, _, _, build = spGetUnitHealth(unitID)
+    if not health or (build and build < 1) or spGetUnitTransporter(unitID) then
         return false
     end
-    local x, y, z = Spring.GetUnitPosition(unitID)
-    if not x or y <= math.max(0, Spring.GetGroundHeight(x, z)) + 5 then return false end
+    local x, y, z = spGetUnitPosition(unitID)
+    if not x or y <= mathMax(0, spGetGroundHeight(x, z)) + 5 then return false end
 
     local scripted = Spring.MoveCtrl.GetTag(unitID) ~= nil
-    local move = Spring.GetUnitMoveTypeData(unitID)
+    local move = spGetUnitMoveTypeData(unitID)
     if not scripted and (not move or move.aircraftState == "landed") then return false end
     -- E.g. an artillery drone can be shot during its scripted launch.
     if scripted then Spring.MoveCtrl.Disable(unitID) end
-    local started = Spring.SetUnitCrashing and Spring.SetUnitCrashing(unitID, true)
+    local started = Spring.SetUnitCrashing and spSetUnitCrashing(unitID, true)
     if not started then
         -- Spring 105 compatibility, also covering a scripted airborne launch
         -- whose underlying air move type still considers itself landed.
-        Spring.SetUnitCOBValue(unitID, COB.CRASHING, 1)
+        spSetUnitCOBValue(unitID, COB.CRASHING, 1)
     end
-    move = Spring.GetUnitMoveTypeData(unitID)
+    move = spGetUnitMoveTypeData(unitID)
     if not move or move.aircraftState ~= "crashing" then return false end
 
-    if (Spring.GetUnitSelfDTime(unitID) or 0) > 0 then
-        Spring.GiveOrderToUnit(unitID, CMD.SELFD, {}, 0) -- cancel the countdown
+    if (spGetUnitSelfDTime(unitID) or 0) > 0 then
+        spGiveOrderToUnit(unitID, CMD.SELFD, {}, 0) -- cancel the countdown
     end
-    local deadline = Spring.GetGameFrame() + timeoutFrames
+    local deadline = spGetGameFrame() + timeoutFrames
     crashing[unitID] = {deadline = deadline, attacker = attackerID}
     selfDestructing[unitID] = nil
-    Spring.SetUnitRulesParam(unitID, ruleName, deadline, {private = true})
+    spSetUnitRulesParam(unitID, ruleName, deadline, {private = true})
     DisableAircraft(unitID, unitDefID, deadline)
     return true
 end
@@ -100,7 +127,7 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
     if IsReleasedIcarus(unitID, unitDefID) then return 0, 0 end
     if crashing[unitID] then return 0, 0 end
     if not crashable[unitDefID] or paralyzer or damage <= 0 then return damage, 1 end
-    local health = Spring.GetUnitHealth(unitID)
+    local health = spGetUnitHealth(unitID)
     if health and damage >= health and BeginCrash(unitID, attackerID) then
         -- Keep the lethal damage for engine damage/experience accounting.
         -- CUnit::KillUnit defers death while IsCrashing(); the move type runs
@@ -112,12 +139,12 @@ end
 
 function gadget:AllowCommand(unitID, unitDefID)
     return not crashing[unitID]
-        and not IsReleasedIcarus(unitID, unitDefID or Spring.GetUnitDefID(unitID))
+        and not IsReleasedIcarus(unitID, unitDefID or spGetUnitDefID(unitID))
 end
 
 function gadget:AllowUnitBuildStep(builderID, builderTeam, unitID, unitDefID)
     return not crashing[unitID]
-        and not IsReleasedIcarus(unitID, unitDefID or Spring.GetUnitDefID(unitID))
+        and not IsReleasedIcarus(unitID, unitDefID or spGetUnitDefID(unitID))
 end
 
 function gadget:UnitCommand(unitID, unitDefID, unitTeam, cmdID)
@@ -129,10 +156,10 @@ end
 function gadget:GameFrame(frame)
     -- Only watch aircraft with an armed self-destruct, not every flying unit.
     for unitID in pairs(selfDestructing) do
-        local countdown = Spring.GetUnitSelfDTime(unitID)
+        local countdown = spGetUnitSelfDTime(unitID)
         if not countdown or countdown <= 0 then
             selfDestructing[unitID] = nil
-        elseif countdown == 1 and not Spring.GetUnitIsStunned(unitID) then
+        elseif countdown == 1 and not spGetUnitIsStunned(unitID) then
             BeginCrash(unitID)
         end
     end
@@ -143,17 +170,17 @@ function gadget:GameFrame(frame)
     for unitID, state in pairs(crashing) do
         if frame >= state.deadline then expired[#expired + 1] = unitID end
     end
-    table.sort(expired)
+    tableSort(expired)
     for _, unitID in ipairs(expired) do
         local state = crashing[unitID]
         if state then
             local attacker = state.attacker
-            if attacker and (not Spring.ValidUnitID(attacker) or Spring.GetUnitIsDead(attacker)) then
+            if attacker and (not spValidUnitID(attacker) or spGetUnitIsDead(attacker)) then
                 attacker = nil
             end
             -- DestroyUnit uses ForcedKillUnit, even while crashing. Do not
             -- reclaim here: the normal impact explosion/wreck must still run.
-            Spring.DestroyUnit(unitID, true, false, attacker)
+            spDestroyUnit(unitID, true, false, attacker)
         end
     end
 end
@@ -165,17 +192,17 @@ end
 
 function gadget:Initialize()
     GG.AircraftCrash = BeginCrash
-    for _, unitID in ipairs(Spring.GetAllUnits()) do
-        local unitDefID = Spring.GetUnitDefID(unitID)
+    for _, unitID in ipairs(spGetAllUnits()) do
+        local unitDefID = spGetUnitDefID(unitID)
         if crashable[unitDefID] then
-            local move = Spring.GetUnitMoveTypeData(unitID)
+            local move = spGetUnitMoveTypeData(unitID)
             if move and move.aircraftState == "crashing" then
-                local deadline = Spring.GetUnitRulesParam(unitID, ruleName)
-                    or (Spring.GetGameFrame() + timeoutFrames)
+                local deadline = spGetUnitRulesParam(unitID, ruleName)
+                    or (spGetGameFrame() + timeoutFrames)
                 crashing[unitID] = {deadline = deadline}
-                Spring.SetUnitRulesParam(unitID, ruleName, deadline, {private = true})
+                spSetUnitRulesParam(unitID, ruleName, deadline, {private = true})
                 DisableAircraft(unitID, unitDefID, deadline)
-            elseif (Spring.GetUnitSelfDTime(unitID) or 0) > 0 then
+            elseif (spGetUnitSelfDTime(unitID) or 0) > 0 then
                 selfDestructing[unitID] = true
             end
         end

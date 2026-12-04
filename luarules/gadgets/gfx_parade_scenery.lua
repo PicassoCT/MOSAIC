@@ -87,25 +87,80 @@ void main() {
 }
 ]]
 
+-- Cache API functions used by callbacks in this scope.
+local glBeginEnd = gl and gl.BeginEnd
+local glBlending = gl and gl.Blending
+local glCallList = gl and gl.CallList
+local glColor = gl and gl.Color
+local glCreateShader = gl and gl.CreateShader
+local glCulling = gl and gl.Culling
+local glDeleteList = gl and gl.DeleteList
+local glDeleteShader = gl and gl.DeleteShader
+local glDepthMask = gl and gl.DepthMask
+local glDepthTest = gl and gl.DepthTest
+local glGetShaderLog = gl and gl.GetShaderLog
+local glGetUniformLocation = gl and gl.GetUniformLocation
+local glPopAttrib = gl and gl.PopAttrib
+local glPushAttrib = gl and gl.PushAttrib
+local glPushPopMatrix = gl and gl.PushPopMatrix
+local glScale = gl and gl.Scale
+local glTexture = gl and gl.Texture
+local glTranslate = gl and gl.Translate
+local glUniform = gl and gl.Uniform
+local glUnitMultMatrix = gl and gl.UnitMultMatrix
+local glUnitPieceMultMatrix = gl and gl.UnitPieceMultMatrix
+local glVertex = gl and gl.Vertex
+local mathFloor = math.floor
+local mathMax = math.max
+local mathMin = math.min
+local mathSin = math.sin
+local mathSqrt = math.sqrt
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetFrameTimeOffset = Spring.GetFrameTimeOffset
+local spGetGameSeconds = Spring.GetGameSeconds
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitDirection = Spring.GetUnitDirection
+local spGetUnitHeight = Spring.GetUnitHeight
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitNoDraw = Spring.GetUnitNoDraw
+local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetWind = Spring.GetWind
+local spIsSphereInView = Spring.IsSphereInView
+local spValidUnitID = Spring.ValidUnitID
+local stringFormat = string.format
+local tableSort = table.sort
+
 local function releaseResources()
     for _, frames in pairs(glyphLists) do
-        for _, list in ipairs(frames) do gl.DeleteList(list) end
+        for _, list in ipairs(frames) do glDeleteList(list) end
     end
     glyphLists = {}
     glyphTimings = {}
-    if shader then gl.DeleteShader(shader); shader = nil end
-    if sceneShader then gl.DeleteShader(sceneShader); sceneShader = nil end
+    if shader then glDeleteShader(shader); shader = nil end
+    if sceneShader then glDeleteShader(sceneShader); sceneShader = nil end
 end
 
 local function disable(reason)
-    Spring.Echo("Parade pixel holograms disabled: " .. tostring(reason))
+    spEcho("Parade pixel holograms disabled: " .. tostring(reason))
     releaseResources()
     gadgetHandler:RemoveGadget(gadget)
 end
 
 local function drawPixels(glyph, frame)
     local height, width = #frame, #frame[1]
-    gl.BeginEnd(GL.QUADS, function()
+    glBeginEnd(GL.QUADS, function()
         -- A faint square halo surrounds each crisp pixel, preserving the grid.
         for pass = 1, 2 do
             local inset, strength = -0.06, 0.10
@@ -116,11 +171,11 @@ local function drawPixels(glyph, frame)
                     local color = glyph.palette[symbol]
                     if symbol ~= "." and color then
                         local x, y = column - 1 - width * 0.5, height - row
-                        gl.Color(color[1], color[2], color[3], (color[4] or 1) * strength)
-                        gl.Vertex(x + inset, y + inset, 0)
-                        gl.Vertex(x + 1 - inset, y + inset, 0)
-                        gl.Vertex(x + 1 - inset, y + 1 - inset, 0)
-                        gl.Vertex(x + inset, y + 1 - inset, 0)
+                        glColor(color[1], color[2], color[3], (color[4] or 1) * strength)
+                        glVertex(x + inset, y + inset, 0)
+                        glVertex(x + 1 - inset, y + inset, 0)
+                        glVertex(x + 1 - inset, y + 1 - inset, 0)
+                        glVertex(x + inset, y + 1 - inset, 0)
                     end
                 end
             end
@@ -158,7 +213,7 @@ local function animationFrame(name, glyph, frames, clock)
         end
         return #frames
     end
-    return math.floor(clock / (glyph.frameSeconds or 0.20)) % #frames + 1
+    return mathFloor(clock / (glyph.frameSeconds or 0.20)) % #frames + 1
 end
 
 function gadget:Initialize()
@@ -169,14 +224,14 @@ function gadget:Initialize()
         disable("required rendering support is unavailable")
         return
     end
-    shader = gl.CreateShader({vertex = vertexShader, fragment = fragmentShader,
+    shader = glCreateShader({vertex = vertexShader, fragment = fragmentShader,
         uniform = {pixelSize = 0.5, opacity = 1}})
     if not shader or shader == 0 then
-        disable(gl.GetShaderLog and gl.GetShaderLog() or "shader compilation failed")
+        disable(gl.GetShaderLog and glGetShaderLog() or "shader compilation failed")
         return
     end
-    sizeUniform = gl.GetUniformLocation(shader, "pixelSize")
-    opacityUniform = gl.GetUniformLocation(shader, "opacity")
+    sizeUniform = glGetUniformLocation(shader, "pixelSize")
+    opacityUniform = glGetUniformLocation(shader, "opacity")
     for name, glyph in pairs(glyphs) do
         if not cacheTiming(name, glyph) then
             disable("invalid frame durations for " .. name)
@@ -191,56 +246,56 @@ function gadget:Initialize()
         end
     end
     -- Seed once for widget/gadget reloads. Subsequent discovery is event-driven.
-    for _, id in ipairs(Spring.GetAllUnits() or {}) do
-        rememberUnit(id, Spring.GetUnitDefID(id))
+    for _, id in ipairs(spGetAllUnits() or {}) do
+        rememberUnit(id, spGetUnitDefID(id))
     end
 end
 
 function gadget:UnitCreated(id, defID) rememberUnit(id, defID) end
 function gadget:UnitFinished(id, defID) rememberUnit(id, defID) end
 function gadget:UnitEnteredLos(id, teamID, allyTeamID, defID)
-    rememberUnit(id, defID or Spring.GetUnitDefID(id))
+    rememberUnit(id, defID or spGetUnitDefID(id))
 end
 function gadget:UnitDestroyed(id) payloads[id] = nil end
 
 local function visiblePayloads()
-    local cx, cy, cz = Spring.GetCameraPosition()
-    local _, fullView = Spring.GetSpectatingState()
-    local allyTeamID = Spring.GetMyAllyTeamID()
+    local cx, cy, cz = spGetCameraPosition()
+    local _, fullView = spGetSpectatingState()
+    local allyTeamID = spGetMyAllyTeamID()
     local visible = {}
     for id, state in pairs(payloads) do
-        if not Spring.ValidUnitID(id) or Spring.GetUnitIsDead(id) then
+        if not spValidUnitID(id) or spGetUnitIsDead(id) then
             payloads[id] = nil
         else
-            local parent = Spring.GetUnitTransporter(id)
+            local parent = spGetUnitTransporter(id)
             -- No orphaned symbols during delayed attachment or carrier death.
-            if parent and Spring.ValidUnitID(parent) and not Spring.GetUnitIsDead(parent) then
-                local los = fullView or Spring.GetUnitLosState(parent, allyTeamID)
-                local index = Spring.GetUnitRulesParam(id, "city_parade_variant")
+            if parent and spValidUnitID(parent) and not spGetUnitIsDead(parent) then
+                local los = fullView or spGetUnitLosState(parent, allyTeamID)
+                local index = spGetUnitRulesParam(id, "city_parade_variant")
                 local variant = index and catalog.variants[index]
                 local theme = variant and themes[variant.hologramTheme or variant.key]
-                local x, y, z = Spring.GetUnitPosition(parent)
-                local noDraw = Spring.GetUnitNoDraw and Spring.GetUnitNoDraw(parent)
-                local cloaked = Spring.GetUnitIsCloaked and Spring.GetUnitIsCloaked(parent)
+                local x, y, z = spGetUnitPosition(parent)
+                local noDraw = Spring.GetUnitNoDraw and spGetUnitNoDraw(parent)
+                local cloaked = Spring.GetUnitIsCloaked and spGetUnitIsCloaked(parent)
                 if theme and x and (fullView or (los and los.los)) and not noDraw and not cloaked then
                     local distanceSquared = (cx-x)^2 + (cy-y)^2 + (cz-z)^2
-                    local inView=Spring.IsSphereInView(x,y+30,z,sceneConfig.viewRadius)
+                    local inView=spIsSphereInView(x,y+30,z,sceneConfig.viewRadius)
                     if not inView and sceneConfig.skyLanterns and state.sky then
                         for _,flight in ipairs(state.sky.flights or {}) do
-                            local p=skyBehavior.Pose(flight,Spring.GetGameSeconds(),sceneConfig.skyLanterns)
-                            if p.visible and Spring.IsSphereInView(p.x,p.y,p.z,8) then inView=true;break end
+                            local p=skyBehavior.Pose(flight,spGetGameSeconds(),sceneConfig.skyLanterns)
+                            if p.visible and spIsSphereInView(p.x,p.y,p.z,8) then inView=true;break end
                         end
                     end
                     if distanceSquared < maxDistanceSquared and inView then
                         if not state.index then
                             local getInfo = Spring.GetUnitPieceInfo and function(pieceID)
-                                return Spring.GetUnitPieceInfo(id, pieceID)
+                                return spGetUnitPieceInfo(id, pieceID)
                             end
-                            state.index = paradeModel.inspect(Spring.GetUnitPieceMap(id) or {}, getInfo)
+                            state.index = paradeModel.inspect(spGetUnitPieceMap(id) or {}, getInfo)
                             state.center = state.index.center
                             if state.center ~= nil and Spring.GetUnitPieceMatrix and gl.Scale then
                                 state.spriteScale = paradeModel.inverseMatrixScale(
-                                    {Spring.GetUnitPieceMatrix(id, state.center)})
+                                    {spGetUnitPieceMatrix(id, state.center)})
                             end
                         end
                         if state.center ~= nil then
@@ -255,7 +310,7 @@ local function visiblePayloads()
             end
         end
     end
-    table.sort(visible, function(a, b)
+    tableSort(visible, function(a, b)
         if a.distanceSquared == b.distanceSquared then return a.id < b.id end
         return a.distanceSquared < b.distanceSquared
     end)
@@ -304,13 +359,13 @@ local function sceneTemplates(payload)
 end
 
 local function worldStations(payload, seconds)
-    if Spring.GetUnitRulesParam(payload.parent, "city_parade_retiring") == 1 then
+    if spGetUnitRulesParam(payload.parent, "city_parade_retiring") == 1 then
         payload.state.scene, payload.state.sky = nil,nil
         return {}
     end
     local dx, dz = 0, 1
     if Spring.GetUnitDirection then
-        local x, _, z = Spring.GetUnitDirection(payload.parent)
+        local x, _, z = spGetUnitDirection(payload.parent)
         dx, dz = x or 0, z or 1
     end
     payload.state.scene = payload.state.scene or {}
@@ -319,8 +374,8 @@ local function worldStations(payload, seconds)
     for _,station in ipairs(stations) do
         station.lookAt={x=payload.x,z=payload.z}
         if not station.floatTop then
-            local _,py=Spring.GetUnitPosition(payload.id)
-            local height=Spring.GetUnitHeight and Spring.GetUnitHeight(payload.id) or 77
+            local _,py=spGetUnitPosition(payload.id)
+            local height=Spring.GetUnitHeight and spGetUnitHeight(payload.id) or 77
             -- The payload model's audited bounds include every animated float.
             station.floatTop=(py or payload.y+25)+(height or 77)
         end
@@ -334,16 +389,16 @@ local function worldStations(payload, seconds)
             for _,prop in ipairs(sceneConfig.props) do if prop.lanternSlot==slot then item=prop;break end end
             if not item then return end
             local pose=sceneBehavior.worldPose(station,item,seconds,payload.id,0,sceneConfig)
-            local ground=Spring.GetGroundHeight(pose.x,pose.z)
+            local ground=spGetGroundHeight(pose.x,pose.z)
             local roof
             if Script and Script.LuaUI and Script.LuaUI('GetParadeRoofHeight') then
                 roof=Script.LuaUI.GetParadeRoofHeight(pose.x,pose.z,settings.roofSearchRadius)
             end
-            local ceiling=math.max(ground+settings.minimumAltitude,(roof or ground)+settings.roofClearance)
+            local ceiling=mathMax(ground+settings.minimumAltitude,(roof or ground)+settings.roofClearance)
             local wx,_,wz=0,0,0
-            if Spring.GetWind then wx,_,wz=Spring.GetWind() end
+            if Spring.GetWind then wx,_,wz=spGetWind() end
             local factor=settings.windFactor
-            local windLength=math.sqrt(wx*wx+wz*wz)*factor
+            local windLength=mathSqrt(wx*wx+wz*wz)*factor
             if windLength>settings.maxDriftSpeed then factor=factor*settings.maxDriftSpeed/windLength end
             return {x=pose.x,y=ground+1.5,z=pose.z,ceiling=ceiling,clearTime=settings.riseSeconds,
                 windX=wx*factor,windZ=wz*factor,phase=payload.id*.173+generation*.79,slot=slot}
@@ -367,11 +422,11 @@ local function sceneQueue(visible, seconds)
     local queue, ownership = {}, {}
     if sceneDisabled or not gl.UnitPiece or not gl.Texture or not gl.Rotate
         or not Spring.GetGroundHeight then return queue, ownership end
-    local cx, cy, cz = Spring.GetCameraPosition()
-    for index = 1, math.min(#visible, sceneConfig.maxVisiblePayloads) do
+    local cx, cy, cz = spGetCameraPosition()
+    for index = 1, mathMin(#visible, sceneConfig.maxVisiblePayloads) do
         local payload = visible[index]
-        local distance = math.sqrt(payload.distanceSquared)
-        if Spring.GetUnitRulesParam(payload.parent, "city_parade_retiring") == 1 then
+        local distance = mathSqrt(payload.distanceSquared)
+        if spGetUnitRulesParam(payload.parent, "city_parade_retiring") == 1 then
             -- A dismissed procession can keep its decorated cargo on the trip
             -- home, but it must not keep creating fresh curb audiences.
             payload.state.scene, payload.state.sky = nil,nil
@@ -379,7 +434,7 @@ local function sceneQueue(visible, seconds)
             local templates = sceneTemplates(payload)
             if #templates > 0 then
                 local stations = worldStations(payload, seconds)
-                local distanceFade = math.min(1, (sceneConfig.maxDistance - distance)
+                local distanceFade = mathMin(1, (sceneConfig.maxDistance - distance)
                     / (sceneConfig.maxDistance - sceneConfig.fadeStart))
                 -- Ownership does not depend on the station's entry fade: a
                 -- close scene materializes without flashing old floating
@@ -399,7 +454,7 @@ local function sceneQueue(visible, seconds)
                                 local ground = station.grounds[number]
                                 if not ground or seconds >= ground.expires
                                     or ground.x ~= worldX or ground.z ~= worldZ then
-                                    ground = {height = Spring.GetGroundHeight(worldX, worldZ),
+                                    ground = {height = spGetGroundHeight(worldX, worldZ),
                                         x = worldX, z = worldZ,
                                         expires = seconds + sceneConfig.groundRefreshSeconds}
                                     station.grounds[number] = ground
@@ -432,7 +487,7 @@ local function sceneQueue(visible, seconds)
     end
     -- Standard alpha preserves dark clothing, mask eye holes and the darker
     -- dead. Draw world objects from back to front instead of adding black away.
-    table.sort(queue, function(a, b) return a.distanceSquared > b.distanceSquared end)
+    tableSort(queue, function(a, b) return a.distanceSquared > b.distanceSquared end)
     return queue, ownership
 end
 
@@ -443,8 +498,8 @@ local function publishRadiance(queue)
     end
 end
 local function drawSceneObjects(queue)
-    gl.Texture(0, string.format("%%%d:0", payloadDefID))
-    gl.Texture(1, string.format("%%%d:1", payloadDefID))
+    glTexture(0, stringFormat("%%%d:0", payloadDefID))
+    glTexture(1, stringFormat("%%%d:1", payloadDefID))
     drawSceneGeometry(gl, queue)
 end
 
@@ -452,27 +507,27 @@ local function drawScene(visible, seconds)
     local queue, ownership = sceneQueue(visible, seconds)
     if not next(ownership) then return end
     if not sceneShader then
-        sceneShader = gl.CreateShader({vertex = sceneVertexShader, fragment = sceneFragmentShader,
+        sceneShader = glCreateShader({vertex = sceneVertexShader, fragment = sceneFragmentShader,
             uniformInt = {atlas = 0, material = 1}})
         if not sceneShader or sceneShader == 0 then
             sceneShader, sceneDisabled = nil, true
-            Spring.Echo("Parade mesh spectators unavailable; keeping pixel holograms")
+            spEcho("Parade mesh spectators unavailable; keeping pixel holograms")
             return
         end
     end
     if #queue == 0 then return ownership end
-    gl.PushAttrib()
-    gl.DepthTest(GL.LEQUAL)
-    gl.DepthMask(false)
-    gl.Culling(GL.BACK)
-    gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+    glPushAttrib()
+    glDepthTest(GL.LEQUAL)
+    glDepthMask(false)
+    glCulling(GL.BACK)
+    glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
     local ok, reason = pcall(gl.ActiveShader, sceneShader, drawSceneObjects, queue)
-    gl.Texture(0, false)
-    gl.Texture(1, false)
-    gl.PopAttrib()
+    glTexture(0, false)
+    glTexture(1, false)
+    glPopAttrib()
     if not ok then
-        Spring.Echo("Parade mesh spectators disabled: " .. tostring(reason) .. "; keeping pixel holograms")
-        gl.DeleteShader(sceneShader)
+        spEcho("Parade mesh spectators disabled: " .. tostring(reason) .. "; keeping pixel holograms")
+        glDeleteShader(sceneShader)
         sceneShader, sceneDisabled = nil, true
         return
     end
@@ -492,16 +547,16 @@ local function drawFallbackLanterns(payload, decoration, seconds, fade)
                     and (not Game.mapSizeZ or (pose.z >= 0 and pose.z <= Game.mapSizeZ))
                 local opacity = fade * stationFade * pose.opacity
                 if onMap and pose.visible ~= false and opacity > 0.002 then
-                    local ground = Spring.GetGroundHeight and Spring.GetGroundHeight(pose.x, pose.z) or 0
+                    local ground = Spring.GetGroundHeight and spGetGroundHeight(pose.x, pose.z) or 0
                     local clock = seconds + item.lanternSlot * 0.37 + payload.id * 0.173
                     local frame = animationFrame("lantern", glyph, frames, clock)
-                    gl.Uniform(sizeUniform, sceneConfig.lanterns.modelHeight / #glyph.frames[1])
-                    gl.Uniform(opacityUniform, opacity)
+                    glUniform(sizeUniform, sceneConfig.lanterns.modelHeight / #glyph.frames[1])
+                    glUniform(opacityUniform, opacity)
                     -- Billboard art is retained at distance, but its lifecycle,
                     -- world anchor and daemon release are the same as the mesh.
-                    gl.PushPopMatrix(function()
-                        gl.Translate(pose.x, ground + pose.y, pose.z)
-                        gl.CallList(frames[frame])
+                    glPushPopMatrix(function()
+                        glTranslate(pose.x, ground + pose.y, pose.z)
+                        glCallList(frames[frame])
                     end)
                 end
             end
@@ -510,21 +565,21 @@ local function drawFallbackLanterns(payload, decoration, seconds, fade)
 end
 
 local function drawVisible(visible, seconds, ownership)
-    for index = 1, math.min(#visible, maxVisiblePayloads) do
+    for index = 1, mathMin(#visible, maxVisiblePayloads) do
         local payload = visible[index]
         local fallbackWeight = 1 - (ownership and ownership[payload.id] or 0)
         if fallbackWeight > 0.002 then
-            local distance = math.sqrt(payload.distanceSquared)
-            local fade = fallbackWeight * math.min(1, (maxDistance - distance) / (maxDistance - fadeStart))
+            local distance = mathSqrt(payload.distanceSquared)
+            local fade = fallbackWeight * mathMin(1, (maxDistance - distance) / (maxDistance - fadeStart))
             local lantern
-            gl.PushPopMatrix(function()
-                gl.UnitMultMatrix(payload.id)
-                gl.UnitPieceMultMatrix(payload.id, payload.center)
+            glPushPopMatrix(function()
+                glUnitMultMatrix(payload.id)
+                glUnitPieceMultMatrix(payload.id, payload.center)
                 -- The FBX re-export's root contains a .0254 import scale. Placement
                 -- coordinates below are world-sized, like the camera-facing pixels;
                 -- remove only that scale while retaining attachment and translation.
                 local scale = payload.state.spriteScale
-                if scale then gl.Scale(scale[1], scale[2], scale[3]) end
+                if scale then glScale(scale[1], scale[2], scale[3]) end
                 for number, decoration in ipairs(payload.theme) do
                     local glyph = glyphs[decoration.glyph]
                     local frames = glyphLists[decoration.glyph]
@@ -534,15 +589,15 @@ local function drawVisible(visible, seconds, ownership)
                         local phase = (decoration.phase or number * 0.37) + payload.id * 0.173
                         local clock = seconds + phase
                         local frame = animationFrame(decoration.glyph, glyph, frames, clock)
-                        local shimmer = 0.91 + 0.06 * math.sin(clock * 4.1)
-                        gl.Uniform(sizeUniform, decoration.pixelSize)
-                        gl.Uniform(opacityUniform, fade * shimmer * (decoration.opacity or 1))
-                        gl.PushPopMatrix(function()
+                        local shimmer = 0.91 + 0.06 * mathSin(clock * 4.1)
+                        glUniform(sizeUniform, decoration.pixelSize)
+                        glUniform(opacityUniform, fade * shimmer * (decoration.opacity or 1))
+                        glPushPopMatrix(function()
                             local bob = (decoration.bobAmplitude or 0.24)
-                                * math.sin(clock * (decoration.bobSpeed or 1.7))
-                            local sway = (decoration.swayAmplitude or 0) * math.sin(clock * 0.83)
-                            gl.Translate(decoration.x + sway, decoration.y + bob, decoration.z)
-                            gl.CallList(frames[frame])
+                                * mathSin(clock * (decoration.bobSpeed or 1.7))
+                            local sway = (decoration.swayAmplitude or 0) * mathSin(clock * 0.83)
+                            glTranslate(decoration.x + sway, decoration.y + bob, decoration.z)
+                            glCallList(frames[frame])
                         end)
                     end
                 end
@@ -552,19 +607,19 @@ local function drawVisible(visible, seconds, ownership)
     end
     if sceneConfig.skyLanterns and sceneConfig.skyLanterns.enabled~=false then
         local glyph,frames=glyphs.lantern,glyphLists.lantern
-        for index=1,math.min(#visible,sceneConfig.maxVisiblePayloads) do
+        for index=1,mathMin(#visible,sceneConfig.maxVisiblePayloads) do
             local payload=visible[index]
             local weight=1-(ownership and ownership[payload.id] or 0)
-            if weight>.002 and Spring.GetUnitRulesParam(payload.parent,"city_parade_retiring")~=1 then
+            if weight>.002 and spGetUnitRulesParam(payload.parent,"city_parade_retiring")~=1 then
                 worldStations(payload,seconds)
-                local fade=weight*math.min(1,(maxDistance-math.sqrt(payload.distanceSquared))/(maxDistance-fadeStart))
+                local fade=weight*mathMin(1,(maxDistance-mathSqrt(payload.distanceSquared))/(maxDistance-fadeStart))
                 for _,sky in ipairs(skyPoses(payload,seconds)) do
                     local pose=sky.pose
                     local frame=animationFrame("lantern",glyph,frames,seconds+payload.id*.173)
-                    gl.Uniform(sizeUniform,sceneConfig.lanterns.modelHeight*pose.scale/#glyph.frames[1])
-                    gl.Uniform(opacityUniform,fade*pose.opacity)
-                    gl.PushPopMatrix(function()
-                        gl.Translate(pose.x,pose.y,pose.z);gl.CallList(frames[frame])
+                    glUniform(sizeUniform,sceneConfig.lanterns.modelHeight*pose.scale/#glyph.frames[1])
+                    glUniform(opacityUniform,fade*pose.opacity)
+                    glPushPopMatrix(function()
+                        glTranslate(pose.x,pose.y,pose.z);glCallList(frames[frame])
                     end)
                 end
             end
@@ -577,23 +632,23 @@ function gadget:DrawWorld()
     if not shader or not next(payloads) then return end
     local visible = visiblePayloads()
     if #visible == 0 then return end
-    local seconds = Spring.GetGameSeconds()
+    local seconds = spGetGameSeconds()
     if Spring.GetFrameTimeOffset then
-        seconds = seconds + Spring.GetFrameTimeOffset() / (Game.gameSpeed or 30)
+        seconds = seconds + spGetFrameTimeOffset() / (Game.gameSpeed or 30)
     end
     -- Native succeeds before suppressing any fallback, so shader/mesh failures
     -- restore the original show in this same frame. Between 750 and 1150 units
     -- the two complete scenes crossfade; closer native scenes are exclusive.
     local ownership = drawScene(visible, seconds)
-    gl.PushAttrib()
-    gl.DepthTest(GL.LEQUAL)
-    gl.DepthMask(false)
-    gl.Culling(false)
-    gl.Blending(GL.SRC_ALPHA, GL.ONE)
+    glPushAttrib()
+    glDepthTest(GL.LEQUAL)
+    glDepthMask(false)
+    glCulling(false)
+    glBlending(GL.SRC_ALPHA, GL.ONE)
     -- ActiveShader and PushPopMatrix preserve the caller's program/matrices.
     -- The attribute stack is also restored if a rendering callback fails.
     local ok, reason = pcall(gl.ActiveShader, shader, drawVisible, visible, seconds, ownership)
-    gl.PopAttrib()
+    glPopAttrib()
     if not ok then disable(reason); return end
 end
 

@@ -15,8 +15,16 @@ if gadgetHandler:IsSyncedCode() then
     local MAX_GRID_CELLS = 4096
     local MAX_LEVELS = 30
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbs = math.abs
+    local mathFloor = math.floor
+    local spEcho = Spring.Echo
+    local spGetAllUnits = Spring.GetAllUnits
+    local spGetUnitDefID = Spring.GetUnitDefID
+    local spValidUnitID = Spring.ValidUnitID
+
     local function finite(n)
-        return type(n) == "number" and n == n and math.abs(n) < math.huge
+        return type(n) == "number" and n == n and mathAbs(n) < math.huge
     end
 
     local function denseLength(t)
@@ -25,7 +33,7 @@ if gadgetHandler:IsSyncedCode() then
         if n > MAX_GRID_CELLS then return nil end
         local count = 0
         for k in pairs(t) do
-            if type(k) ~= "number" or k < 1 or k > n or k ~= math.floor(k) then return nil end
+            if type(k) ~= "number" or k < 1 or k > n or k ~= mathFloor(k) then return nil end
             count = count + 1
         end
         if count ~= n then return nil end
@@ -57,10 +65,10 @@ if gadgetHandler:IsSyncedCode() then
             for z = 1, nz do
                 local levels = g.columns[x][z]
                 if not finite(levels) or levels < 0 or levels > MAX_LEVELS or
-                    levels ~= math.floor(levels) then return nil end
+                    levels ~= mathFloor(levels) then return nil end
                 local base = optionalCell(g.baseHeights, x, z, 0)
                 local mask = optionalCell(g.masks, x, z, 2 ^ levels - 1)
-                if not finite(base) or not finite(mask) or mask ~= math.floor(mask) or
+                if not finite(base) or not finite(mask) or mask ~= mathFloor(mask) or
                     mask < 0 or mask > 2 ^ levels - 1 or
                     (levels > 0 and mask == 0) then return nil end
                 if not finite(ox + (x - 1) * g.cellSize) or
@@ -72,7 +80,7 @@ if gadgetHandler:IsSyncedCode() then
     end
 
     local function rebuildUnit(unitID)
-        local unitDefID = Spring.GetUnitDefID(unitID)
+        local unitDefID = spGetUnitDefID(unitID)
         local env = Spring.UnitScript.GetScriptEnv(unitID)
         if not shadowTypes[unitDefID] or
             not env or type(env.GetBuildingShadowColumns) ~= "function" then
@@ -82,7 +90,7 @@ if gadgetHandler:IsSyncedCode() then
         local g = Spring.UnitScript.CallAsUnit(unitID, env.GetBuildingShadowColumns)
         local nx, nz, ox, oz = validate(g)
         if not nx then
-            Spring.Echo("Building Shadow Geometry: invalid column grid for unit " .. unitID)
+            spEcho("Building Shadow Geometry: invalid column grid for unit " .. unitID)
             SendToUnsynced("buildingShadowColumnsRemove", unitID)
             return
         end
@@ -103,7 +111,7 @@ if gadgetHandler:IsSyncedCode() then
     end
 
     local function markDirty(unitID)
-        if not Spring.ValidUnitID(unitID) then
+        if not spValidUnitID(unitID) then
             pendingUnits[unitID] = nil
             SendToUnsynced("buildingShadowColumnsRemove", unitID)
             return
@@ -114,8 +122,8 @@ if gadgetHandler:IsSyncedCode() then
     function gadget:Initialize()
         GG.MarkBuildingShadowVolumeDirty = markDirty
         -- Unit scripts can finish planning before a LuaRules reload.
-        for _, id in ipairs(Spring.GetAllUnits and Spring.GetAllUnits() or {}) do
-            if shadowTypes[Spring.GetUnitDefID(id)] then markDirty(id) end
+        for _, id in ipairs(Spring.GetAllUnits and spGetAllUnits() or {}) do
+            if shadowTypes[spGetUnitDefID(id)] then markDirty(id) end
         end
     end
 

@@ -71,13 +71,23 @@ GG.Orbital = GG.Orbital or {}
 local PUBLIC = {public = true}
 local PRIVATE = {private = true}
 
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathMax = math.max
+local mathMin = math.min
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spSetUnitLosState = Spring.SetUnitLosState
+
 local function clamp(value, minimum, maximum)
-    return math.max(minimum, math.min(maximum, value))
+    return mathMax(minimum, mathMin(maximum, value))
 end
 
 local function moveToward(value, target, step)
-    if value < target then return math.min(target, value + step) end
-    if value > target then return math.max(target, value - step) end
+    if value < target then return mathMin(target, value + step) end
+    if value > target then return mathMax(target, value - step) end
     return value
 end
 
@@ -88,7 +98,7 @@ end
 local function hostile(teamA, teamB)
     if teamA == nil or teamB == nil or teamA == teamB then return false end
     if Spring.AreTeamsAllied then
-        return not Spring.AreTeamsAllied(teamA, teamB)
+        return not spAreTeamsAllied(teamA, teamB)
     end
     return true
 end
@@ -132,7 +142,7 @@ end
 
 local function courseSlewSpeed(data)
     local base = SatelliteSpeed[data.utype] or 0
-    local slew = math.max(MIN_COURSE_SLEW, base * COURSE_SLEW_FRACTION)
+    local slew = mathMax(MIN_COURSE_SLEW, base * COURSE_SLEW_FRACTION)
     if data.utype == antiDefID and data.interceptTarget then
         slew = slew * INTERCEPT_SLEW_MULTIPLIER
     end
@@ -144,7 +154,7 @@ local function makeOrbitPublic(unitID)
     if not alive(unitID) then return end
     spSetUnitAlwaysVisible(unitID, true)
     for i = 1, #allyTeamList do
-        Spring.SetUnitLosState(unitID, allyTeamList[i], {
+        spSetUnitLosState(unitID, allyTeamList[i], {
             los = true,
             prevLos = true,
             radar = true,
@@ -198,7 +208,7 @@ local function publish(unitID, data)
 
     local changing =
         data.pendingDirection or
-        math.abs((data.desiredTrack or data.track or 0) - (data.track or 0)) > 1
+        mathAbs((data.desiredTrack or data.track or 0) - (data.track or 0)) > 1
     spSetUnitRulesParam(unitID, "orbital_course_changing", changing and 1 or 0, PUBLIC)
 
     local godrod = data.godrod
@@ -282,7 +292,7 @@ local function beginTimeout(unitID, data)
 
     data.state = "timeout"
     data.timeoutSerial = (data.timeoutSerial or 0) + 1
-    data.timeoutTotal = math.max(1, SatelliteTimeout[data.utype] or 1)
+    data.timeoutTotal = mathMax(1, SatelliteTimeout[data.utype] or 1)
     data.timeoutRemaining = data.timeoutTotal
     data.currentSpeed = 0
 
@@ -296,8 +306,8 @@ local function beginTimeout(unitID, data)
 end
 
 local function requestedDirectionChange(data, x, z)
-    local xEdge = math.min(x, mapSizeX - x)
-    local zEdge = math.min(z, mapSizeZ - z)
+    local xEdge = mathMin(x, mapSizeX - x)
+    local zEdge = mathMin(z, mapSizeZ - z)
 
     if xEdge <= TURN_EDGE_MARGIN and xEdge <= zEdge and
         data.direction ~= "horizontal" then
@@ -449,7 +459,7 @@ local function forwardSpeed(unitID, data, x, z)
         alongTrack(data.direction, x, z),
         span
     )
-    local responseWindow = math.max(600, span * 0.12)
+    local responseWindow = mathMax(600, span * 0.12)
     local factor = clamp(delta / responseWindow,
         -INTERCEPT_SPEED_DELTA, INTERCEPT_SPEED_DELTA)
 
@@ -491,7 +501,7 @@ end
 local function updateTimeout(unitID, data)
     updateInterceptGuidance(unitID, data)
 
-    local remainingBeforeStep = math.max(1, data.timeoutRemaining or 1)
+    local remainingBeforeStep = mathMax(1, data.timeoutRemaining or 1)
     local tx, tz = timeoutTarget(data)
     data.shiftTargetX, data.shiftTargetZ = tx, tz
 
@@ -503,7 +513,7 @@ local function updateTimeout(unitID, data)
     -- downtime bends that path immediately instead of snapping on re-entry.
     x = x + (tx - x) / remainingBeforeStep
     z = z + (tz - z) / remainingBeforeStep
-    data.timeoutRemaining = math.max(0, remainingBeforeStep - 1)
+    data.timeoutRemaining = mathMax(0, remainingBeforeStep - 1)
     data.track = crossTrack(data.pendingDirection or data.direction, x, z)
 
     spMoveCtrlSetPosition(unitID, x, SatelliteAltitude[data.utype], z)
@@ -512,7 +522,7 @@ local function updateTimeout(unitID, data)
 
     if data.timeoutRemaining <= 0 then
         beginFlight(unitID, data)
-    elseif Spring.GetGameFrame() % 30 == 0 then
+    elseif spGetGameFrame() % 30 == 0 then
         publish(unitID, data)
     end
 end
@@ -607,8 +617,8 @@ local function requestGodRodStrike(unitID, x, z)
     if type(x) ~= "number" or type(z) ~= "number" then return false end
 
     if data.godrod and
-        math.abs(data.godrod.x - x) < 1 and
-        math.abs(data.godrod.z - z) < 1 then
+        mathAbs(data.godrod.x - x) < 1 and
+        mathAbs(data.godrod.z - z) < 1 then
         return true
     end
 
@@ -628,7 +638,7 @@ local function requestGodRodStrike(unitID, x, z)
     else
         -- A Godrod warning must remain visible for one complete downtime after
         -- commitment, even when the order arrives late in an existing downtime.
-        data.timeoutRemaining = math.max(
+        data.timeoutRemaining = mathMax(
             1,
             SatelliteTimeout[data.utype] or data.timeoutTotal or 1
         )
@@ -669,18 +679,18 @@ local function canGodRodFire(unitID)
     if not x then return false end
 
     local currentTrack = crossTrack(data.direction, x, z)
-    if math.abs(currentTrack - target.track) > GODROD_TRACK_TOLERANCE then
+    if mathAbs(currentTrack - target.track) > GODROD_TRACK_TOLERANCE then
         return false
     end
 
     local dropDistance =
         GameConfig.military.satellites.godRod.dropDistance or 50
     local distanceAlong =
-        data.direction == "vertical" and math.abs(z - target.z) or
-        math.abs(x - target.x)
+        data.direction == "vertical" and mathAbs(z - target.z) or
+        mathAbs(x - target.x)
 
     if distanceAlong <= dropDistance then
-        return true, target.x, Spring.GetGroundHeight(target.x, target.z), target.z
+        return true, target.x, spGetGroundHeight(target.x, target.z), target.z
     end
     return false
 end
@@ -694,13 +704,13 @@ end
 
 local function spoofDownlink(victimTeamID, ecmID, nimrodID, untilFrame)
     if type(victimTeamID) ~= "number" then return end
-    local frame = Spring.GetGameFrame()
-    untilFrame = math.max(untilFrame or (frame + 30), frame + 1)
+    local frame = spGetGameFrame()
+    untilFrame = mathMax(untilFrame or (frame + 30), frame + 1)
     local seed =
         ((ecmID or 0) * 131 + (nimrodID or 0) * 17 + victimTeamID * 7) % 997
 
     downlinkSpoofUntil[victimTeamID] =
-        math.max(downlinkSpoofUntil[victimTeamID] or 0, untilFrame)
+        mathMax(downlinkSpoofUntil[victimTeamID] or 0, untilFrame)
 
     spSetTeamRulesParam(victimTeamID, "orbital_spoof_until", untilFrame, PRIVATE)
     spSetTeamRulesParam(victimTeamID, "orbital_spoof_seed", seed, PRIVATE)
@@ -715,7 +725,7 @@ function gadget:Initialize()
     GG.Orbital.ResolveAntiSatelliteStrike = resolveAntiSatelliteStrike
     GG.Orbital.SpoofDownlink = spoofDownlink
 
-    for _, unitID in ipairs(Spring.GetAllUnits()) do
+    for _, unitID in ipairs(spGetAllUnits()) do
         local defID = spGetUnitDefID(unitID)
         if SatelliteTypes[defID] then
             self:UnitCreated(unitID, defID)

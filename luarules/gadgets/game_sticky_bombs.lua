@@ -21,35 +21,67 @@ for _, name in ipairs({"operativeasset", "operativepropagator", "operativeinvest
 end
 GG.StickyBombPayloads = GG.StickyBombPayloads or {}
 
+-- Cache API functions used by callbacks in this scope.
+local mathCeil = math.ceil
+local mathMin = math.min
+local spAddTeamResource = Spring.AddTeamResource
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spClearUnitGoal = Spring.ClearUnitGoal
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
+local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRadius = Spring.GetUnitRadius
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
+local spSetUnitBlocking = Spring.SetUnitBlocking
+local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spUnitAttach = Spring.UnitAttach
+local spUseUnitResource = Spring.UseUnitResource
+local spValidUnitID = Spring.ValidUnitID
+local tableRemove = table.remove
+
 local function alive(id)
-    return type(id) == "number" and id == id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id)
+    return type(id) == "number" and id == id and spValidUnitID(id) and not spGetUnitIsDead(id)
 end
 local function refresh(id, s)
-    Spring.SetUnitRulesParam(id, "sticky_bombs", s.stock, {allied = true})
-    Spring.SetUnitRulesParam(id, "sticky_bombs_queued", s.queued, {allied = true})
-    Spring.SetUnitRulesParam(id, "sticky_bomb_progress", s.progress, {allied = true})
-    local build = Spring.FindUnitCmdDesc(id, -bombDefID)
+    spSetUnitRulesParam(id, "sticky_bombs", s.stock, {allied = true})
+    spSetUnitRulesParam(id, "sticky_bombs_queued", s.queued, {allied = true})
+    spSetUnitRulesParam(id, "sticky_bomb_progress", s.progress, {allied = true})
+    local build = spFindUnitCmdDesc(id, -bombDefID)
     if build then
         -- Keep the existing build-menu tile, but a click issues an immediate command.
-        Spring.EditUnitCmdDesc(id, build, {type = CMDTYPE.ICON,
+        spEditUnitCmdDesc(id, build, {type = CMDTYPE.ICON,
             params = {s.stock .. " (+" .. s.queued .. ")"},
             tooltip = "Build a carried sticky bomb. Ready: " .. s.stock .. "; queued: " .. s.queued ..
                 ". Right-click cancels one queued bomb. Carried bombs explode 2 seconds after death."})
     end
-    local plant = Spring.FindUnitCmdDesc(id, PLANT)
+    local plant = spFindUnitCmdDesc(id, PLANT)
     if plant then
-        Spring.EditUnitCmdDesc(id, plant, {name = "Plant bomb (" .. s.stock .. ")",
+        spEditUnitCmdDesc(id, plant, {name = "Plant bomb (" .. s.stock .. ")",
             tooltip = "Click the exact vehicle or building to approach and plant one charge. 5 second fuse. Ready: " .. s.stock})
     end
 end
 function gadget:UnitCreated(id, defID)
     if not builderDefs[defID] or carriers[id] then return end
-    local s = {stock = Spring.GetUnitRulesParam(id, "sticky_bombs") or 0,
-        queued = Spring.GetUnitRulesParam(id, "sticky_bombs_queued") or 0,
-        progress = Spring.GetUnitRulesParam(id, "sticky_bomb_progress") or 0}
+    local s = {stock = spGetUnitRulesParam(id, "sticky_bombs") or 0,
+        queued = spGetUnitRulesParam(id, "sticky_bombs_queued") or 0,
+        progress = spGetUnitRulesParam(id, "sticky_bomb_progress") or 0}
     carriers[id] = s
-    if not Spring.FindUnitCmdDesc(id, PLANT) then
-        Spring.InsertUnitCmdDesc(id, {id = PLANT, type = CMDTYPE.ICON_UNIT, name = "Plant bomb (0)",
+    if not spFindUnitCmdDesc(id, PLANT) then
+        spInsertUnitCmdDesc(id, {id = PLANT, type = CMDTYPE.ICON_UNIT, name = "Plant bomb (0)",
             action = "plantstickybomb", cursor = "Attack", texture = "unitpics/StickyBomb.png"})
     end
     refresh(id, s)
@@ -64,28 +96,28 @@ function gadget:Initialize()
     end
     gadgetHandler:RegisterCMDID(BUILD)
     gadgetHandler:RegisterCMDID(PLANT)
-    for _, id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id, Spring.GetUnitDefID(id)) end
+    for _, id in ipairs(spGetAllUnits()) do self:UnitCreated(id, spGetUnitDefID(id)) end
 end
 local function validTarget(id, target)
     if not alive(target) or target == id then return false end
-    local defID = Spring.GetUnitDefID(target)
+    local defID = spGetUnitDefID(target)
     local def = UnitDefs[defID]
     if not def or defID == bombDefID or operativeDefs[defID] or def.canFly then return false end
-    local team = Spring.GetUnitTeam(id)
-    if Spring.AreTeamsAllied(team, Spring.GetUnitTeam(target)) then return false end
-    local los = Spring.GetUnitLosState(target, Spring.GetUnitAllyTeam(id))
+    local team = spGetUnitTeam(id)
+    if spAreTeamsAllied(team, spGetUnitTeam(target)) then return false end
+    local los = spGetUnitLosState(target, spGetUnitAllyTeam(id))
     return los and los.los
 end
 local function editQueue(id, s, opts)
     local amount = opts.shift and 5 or 1
     if opts.ctrl then amount = amount * 20 end
     if opts.right then
-        local remove = math.min(amount, s.queued)
+        local remove = mathMin(amount, s.queued)
         s.queued = s.queued - remove
         if s.queued == 0 and s.progress > 0 then
-            local team = Spring.GetUnitTeam(id)
-            Spring.AddTeamResource(team, "metal", bombDef.metalCost * s.progress)
-            Spring.AddTeamResource(team, "energy", bombDef.energyCost * s.progress)
+            local team = spGetUnitTeam(id)
+            spAddTeamResource(team, "metal", bombDef.metalCost * s.progress)
+            spAddTeamResource(team, "energy", bombDef.energyCost * s.progress)
             s.progress = 0
         end
     else
@@ -112,47 +144,47 @@ function gadget:AllowUnitCreation(defID, builderID)
 end
 local function spawnBomb(x, y, z, team, target, fuse, count)
     internalSpawn = true
-    local bomb = Spring.CreateUnit("ground_stickybomb", x, y, z, 0, team)
+    local bomb = spCreateUnit("ground_stickybomb", x, y, z, 0, team)
     internalSpawn = false
     if not bomb then return end
     if target then
-        local pieces = Spring.GetUnitPieceMap(target) or {}
+        local pieces = spGetUnitPieceMap(target) or {}
         local anchor = pieces.center or pieces.base
         if not anchor then
             for _, index in pairs(pieces) do
                 if not anchor or index < anchor then anchor = index end
             end
         end
-        if anchor then Spring.UnitAttach(target, bomb, anchor, true) end
-        if Spring.GetUnitTransporter(bomb) ~= target then
-            Spring.DestroyUnit(bomb, false, true)
+        if anchor then spUnitAttach(target, bomb, anchor, true) end
+        if spGetUnitTransporter(bomb) ~= target then
+            spDestroyUnit(bomb, false, true)
             return
         end
     end
     GG.StickyBombPayloads[bomb] = {target = target, fuse = fuse, count = count or 1}
-    Spring.SetUnitBlocking(bomb, false, false, false)
+    spSetUnitBlocking(bomb, false, false, false)
     return bomb
 end
 function gadget:CommandFallback(id, defID, team, cmd, p)
     if cmd ~= PLANT then return false end
     local s, target = carriers[id], p[1]
     if not s or #p ~= 1 or not validTarget(id, target) then
-        Spring.ClearUnitGoal(id)
+        spClearUnitGoal(id)
         return true, true
     end
     if s.stock == 0 then
-        Spring.ClearUnitGoal(id)
+        spClearUnitGoal(id)
         return true, s.queued == 0 -- allow planting to wait for a bomb being built
     end
-    local x, y, z = Spring.GetUnitPosition(id)
-    local tx, ty, tz = Spring.GetUnitPosition(target)
+    local x, y, z = spGetUnitPosition(id)
+    local tx, ty, tz = spGetUnitPosition(target)
     if not x or not tx then return true, true end
-    local range = config.plantRange + (Spring.GetUnitRadius(target) or 0)
+    local range = config.plantRange + (spGetUnitRadius(target) or 0)
     if (x-tx)^2 + (y-ty)^2 + (z-tz)^2 > range^2 then
-        Spring.SetUnitMoveGoal(id, tx, ty, tz, range - 8)
+        spSetUnitMoveGoal(id, tx, ty, tz, range - 8)
         return true, false
     end
-    Spring.ClearUnitGoal(id)
+    spClearUnitGoal(id)
     -- Only a successful placement spends inventory; failure never picks a substitute.
     if not spawnBomb(tx, ty, tz, team, target, config.plantedFuseMs) then return true, true end
     s.stock = s.stock - 1
@@ -174,17 +206,17 @@ function gadget:GameFrame(frame)
             if d.failed then
                 config.explode(nil, nil, d.x, d.y, d.z, d.count)
             end
-            table.remove(dropped, i)
+            tableRemove(dropped, i)
         end
     end
     if frame % step ~= 0 then return end
     for id, s in pairs(carriers) do
         if s.queued > 0 and alive(id) then
-            local stunned, _, beingBuilt = Spring.GetUnitIsStunned(id)
+            local stunned, _, beingBuilt = spGetUnitIsStunned(id)
             if not stunned and not beingBuilt and not (GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(id)) then
-                local speed = UnitDefs[Spring.GetUnitDefID(id)].buildSpeed or 0
-                local increment = math.min(1 - s.progress, speed * step / (Game.gameSpeed * bombDef.buildTime))
-                if increment > 0 and Spring.UseUnitResource(id,
+                local speed = UnitDefs[spGetUnitDefID(id)].buildSpeed or 0
+                local increment = mathMin(1 - s.progress, speed * step / (Game.gameSpeed * bombDef.buildTime))
+                if increment > 0 and spUseUnitResource(id,
                     {m = bombDef.metalCost * increment, e = bombDef.energyCost * increment}) then
                     s.progress = s.progress + increment
                     if s.progress >= 1 - 1e-9 then
@@ -201,10 +233,10 @@ function gadget:UnitDestroyed(id, defID, team)
     carriers[id] = nil
     GG.StickyBombPayloads[id] = nil
     if not s or s.stock == 0 then return end
-    local x, y, z = Spring.GetUnitPosition(id)
+    local x, y, z = spGetUnitPosition(id)
     if x then
         dropped[#dropped+1] = {x = x, y = y, z = z, team = team, count = s.stock,
-            due = Spring.GetGameFrame() + math.ceil(config.deathFuseMs * Game.gameSpeed / 1000)}
+            due = spGetGameFrame() + mathCeil(config.deathFuseMs * Game.gameSpeed / 1000)}
     end
 end
 function gadget:UnitGiven(id, defID)

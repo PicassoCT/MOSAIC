@@ -23,11 +23,28 @@ local stock = {}
 local gaia = Spring.GetGaiaTeamID()
 local visibility={allied=true}
 
+-- Cache API functions used by callbacks in this scope.
+local mathCeil = math.ceil
+local mathMin = math.min
+local spAddTeamResource = Spring.AddTeamResource
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
+local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitTeam = Spring.GetUnitTeam
+local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spUseTeamResource = Spring.UseTeamResource
+local spValidUnitID = Spring.ValidUnitID
+
 local function update(id)
     local n=stock[id] or 0
-    Spring.SetUnitRulesParam(id,"human_shield_stock",n,visibility)
-    local idx=Spring.FindUnitCmdDesc(id,CMD_SHIELD)
-    if idx then Spring.EditUnitCmdDesc(id,idx,{
+    spSetUnitRulesParam(id,"human_shield_stock",n,visibility)
+    local idx=spFindUnitCmdDesc(id,CMD_SHIELD)
+    if idx then spEditUnitCmdDesc(id,idx,{
         name="Human shield ("..n.."/"..MAX_STOCK..")",
         tooltip="Purchase one captive civilian for "..METAL_COST.." money / "..ENERGY_COST..
             " supply. Max "..MAX_STOCK..". When enemies destroy this safehouse, stored shields generate propaganda money.",
@@ -36,31 +53,31 @@ end
 function gadget:UnitCreated(id,defID)
     if defID~=SAFEHOUSE or stock[id]~=nil then return end
     stock[id]=0
-    Spring.InsertUnitCmdDesc(id,{id=CMD_SHIELD,type=CMDTYPE.ICON,
+    spInsertUnitCmdDesc(id,{id=CMD_SHIELD,type=CMDTYPE.ICON,
         name="Human shield (0/"..MAX_STOCK..")",action="buyhumanshield",
         tooltip="Stock a civilian human shield at civilian-agent cost."})
     update(id)
 end
 function gadget:Initialize()
     gadgetHandler:RegisterCMDID(CMD_SHIELD)
-    for _,id in ipairs(Spring.GetAllUnits()) do
-        self:UnitCreated(id,Spring.GetUnitDefID(id))
+    for _,id in ipairs(spGetAllUnits()) do
+        self:UnitCreated(id,spGetUnitDefID(id))
     end
 end
 function gadget:AllowCommand(id,defID,team,cmd,params)
     if cmd~=CMD_SHIELD then return true end
     if defID~=SAFEHOUSE or stock[id]==nil or stock[id]>=MAX_STOCK
-       or Spring.GetUnitIsDead(id) or team==gaia then return false end
+       or spGetUnitIsDead(id) or team==gaia then return false end
     local total=0
     for house,amount in pairs(stock) do
-        if Spring.ValidUnitID(house) and Spring.GetUnitTeam(house)==team then total=total+amount end
+        if spValidUnitID(house) and spGetUnitTeam(house)==team then total=total+amount end
     end
     if total>=MAX_TEAM_STOCK then return false end
-    local frame=Spring.GetGameFrame()
+    local frame=spGetGameFrame()
     if lastPurchase[id] and frame-lastPurchase[id]<PURCHASE_COOLDOWN then return false end
-    if not Spring.UseTeamResource(team,"metal",METAL_COST) then return false end
-    if not Spring.UseTeamResource(team,"energy",ENERGY_COST) then
-        Spring.AddTeamResource(team,"metal",METAL_COST)
+    if not spUseTeamResource(team,"metal",METAL_COST) then return false end
+    if not spUseTeamResource(team,"energy",ENERGY_COST) then
+        spAddTeamResource(team,"metal",METAL_COST)
         return false
     end
     stock[id]=stock[id]+1
@@ -74,13 +91,13 @@ function gadget:UnitDestroyed(id,defID,team,attackerID,attackerDefID,attackerTea
     stock[id]=nil -- consume exactly once, including replayed destruction callbacks
     lastPurchase[id]=nil
     if n==0 or not attackerTeam or attackerTeam==gaia
-       or Spring.AreTeamsAllied(team,attackerTeam) then return end
+       or spAreTeamsAllied(team,attackerTeam) then return end
     -- Respect the existing economy configuration and bound extreme propaganda scaling.
     local serverMultiplier=cfg and cfg.economy and cfg.economy.propaganda
         and cfg.economy.propaganda.serverMultiplier or 0
     local servers=GG.Propgandaservers and GG.Propgandaservers[team] or 0
-    local payout=math.min(MAX_PAYOUT,math.ceil(n*REWARD*(1+servers*serverMultiplier)))
-    Spring.AddTeamResource(team,"metal",payout)
+    local payout=mathMin(MAX_PAYOUT,mathCeil(n*REWARD*(1+servers*serverMultiplier)))
+    spAddTeamResource(team,"metal",payout)
 end
 function gadget:UnitTaken(id,defID)
     if defID==SAFEHOUSE then stock[id]=0;lastPurchase[id]=nil;update(id) end

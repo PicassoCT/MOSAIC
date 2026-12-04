@@ -18,8 +18,14 @@ local icarusDefID, bombDefID = icarusDef.id, bombDef.id
 local projectileOwners, ownerProjectiles = {}, {}
 local destroying = {}
 
+-- Cache API functions used by callbacks in this scope.
+local spGetProjectileDefID = Spring.GetProjectileDefID
+local spGetProjectileOwnerID = Spring.GetProjectileOwnerID
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+
 local function IsIcarus(unitID, unitDefID)
-    return unitID and (unitDefID or Spring.GetUnitDefID(unitID)) == icarusDefID
+    return unitID and (unitDefID or spGetUnitDefID(unitID)) == icarusDefID
 end
 
 local function CallScript(unitID, name, ...)
@@ -40,7 +46,7 @@ function gadget:Initialize()
 end
 
 function gadget:ProjectileCreated(projectileID, ownerID, weaponDefID)
-    weaponDefID = weaponDefID or Spring.GetProjectileDefID(projectileID)
+    weaponDefID = weaponDefID or spGetProjectileDefID(projectileID)
     if weaponDefID ~= bombDefID or not IsIcarus(ownerID) then return end
     local previous = ownerProjectiles[ownerID]
     if previous and previous ~= projectileID then
@@ -60,10 +66,10 @@ function gadget:ProjectileDestroyed(projectileID)
         -- Recoil emits this before removing the projectile, including after
         -- a gadget reload. Recover only an already released Icarus carrier;
         -- never replay creation or reset its release/cleanup deadline.
-        if Spring.GetProjectileDefID(projectileID) ~= bombDefID then return end
-        ownerID = Spring.GetProjectileOwnerID(projectileID)
+        if spGetProjectileDefID(projectileID) ~= bombDefID then return end
+        ownerID = spGetProjectileOwnerID(projectileID)
         if not IsIcarus(ownerID)
-            or Spring.GetUnitRulesParam(ownerID, "icarus_released") ~= 1
+            or spGetUnitRulesParam(ownerID, "icarus_released") ~= 1
             or (ownerProjectiles[ownerID] and ownerProjectiles[ownerID] ~= projectileID) then
             return
         end

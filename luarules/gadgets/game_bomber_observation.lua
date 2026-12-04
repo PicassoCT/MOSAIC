@@ -29,13 +29,33 @@ local paramPrefix = "bomber_observed_"
 local visibility = {inlos = true}
 local gaia = Spring.GetGaiaTeamID()
 
+-- Cache API functions used by callbacks in this scope.
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spGetAllUnits = Spring.GetAllUnits
+local spGetAllyTeamList = Spring.GetAllyTeamList
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsActive = Spring.GetUnitIsActive
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitSensorRadius = Spring.GetUnitSensorRadius
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spIsPosInLos = Spring.IsPosInLos
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spValidUnitID = Spring.ValidUnitID
+
 local function alive(id)
-    return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id)
+    return id and spValidUnitID(id) and not spGetUnitIsDead(id)
 end
 
 local function flag(id, allyTeam, value)
     if alive(id) then
-        Spring.SetUnitRulesParam(id, paramPrefix .. allyTeam, value, visibility)
+        spSetUnitRulesParam(id, paramPrefix .. allyTeam, value, visibility)
     end
 end
 
@@ -54,13 +74,13 @@ function gadget:UnitDestroyed(id)
 end
 
 function gadget:Initialize()
-    local allyTeams = Spring.GetAllyTeamList()
-    for _, id in ipairs(Spring.GetAllUnits()) do
-        self:UnitCreated(id, Spring.GetUnitDefID(id))
+    local allyTeams = spGetAllyTeamList()
+    for _, id in ipairs(spGetAllUnits()) do
+        self:UnitCreated(id, spGetUnitDefID(id))
         local record = bombers[id]
         if record then
             for _, allyTeam in ipairs(allyTeams) do
-                if Spring.GetUnitRulesParam(id, paramPrefix .. allyTeam) == 1 then
+                if spGetUnitRulesParam(id, paramPrefix .. allyTeam) == 1 then
                     record.allies[allyTeam] = true
                 end
             end
@@ -75,7 +95,7 @@ function gadget:GameFrame(frame)
     -- shedding that cover cannot erase an earlier surveillance identification.
     local bodies = {}
     for body, bomber in pairs(GG.DisguiseCivilianFor or {}) do
-        if bombers[bomber] and alive(body) and Spring.GetUnitIsCloaked(bomber) then
+        if bombers[bomber] and alive(body) and spGetUnitIsCloaked(bomber) then
             bodies[bomber] = body
         end
     end
@@ -91,32 +111,32 @@ function gadget:GameFrame(frame)
     end
 
     for observer, profile in pairs(observers) do
-        local stunned, _, inBuild = Spring.GetUnitIsStunned(observer)
-        local def = UnitDefs[Spring.GetUnitDefID(observer)]
-        local team = Spring.GetUnitTeam(observer)
+        local stunned, _, inBuild = spGetUnitIsStunned(observer)
+        local def = UnitDefs[spGetUnitDefID(observer)]
+        local team = spGetUnitTeam(observer)
         if team ~= gaia and not stunned and not inBuild
-            and (not def.onOffable or Spring.GetUnitIsActive(observer))
-            and (not profile.orbital or Spring.GetUnitRulesParam(observer, "orbital_state") == 1) then
-            local range = profile.range or Spring.GetUnitSensorRadius(observer, "los")
-            local x, y, z = Spring.GetUnitPosition(observer)
-            local allyTeam = Spring.GetUnitAllyTeam(observer)
+            and (not def.onOffable or spGetUnitIsActive(observer))
+            and (not profile.orbital or spGetUnitRulesParam(observer, "orbital_state") == 1) then
+            local range = profile.range or spGetUnitSensorRadius(observer, "los")
+            local x, y, z = spGetUnitPosition(observer)
+            local allyTeam = spGetUnitAllyTeam(observer)
             if x and range and range > 0 then
                 local fx, fz
                 if profile.cone then
-                    local pieces = Spring.GetUnitPieceMap(observer)
+                    local pieces = spGetUnitPieceMap(observer)
                     fx, fz = cone.Direction(observer, pieces and pieces.Eye)
                 end
                 local disguises = GG.DisguiseCivilianFor or {}
-                for _, candidate in ipairs(Spring.GetUnitsInCylinder(x, z, range)) do
+                for _, candidate in ipairs(spGetUnitsInCylinder(x, z, range)) do
                     local id = disguises[candidate] or candidate
                     local record = bombers[id]
                     if record and not record.allies[allyTeam]
-                        and not Spring.AreTeamsAllied(team, Spring.GetUnitTeam(id)) then
-                        local tx, ty, tz = Spring.GetUnitPosition(record.body)
+                        and not spAreTeamsAllied(team, spGetUnitTeam(id)) then
+                        local tx, ty, tz = spGetUnitPosition(record.body)
                         local dx, dz = tx and tx - x, tz and tz - z
                         if tx and dx * dx + dz * dz <= range * range
                             and (not profile.cone or cone.InCone(dx, dz, fx, fz, range, ty - y))
-                            and Spring.IsPosInLos(tx, ty, tz, allyTeam) then
+                            and spIsPosInLos(tx, ty, tz, allyTeam) then
                             record.allies[allyTeam] = true
                             flag(id, allyTeam, 1)
                             if record.body ~= id then flag(record.body, allyTeam, 1) end

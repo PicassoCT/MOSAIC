@@ -16,11 +16,38 @@ local step = 3 -- ten updates per simulated second
 local walkSpeed, climbSpeed = 45, 90 -- world units per second
 local linkDistance, maxStep = 96, 24 -- conservative tile-centre adjacency, tune in game
 
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathMax = math.max
+local mathMin = math.min
+local mathSqrt = math.sqrt
+local spClearUnitGoal = Spring.ClearUnitGoal
+local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetHeadingFromVector = Spring.GetHeadingFromVector
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRadius = Spring.GetUnitRadius
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
+local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spUnitAttach = Spring.UnitAttach
+local spUnitDetach = Spring.UnitDetach
+local spValidUnitID = Spring.ValidUnitID
+local tableInsert = table.insert
+local tableSort = table.sort
+
 local function alive(id)
-    return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id)
+    return id and spValidUnitID(id) and not spGetUnitIsDead(id)
 end
 local function building(id)
-    local defID = id and Spring.GetUnitDefID(id)
+    local defID = id and spGetUnitDefID(id)
     local def = defID and UnitDefs[defID]
     return def and (def.isBuilding or houses[defID])
 end
@@ -30,13 +57,13 @@ local function call(id, name, ...)
 end
 local function motion(id, mode)
     call(id, "setRooftopMotion", mode)
-    Spring.SetUnitRulesParam(id, "asset_rooftop", mode and 1 or 0, {allied = true})
+    spSetUnitRulesParam(id, "asset_rooftop", mode and 1 or 0, {allied = true})
 end
 local function distance(a, b)
-    return math.sqrt((a[1]-b[1])^2 + (a[2]-b[2])^2 + (a[3]-b[3])^2)
+    return mathSqrt((a[1]-b[1])^2 + (a[2]-b[2])^2 + (a[3]-b[3])^2)
 end
 local function position(id)
-    local x,y,z = Spring.GetUnitPosition(id)
+    local x,y,z = spGetUnitPosition(id)
     return x and {x,y,z}
 end
 local function release(id)
@@ -45,7 +72,7 @@ local function release(id)
     states[id] = nil
     if not alive(id) then return end
     if s.control then
-        if Spring.GetUnitTransporter(id) == s.house then Spring.UnitDetach(id) end
+        if spGetUnitTransporter(id) == s.house then spUnitDetach(id) end
         -- Return to the last reachable ground position, outside the footprint.
         if s.ground then
             Spring.MoveCtrl.Enable(id)
@@ -54,15 +81,15 @@ local function release(id)
         Spring.MoveCtrl.Disable(id)
         motion(id, nil)
     end
-    Spring.ClearUnitGoal(id)
+    spClearUnitGoal(id)
 end
 local function tiles(house)
     local result = {}
     for _,piece in pairs(call(house, "getRooftopPieces") or {}) do
-        local x,y,z = Spring.GetUnitPiecePosDir(house, piece)
+        local x,y,z = spGetUnitPiecePosDir(house, piece)
         if x then result[#result+1] = {x,y,z,piece} end
     end
-    table.sort(result, function(a,b) return a[4] < b[4] end)
+    tableSort(result, function(a,b) return a[4] < b[4] end)
     return result
 end
 local function nearest(list, p, horizontal)
@@ -76,7 +103,7 @@ end
 local function pick(list, p)
     if #p ~= 7 then return nil end
     local origin,dir = {p[2],p[3],p[4]}, {p[5],p[6],p[7]}
-    local len = math.sqrt(dir[1]^2+dir[2]^2+dir[3]^2)
+    local len = mathSqrt(dir[1]^2+dir[2]^2+dir[3]^2)
     if len < 0.001 then return nil end
     local best,cost
     for i,t in ipairs(list) do
@@ -96,11 +123,11 @@ local function route(list, first, last)
         local i = queue[head]
         if i == last then
             local path = {}
-            while i do table.insert(path,1,list[i]); i = prev[i] end
+            while i do tableInsert(path,1,list[i]); i = prev[i] end
             return path
         end
         for j,t in ipairs(list) do
-            if prev[j] == nil and math.abs(t[2]-list[i][2]) <= maxStep and distance(t,list[i]) <= linkDistance then
+            if prev[j] == nil and mathAbs(t[2]-list[i][2]) <= maxStep and distance(t,list[i]) <= linkDistance then
                 prev[j] = i; queue[#queue+1] = j
             end
         end
@@ -117,7 +144,7 @@ local function start(id, p, tag)
     if not target then
         release(id)
         local pos = position(house)
-        states[id] = {house=house, tag=tag, phase="approach", destination=pos, started=Spring.GetGameFrame()}
+        states[id] = {house=house, tag=tag, phase="approach", destination=pos, started=spGetGameFrame()}
         return
     end
     local here = position(id)
@@ -125,32 +152,32 @@ local function start(id, p, tag)
     local path = route(list,entry,target)
     if not path then release(id); return end
     if old and old.house == house and old.control then
-        if Spring.GetUnitTransporter(id) == house then Spring.UnitDetach(id) end
+        if spGetUnitTransporter(id) == house then spUnitDetach(id) end
         Spring.MoveCtrl.Enable(id)
         states[id] = {house=house,tag=tag,phase="walk",path=path,index=1,ground=old.ground,control=true}
         motion(id,"walk")
     else
         release(id)
-        if Spring.GetUnitTransporter(id) or Spring.MoveCtrl.IsEnabled(id) then return end
+        if spGetUnitTransporter(id) or Spring.MoveCtrl.IsEnabled(id) then return end
         states[id] = {house=house,tag=tag,phase="approach",destination=list[entry],path=path,
-            index=1,started=Spring.GetGameFrame()}
+            index=1,started=spGetGameFrame()}
     end
 end
 function gadget:UnitCreated(id, defID)
-    if defID == assetDef and not Spring.FindUnitCmdDesc(id, ROOF) then
-        Spring.InsertUnitCmdDesc(id, {id=ROOF, type=CMDTYPE.ICON_UNIT,
+    if defID == assetDef and not spFindUnitCmdDesc(id, ROOF) then
+        spInsertUnitCmdDesc(id, {id=ROOF, type=CMDTYPE.ICON_UNIT,
             name="Roof", action="assetrooftop", cursor="Move",
             tooltip="Approach building and grapple onto a roof tile"})
     end
 end
 function gadget:Initialize()
     gadgetHandler:RegisterCMDID(ROOF)
-    for _,id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id,Spring.GetUnitDefID(id)) end
+    for _,id in ipairs(spGetAllUnits()) do self:UnitCreated(id,spGetUnitDefID(id)) end
 end
 local function validParams(p)
     if #p ~= 1 and #p ~= 7 then return false end
     for _,v in ipairs(p) do
-        if type(v) ~= "number" or v ~= v or math.abs(v) > 1e8 then return false end
+        if type(v) ~= "number" or v ~= v or mathAbs(v) > 1e8 then return false end
     end
     return alive(p[1]) and building(p[1])
 end
@@ -179,7 +206,7 @@ end
 function gadget:GameFrame(frame)
     if frame % step ~= 0 then return end
     for id,s in pairs(states) do
-        local cmd,_,tag = Spring.GetUnitCurrentCommand(id)
+        local cmd,_,tag = spGetUnitCurrentCommand(id)
         if not alive(id) or not alive(s.house) then
             release(id)
         elseif brokenSupport(s) then
@@ -190,13 +217,13 @@ function gadget:GameFrame(frame)
             local here = position(id)
             local d = s.destination
             local dx,dz = here[1]-d[1],here[3]-d[3]
-            local range = math.max(96, (Spring.GetUnitRadius(s.house) or 0)+24)
+            local range = mathMax(96, (spGetUnitRadius(s.house) or 0)+24)
             if dx*dx+dz*dz <= range*range then
-                Spring.ClearUnitGoal(id)
+                spClearUnitGoal(id)
                 if not s.path then s.phase = "done"
-                elseif not Spring.GetUnitTransporter(id) and not Spring.MoveCtrl.IsEnabled(id) then
+                elseif not spGetUnitTransporter(id) and not Spring.MoveCtrl.IsEnabled(id) then
                     s.ground = here; s.control = true; s.phase = "grapple"
-                    local length = math.max(1, math.sqrt(dx*dx+dz*dz))
+                    local length = mathMax(1, mathSqrt(dx*dx+dz*dz))
                     s.landing = {d[1]+dx/length*16,d[2],d[3]+dz/length*16}
                     s.launchFrame = frame+9
                     Spring.MoveCtrl.Enable(id)
@@ -205,19 +232,19 @@ function gadget:GameFrame(frame)
                 else release(id) end
             elseif frame-s.started > 30*60 then release(id)
             else
-                Spring.SetUnitMoveGoal(id,d[1],Spring.GetGroundHeight(d[1],d[3]),d[3],range-8)
+                spSetUnitMoveGoal(id,d[1],spGetGroundHeight(d[1],d[3]),d[3],range-8)
             end
         elseif s.phase == "grapple" or s.phase == "walk" then
             local dest = s.phase == "grapple" and s.landing or s.path[s.index]
             local here = position(id)
             local dist = distance(here,dest)
             local amount = (s.phase == "grapple" and climbSpeed or walkSpeed)*step/30
-            local f = frame < (s.launchFrame or 0) and 0 or math.min(1,amount/math.max(dist,0.001))
+            local f = frame < (s.launchFrame or 0) and 0 or mathMin(1,amount/mathMax(dist,0.001))
             Spring.MoveCtrl.SetPosition(id,here[1]+(dest[1]-here[1])*f,
                 here[2]+(dest[2]-here[2])*f,here[3]+(dest[3]-here[3])*f)
             local dx,dz = dest[1]-here[1],dest[3]-here[3]
             if dx*dx+dz*dz > 0.01 then
-                Spring.MoveCtrl.SetHeading(id,Spring.GetHeadingFromVector(dx,dz))
+                Spring.MoveCtrl.SetHeading(id,spGetHeadingFromVector(dx,dz))
             end
             if f == 1 then
                 if s.phase == "grapple" then
@@ -226,8 +253,8 @@ function gadget:GameFrame(frame)
                     s.index = s.index+1; s.phase = "walk"; motion(id,"walk")
                 else
                     Spring.MoveCtrl.Disable(id)
-                    Spring.UnitAttach(s.house,id,dest[4])
-                    if Spring.GetUnitTransporter(id) == s.house then
+                    spUnitAttach(s.house,id,dest[4])
+                    if spGetUnitTransporter(id) == s.house then
                         s.phase = "idle"; motion(id,"idle"); call(id,"onRooftop")
                     else release(id) end
                 end

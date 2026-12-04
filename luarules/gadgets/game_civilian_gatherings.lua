@@ -36,17 +36,23 @@ local function suitableWeather(frame,hour)
     end
     return not GG.CivilianWeatherMasks
 end
+-- Cache API functions used by callbacks in this scope.
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spIsCheatingEnabled = Spring.IsCheatingEnabled
+
 local function command(_,line,words)
     local args=words or {}; if #args==0 then for word in (line or ""):gmatch("%S+") do args[#args+1]=word end end
     local action=args[1] or "status"
-    if action=="status" then Spring.Echo("Civilian gatherings: "..controller:Status());return true end
-    if not Spring.IsCheatingEnabled() then Spring.Echo("Gathering preview commands require cheats.");return true end
+    if action=="status" then spEcho("Civilian gatherings: "..controller:Status());return true end
+    if not spIsCheatingEnabled() then spEcho("Gathering preview commands require cheats.");return true end
     if action=="start" then
         local ok,reason=controller:Start(args[2] or "protest",true)
-        Spring.Echo("Gathering "..(ok and "started: " or "unavailable: ")..tostring(reason))
+        spEcho("Gathering "..(ok and "started: " or "unavailable: ")..tostring(reason))
     elseif action=="stop" then controller:Stop("manual stop")
-    elseif action=="escalate" then Spring.Echo("Protest escalation: "..tostring(controller:Escalate()))
-    else Spring.Echo("Usage: /luarules gatherings start protest|wedding|yoga|convoy, stop, status, escalate") end
+    elseif action=="escalate" then spEcho("Protest escalation: "..tostring(controller:Escalate()))
+    else spEcho("Usage: /luarules gatherings start protest|wedding|yoga|convoy, stop, status, escalate") end
     return true
 end
 function gadget:Initialize()
@@ -65,8 +71,8 @@ function gadget:Initialize()
         walkers=getCultureUnitModelTypes("international","civilian",UnitDefs),cars=cars,stones=stones,weather=suitableWeather}
     context.objectives=function()
         local out={}
-        for _,id in ipairs(Spring.GetAllUnits()) do
-            local def=UnitDefs[Spring.GetUnitDefID(id)]
+        for _,id in ipairs(spGetAllUnits()) do
+            local def=UnitDefs[spGetUnitDefID(id)]
             if def and config.objectives[def.name] then out[id]=true end
         end
         return out

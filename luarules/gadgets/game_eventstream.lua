@@ -41,12 +41,17 @@ if (gadgetHandler:IsSyncedCode()) then
         return true
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathCeil = math.ceil
+    local mathMax = math.max
+    local spGetGameFrame = Spring.GetGameFrame
+
     local function ScheduleFrame(requested, current)
         assert(type(requested) == "number" and requested == requested
             and requested > -math.huge and requested < math.huge,
             "EventStream requires a finite frame number")
         -- The current frame may already be dispatching or have finished.
-        return math.max(current + 1, math.ceil(requested))
+        return mathMax(current + 1, mathCeil(requested))
     end
 
     local function QueueEvent(id, frame)
@@ -56,7 +61,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
     local function CreateEvent(self, action, persPack, startFrame)
         assert(type(action) == "function", "EventStream requires a callback")
-        startFrame = ScheduleFrame(startFrame, Spring.GetGameFrame())
+        startFrame = ScheduleFrame(startFrame, spGetGameFrame())
         local myID = EventStreamID
         EventStreamID = EventStreamID + 1
         self[myID] = {

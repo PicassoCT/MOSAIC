@@ -58,9 +58,12 @@ if (gadgetHandler:IsSyncedCode()) then
         end
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local spEcho = Spring.Echo
+
     function gadget:Initialize()
         for weaponID in pairs(weapons) do
-            Spring.Echo("bla", weaponID)
+            spEcho("bla", weaponID)
             Script.SetWatchWeapon(weaponID, true)
         end
     end

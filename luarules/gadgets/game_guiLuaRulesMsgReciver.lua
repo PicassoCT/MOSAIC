@@ -23,29 +23,32 @@ if (gadgetHandler:IsSyncedCode()) then
         if not GG.TrackedPersons then GG.TrackedPersons = {} end
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local stringFind = string.find
+
     function gadget:RecvLuaMsg(msg, playerID)
         if msg then
             -- Spring.Echo("RecvLuaMsg"..msg)
 
-            if string.find(msg, "SET_TRACKED:") then
+            if stringFind(msg, "SET_TRACKED:") then
                 id = msg:gsub( "SET_TRACKED:", "")
                 idTracked = tonumber(id)
 
                 GG.TrackedPersons[idTracked] = true
             end
 
-            if string.find(msg, "SET_UNTRACKED:") then
+            if stringFind(msg, "SET_UNTRACKED:") then
                 id = msg:gsub( "SET_UNTRACKED:", "")
                 idTracked = tonumber(id)
                 GG.TrackedPersons[idTracked] = nil
             end
 
-            if string.find(msg, "SetGameState:") then 
+            if stringFind(msg, "SetGameState:") then
                 msg = msg:gsub("SetGameState:", "")
                 GG.GlobalGameStateOverride = msg
             end
 
-            if string.find(msg, "ResetGameState") then
+            if stringFind(msg, "ResetGameState") then
                 GG.GlobalGameStateOverride = nil
             end
 

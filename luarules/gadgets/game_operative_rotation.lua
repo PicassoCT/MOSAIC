@@ -155,6 +155,11 @@ if (gadgetHandler:IsSyncedCode()) then
     end
 
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbs = math.abs
+    local mathAtan2 = math.atan2
+    local mathSqrt = math.sqrt
+
     local function rotateUnitTowardsPoint(id, positionT, gameFrame)
         local x,y,z = spGetUnitPosition(id)
         if not x then return end
@@ -165,15 +170,15 @@ if (gadgetHandler:IsSyncedCode()) then
         if not yaw or not pitch or not roll then return end
         local env = Spring.UnitScript.GetScriptEnv(id)
         if not env or type(env.externalAimFunction) ~= "function" then return end
-        local distanceToPoint = math.sqrt(distanceSquared)
-        local newPitch = math.pi - math.atan2(dx, dz)
+        local distanceToPoint = mathSqrt(distanceSquared)
+        local newPitch = math.pi - mathAtan2(dx, dz)
         local boolIsMoving = IsUnitMoving(id)
 
         optionalSmoothOutMovement(id, gameFrame, x,y,z, positionT, distanceToPoint, boolIsMoving)
    
         local pitchDiff = pitch - newPitch
         local internalPitch = 0
-        if math.abs(pitchDiff) > anglesUpperBodyTurnRad then
+        if mathAbs(pitchDiff) > anglesUpperBodyTurnRad then
             spSetUnitRotation(id, yaw, newPitch, roll) 
         else           
             internalPitch = pitchDiff -- including exact alignment: never 0/0
@@ -234,7 +239,7 @@ if (gadgetHandler:IsSyncedCode()) then
         local x, y, z = tonumber(sx), tonumber(sy), tonumber(sz)
         if not finiteNumber(x) or not finiteNumber(y) or not finiteNumber(z)
             or x < 0 or x > Game.mapSizeX or z < 0 or z > Game.mapSizeZ
-            or math.abs(y) > 1000000 then return end
+            or mathAbs(y) > 1000000 then return end
 
         -- Validate the entire bounded list before any rotation/order mutation.
         -- Empty separators are emitted by the existing three-type UI serializer.

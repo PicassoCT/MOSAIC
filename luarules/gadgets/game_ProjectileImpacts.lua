@@ -156,7 +156,7 @@ if (gadgetHandler:IsSyncedCode()) then
     end,
     [antiscoutlettWeaponDefID] =  function(weaponDefID, px, py, pz, AttackerID)
         if doesUnitExistAlive(AttackerID) then
-            Spring.DestroyUnit(AttackerID, false, true)
+            spDestroyUnit(AttackerID, false, true)
             return true
         end
     end
@@ -174,6 +174,24 @@ if (gadgetHandler:IsSyncedCode()) then
         "vehsmokepillar"
            }
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathRandom = math.random
+    local spCreateUnit = Spring.CreateUnit
+    local spGetFeaturePosition = Spring.GetFeaturePosition
+    local spGetGroundNormal = Spring.GetGroundNormal
+    local spGetProjectilePosition = Spring.GetProjectilePosition
+    local spGetProjectileTarget = Spring.GetProjectileTarget
+    local spGetUnitHeight = Spring.GetUnitHeight
+    local spGetUnitPosition = Spring.GetUnitPosition
+    local spGetUnitRotation = Spring.GetUnitRotation
+    local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+    local spSetUnitHealth = Spring.SetUnitHealth
+    local spSetUnitNoSelect = Spring.SetUnitNoSelect
+    local spSetUnitRotation = Spring.SetUnitRotation
+    local spValidUnitID = Spring.ValidUnitID
+    local stringFormat = string.format
+    local tableRemove = table.remove
+
     function molotowEventStream(weaponDefID, x, y, z)
 
             fireFunction = function(evtID, frame, persPack, startFrame)
@@ -187,7 +205,7 @@ if (gadgetHandler:IsSyncedCode()) then
             end
             
             function setInternalStateMachineToStarted(id)
-                if civilianWalkingTypeTable[Spring.GetUnitDefID(id)] then
+                if civilianWalkingTypeTable[spGetUnitDefID(id)] then
                     env = Spring.UnitScript.GetScriptEnv(id)
                     if env and env.setCivilianUnitInternalStateMode then
                         Spring.UnitScript.CallAsUnit(id,
@@ -198,17 +216,17 @@ if (gadgetHandler:IsSyncedCode()) then
                 end
             end
             
-            additional = math.random(3, 9)
-            addx = math.random(0, 4)
+            additional = mathRandom(3, 9)
+            addx = mathRandom(0, 4)
             xd = randSign()
             zd = randSign()
-            addz = math.random(0, 4)
+            addz = mathRandom(0, 4)
             local x,y,z = persPack.px, persPack.py, persPack.pz
-            dx,dy,dz= Spring.GetGroundNormal(persPack.px, persPack.pz, true)
+            dx,dy,dz= spGetGroundNormal(persPack.px, persPack.pz, true)
             -- FlamePainter and radiance are restored from the combat-fire snapshot.
             -- Keep smoke and all synced ignition/gameplay timing here.
             if maRa() == true and maRa() == true then
-                spSpawnCEG(moltowSmokeCegs[math.random(1,#moltowSmokeCegs)],
+                spSpawnCEG(moltowSmokeCegs[mathRandom(1,#moltowSmokeCegs)],
                     x + addx * xd, y + additional, z + addz * zd, 0, 1, 0, 50, 0)
             end
 
@@ -216,7 +234,7 @@ if (gadgetHandler:IsSyncedCode()) then
                     function(id)
                         if id then
                             setInternalStateMachineToStarted(id)
-                            setUnitOnFire(id, math.random(7500, 10000))
+                            setUnitOnFire(id, mathRandom(7500, 10000))
                         end
                     end
                     )
@@ -234,7 +252,7 @@ if (gadgetHandler:IsSyncedCode()) then
                             pz = z,
                             lifetimeFrames = 15*30,
                             range=50
-                        }, Spring.GetGameFrame() + math.random(1,18)% 3 )
+                        }, spGetGameFrame() + mathRandom(1,18)% 3 )
     end
 
     function gadget:Explosion(weaponDefID, px, py, pz, AttackerID, projectileID)
@@ -288,12 +306,12 @@ if (gadgetHandler:IsSyncedCode()) then
         --make sure none of the two is alreay in Closed Combat
         if  GG.CloseCombatInvolved[DamagedUnitID] or GG.CloseCombatInvolved[AttackerID] then return end
 
-        local px,py,pz = Spring.GetUnitPosition(DamagedUnitID)
+        local px,py,pz = spGetUnitPosition(DamagedUnitID)
 
         --create closeCombatArena
-        arenaID = Spring.CreateUnit("closecombatarena", px,py,pz, 0, GaiaTeamID)
-        rx,ry,rz = Spring.GetUnitRotation(DamagedUnitID)
-        Spring.SetUnitRotation(arenaID, rx, ry, rz)
+        arenaID = spCreateUnit("closecombatarena", px,py,pz, 0, GaiaTeamID)
+        rx,ry,rz = spGetUnitRotation(DamagedUnitID)
+        spSetUnitRotation(arenaID, rx, ry, rz)
         GG.CloseCombatInvolved[DamagedUnitID] = arenaID
         GG.CloseCombatInvolved[AttackerID] = arenaID
         
@@ -362,14 +380,14 @@ if (gadgetHandler:IsSyncedCode()) then
 
         local postRaidCleanup = function(persPack, reason)
                                     raidExposure.End(persPack.interrogatorID)
-                                   spEcho(string.format("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
+                                   spEcho(stringFormat("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
                                         tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
                                         tostring(persPack.interrogatorID), tostring(persPack.visibleRaiderID),
                                         tostring(persPack.IconID), reason or "resolved"))
 
                                     if doesUnitExistAlive(persPack.civilianHouseID) == true then
-                                        Spring.SetUnitHealth (persPack.civilianHouseID, {paralyze= 0})
-                                        Spring.SetUnitNoSelect(persPack.civilianHouseID, false)
+                                        spSetUnitHealth (persPack.civilianHouseID, {paralyze= 0})
+                                        spSetUnitNoSelect(persPack.civilianHouseID, false)
                                         makeHouseVisible(persPack.civilianHouseID)
                                     end
 
@@ -379,11 +397,11 @@ if (gadgetHandler:IsSyncedCode()) then
                                     end  
 
                                     if persPack.basePlateID and doesUnitExistAlive(persPack.basePlateID) then
-                                       Spring.DestroyUnit(persPack.basePlateID, false, true)
+                                       spDestroyUnit(persPack.basePlateID, false, true)
                                     end
 
                                     if persPack.IconID and doesUnitExistAlive(persPack.IconID) == true then
-                                        Spring.DestroyUnit(persPack.IconID, false, true)
+                                        spDestroyUnit(persPack.IconID, false, true)
                                     end
                                     if persPack.IconID then GG.raidStatus[persPack.IconID] = nil end
 
@@ -514,7 +532,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
                         GG.raidStatus[persPack.IconID] = GG.raidStatus[persPack.IconID] or {}
                         GG.raidStatus[persPack.IconID].boolInterogationComplete = false
-                        spEcho(string.format("[Raid] start target=%s house=%s raider=%s body=%s icon=%s",
+                        spEcho(stringFormat("[Raid] start target=%s house=%s raider=%s body=%s icon=%s",
                             tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
                             tostring(persPack.interrogatorID), tostring(persPack.visibleRaiderID), tostring(persPack.IconID)))
                     else
@@ -601,7 +619,7 @@ if (gadgetHandler:IsSyncedCode()) then
                             GG.SafehouseTrace.Removal(persPack.raidedSafeHouseOrHouse_ID, "raid_lost",
                                 {raider=persPack.attackerID,raider_team=persPack.attackerTeam})
                         end
-                        Spring.DestroyUnit(persPack.raidedSafeHouseOrHouse_ID, false, true)
+                        spDestroyUnit(persPack.raidedSafeHouseOrHouse_ID, false, true)
                         postRaidCleanup(persPack)
                         persPack.boolRaidHasEnded = true
                         return true, persPack
@@ -627,7 +645,7 @@ if (gadgetHandler:IsSyncedCode()) then
                 houseTypeTable = houseTypeTable,
                 civilianHouseID = civilianHouseID,
                 boolRaidedEmptyHouse = boolRaidedEmptyHouse
-            }, Spring.GetGameFrame() + 1)
+            }, spGetGameFrame() + 1)
         end
 
         -- on Complete Raid/Interrogation
@@ -642,14 +660,14 @@ if (gadgetHandler:IsSyncedCode()) then
         end  
 
         if victimID and doesUnitExistAlive(victimID) then
-            Spring.SetUnitHealth (victimID, {paralyze= 0})
+            spSetUnitHealth (victimID, {paralyze= 0})
            setSpeedEnv(victimID, 1.0)
            updateInterrogatedStatus(victimID, false)
         end
 
         if iconID and doesUnitExistAlive(iconID) then
             GG.raidStatus[iconID] = nil
-            Spring.DestroyUnit(iconID, true, false)
+            spDestroyUnit(iconID, true, false)
         end
 
         GG.InterrogationTable[victimID] = nil
@@ -811,7 +829,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
                     --if unit is a assembly, tranfer all produced units to other team
                     if turnCoatFactoryType[spGetUnitDefID(persPack.unitID)] then
-                        setAssemblyProducedUnitsToTeam(assemblyID, Spring.GetUnitTeam(persPack.interrogatorID))
+                        setAssemblyProducedUnitsToTeam(assemblyID, spGetUnitTeam(persPack.interrogatorID))
                     end
 
                     -- out of time to interrogate
@@ -1041,7 +1059,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
 
         if FireWeapons[weaponDefID] then
-            setUnitOnFire(unitID, math.random(190, 1500))
+            setUnitOnFire(unitID, mathRandom(190, 1500))
         end
     end
 
@@ -1084,21 +1102,21 @@ if (gadgetHandler:IsSyncedCode()) then
     function gadget:UnitDestroyed(unitID)
         raidExposure.End(unitID)
         for i = #shotBirdSwarms, 1, -1 do
-            if shotBirdSwarms[i] == unitID then table.remove(shotBirdSwarms, i) end
+            if shotBirdSwarms[i] == unitID then tableRemove(shotBirdSwarms, i) end
         end
     end
 
     local function registerShotBirdSwarm(swarm)
         for i = #shotBirdSwarms, 1, -1 do
             local id = shotBirdSwarms[i]
-            if id == swarm or not Spring.ValidUnitID(id) or spGetUnitIsDead(id) then
-                table.remove(shotBirdSwarms, i)
+            if id == swarm or not spValidUnitID(id) or spGetUnitIsDead(id) then
+                tableRemove(shotBirdSwarms, i)
             end
         end
         shotBirdSwarms[#shotBirdSwarms + 1] = swarm
         while #shotBirdSwarms > MAX_SHOT_BIRD_SWARMS do
-            local oldest = table.remove(shotBirdSwarms, 1)
-            Spring.DestroyUnit(oldest, false, true)
+            local oldest = tableRemove(shotBirdSwarms, 1)
+            spDestroyUnit(oldest, false, true)
         end
     end
 
@@ -1125,14 +1143,14 @@ if (gadgetHandler:IsSyncedCode()) then
             end)
         end
         if loudLongRangeWeaponTypes[projWeaponDefID] and GG.GlobalGameState == "normal" then
-            local x,y,z = Spring.GetProjectilePosition(proID)
+            local x,y,z = spGetProjectilePosition(proID)
             if not x then return end
             local frame = spGetGameFrame()
             local nearest, best
-            for _, house in ipairs(Spring.GetUnitsInCylinder(x,z,1024,GaiaTeamID) or {}) do
+            for _, house in ipairs(spGetUnitsInCylinder(x,z,1024,GaiaTeamID) or {}) do
                 if houseTypeTable[spGetUnitDefID(house)] and
                     frame >= (civilianBuildingBirdTimer[house] or 0) then
-                    local hx,hy,hz = Spring.GetUnitPosition(house)
+                    local hx,hy,hz = spGetUnitPosition(house)
                     local d = (hx-x)^2 + (hz-z)^2
                     if not best or d < best or (d == best and house < nearest) then
                         nearest, best = house, d
@@ -1140,11 +1158,11 @@ if (gadgetHandler:IsSyncedCode()) then
                 end
             end
             if nearest then
-                local hx,hy,hz = Spring.GetUnitPosition(nearest)
+                local hx,hy,hz = spGetUnitPosition(nearest)
                 local low, high = getExtremasInArea(hx-768,hz-768,hx+768,hz+768,512)
                 local birdType = low.value <= 1 and high.value < 50 and "gullswarm" or "ravenswarm"
-                local height = Spring.GetUnitHeight(nearest) or 200
-                local swarm = Spring.CreateUnit(birdType,hx,hy+height,hz,0,GaiaTeamID)
+                local height = spGetUnitHeight(nearest) or 200
+                local swarm = spCreateUnit(birdType,hx,hy+height,hz,0,GaiaTeamID)
                 if swarm then
                     registerShotBirdSwarm(swarm)
                     civilianBuildingBirdTimer[nearest] = frame + coolDownTimerCrowsInFrame
@@ -1175,22 +1193,22 @@ if (gadgetHandler:IsSyncedCode()) then
     local PROJECTILE = string.byte("p")
 
     function getProjectileTargetXYZ(proID)
-        targetTypeInt, target = Spring.GetProjectileTarget(proID)
+        targetTypeInt, target = spGetProjectileTarget(proID)
 
         if targetTypeInt == GROUND then
          --   echo("ProjectileTarget:", target[1], target[2], target[3])
             return target[1], target[2], target[3], targetTypeInt, target
         end
         if targetTypeInt == UNIT then
-            ux, uy, uz = Spring.GetUnitPosition(target)
+            ux, uy, uz = spGetUnitPosition(target)
             return ux, uy, uz, targetTypeInt, target
         end
         if targetTypeInt == FEATURE then
-            fx, fy, fz = Spring.GetFeaturePosition(target)
+            fx, fy, fz = spGetFeaturePosition(target)
             return fx, fy, fz, targetTypeInt, target
         end
         if targetTypeInt == PROJECTILE then
-            px, py, pz = Spring.GetProjectilePosition(target)
+            px, py, pz = spGetProjectilePosition(target)
             return px, py, pz, targetTypeInt, target
         end
     end

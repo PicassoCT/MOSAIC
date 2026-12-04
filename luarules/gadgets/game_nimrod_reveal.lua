@@ -14,12 +14,20 @@ if not gadgetHandler:IsSyncedCode() then return end
 local nimrodDefID = UnitDefNames.nimrod.id
 local exposed = {}
 
+-- Cache API functions used by callbacks in this scope.
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+
 local function reveal(unitID)
-    if Spring.GetUnitDefID(unitID) ~= nimrodDefID then return end
+    if spGetUnitDefID(unitID) ~= nimrodDefID then return end
     exposed[unitID] = true
-    Spring.SetUnitRulesParam(unitID, "nimrod_fired", 1, {public = true})
-    Spring.SetUnitCloak(unitID, false)
-    Spring.SetUnitAlwaysVisible(unitID, true)
+    spSetUnitRulesParam(unitID, "nimrod_fired", 1, {public = true})
+    spSetUnitCloak(unitID, false)
+    spSetUnitAlwaysVisible(unitID, true)
     local env = Spring.UnitScript.GetScriptEnv(unitID)
     if env and env.showHideIcon then
         Spring.UnitScript.CallAsUnit(unitID, env.showHideIcon, false)
@@ -28,15 +36,15 @@ end
 
 local function restoreExposure(unitID, unitDefID)
     if unitDefID == nimrodDefID and
-        (exposed[unitID] or Spring.GetUnitRulesParam(unitID, "nimrod_fired") == 1) then
+        (exposed[unitID] or spGetUnitRulesParam(unitID, "nimrod_fired") == 1) then
         reveal(unitID)
     end
 end
 
 function gadget:Initialize()
     GG.RevealNimrodOnFire = reveal
-    for _, unitID in ipairs(Spring.GetAllUnits()) do
-        restoreExposure(unitID, Spring.GetUnitDefID(unitID))
+    for _, unitID in ipairs(spGetAllUnits()) do
+        restoreExposure(unitID, spGetUnitDefID(unitID))
     end
 end
 

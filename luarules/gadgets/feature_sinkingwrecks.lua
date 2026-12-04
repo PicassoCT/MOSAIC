@@ -24,8 +24,17 @@ if (gadgetHandler:IsSyncedCode()) then
     local SinkEndTime = -35 * 10 -- In frame (10 seconds x 30 frames per seconds)
     local SinkBeginTime = 30 * 10
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathRandom = math.random
+    local spCreateUnit = Spring.CreateUnit
+    local spGetFeatureDefID = Spring.GetFeatureDefID
+    local spGetFeatureRotation = Spring.GetFeatureRotation
+    local spSetUnitRotation = Spring.SetUnitRotation
+    local tableGetn = table.getn
+    local tableRemove = table.remove
+
     function isWreck(FeatureID)
-        FeatureDefID = Spring.GetFeatureDefID(FeatureID)
+        FeatureDefID = spGetFeatureDefID(FeatureID)
         if corpsePrideTable[FeatureDefID] then return true end
 
         return false
@@ -45,9 +54,9 @@ if (gadgetHandler:IsSyncedCode()) then
 
     function gadget:FeatureDestroyed(FeatureID)
         if WreckList ~= nil then
-            for i = table.getn(WreckList), 1, -1 do
+            for i = tableGetn(WreckList), 1, -1 do
                 if WreckList[i].id == FeatureID then
-                    table.remove(WreckList, i)
+                    tableRemove(WreckList, i)
                 end
             end
         end
@@ -55,12 +64,12 @@ if (gadgetHandler:IsSyncedCode()) then
 
     function gadget:GameFrame(frame)
 
-        if frame % 25 == 0 and WreckList ~= nil and table.getn(WreckList) ~= 0 then
+        if frame % 25 == 0 and WreckList ~= nil and tableGetn(WreckList) ~= 0 then
             local spSetFeaturePosition = Spring.SetFeaturePosition
             local spGetFeaturePosition = Spring.GetFeaturePosition
             local spValidFeatureID = Spring.ValidFeatureID
             boolIKnowThatGuy = false
-            for i = 1, table.getn(WreckList), 1 do
+            for i = 1, tableGetn(WreckList), 1 do
                 -- CountDown all the Features
                 WreckList[i].sinkTime = WreckList[i].sinkTime - 25
                 -- Move Down all The Negative Features
@@ -72,12 +81,12 @@ if (gadgetHandler:IsSyncedCode()) then
 
                 if WreckList[i].sinkTime < SinkEndTime then
                     boolIKnowThatGuy = true
-                    if math.random(1,100) > 50 and GG.GlobalGameState and GG.GlobalGameState == GameConfig.game.states.normal then
-                        x,y,z = Spring.GetFeaturePosition(WreckList[i].id)
-                        memorialId = Spring.CreateUnit("memorial", x, 0, z, 1, gaiaTeamID )
+                    if mathRandom(1,100) > 50 and GG.GlobalGameState and GG.GlobalGameState == GameConfig.game.states.normal then
+                        x,y,z = spGetFeaturePosition(WreckList[i].id)
+                        memorialId = spCreateUnit("memorial", x, 0, z, 1, gaiaTeamID )
                         if memorialId then
-                            dx,dy,dz = Spring.GetFeatureRotation(WreckList[i].id)
-                            Spring.SetUnitRotation(memorialId, dx, dy, dz)
+                            dx,dy,dz = spGetFeatureRotation(WreckList[i].id)
+                            spSetUnitRotation(memorialId, dx, dy, dz)
                         end
                     end
                 end

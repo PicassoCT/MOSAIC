@@ -27,9 +27,14 @@ local windMax = Game.windMax or 0
 local windLimit = windMax*.75
 local smokeSwirls = {}
 
+-- Cache API functions used by callbacks in this scope.
+local mathCeil = math.ceil
+local mathMin = math.min
+local mathRandom = math.random
+
 local function getRandomPiece(unitID)
     local list = spGetUnitPieceList(unitID)
-    if list and #list > 0 then return math.random(1, #list) end
+    if list and #list > 0 then return mathRandom(1, #list) end
 end
 
 local function spawnCegAtPiece(cegname, unitID, piece, offset)
@@ -46,7 +51,7 @@ function gadget:GameFrame(frame)
     if windMax >= 2 and frame % 270 == 0 then
         local _, _, _, strength = spGetWind()
         if strength > windLimit then
-            local factor = math.ceil((strength/windMax)*10)
+            local factor = mathCeil((strength/windMax)*10)
             for _ = 1, factor do
                 local unitID = randDict(GG.BuildingTable)
                 if unitID then spawnCegAtPiece("flyinggarbage", unitID, getRandomPiece(unitID)) end
@@ -70,7 +75,7 @@ function gadget:GameFrame(frame)
                         spawnCegAtPiece("civilbuildingdamage", unitID, piece)
                     end
                     local fade = config.effectFadeFrames > 0
-                        and math.min(1, (effect.smokeUntil-frame)/config.effectFadeFrames) or 1
+                        and mathMin(1, (effect.smokeUntil-frame)/config.effectFadeFrames) or 1
                     -- CEG particles retain their natural lifetime. Reduce new
                     -- emission during the final two seconds without inventing
                     -- an unsupported per-CEG alpha or lifetime override.

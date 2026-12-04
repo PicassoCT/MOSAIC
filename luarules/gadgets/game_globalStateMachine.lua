@@ -72,9 +72,19 @@ local GameConfig = getGameConfig()
 
  GG.GlobalGameState = GameConfig.game.states.normal
  oldState = nil
+-- Cache API functions used by callbacks in this scope.
+local mathRandom = math.random
+local spDestroyUnit = Spring.DestroyUnit
+local spEcho = Spring.Echo
+local spGetGameFrame = Spring.GetGameFrame
+local spGetTeamUnitsSorted = Spring.GetTeamUnitsSorted
+local spGetUnitDefID = Spring.GetUnitDefID
+local spPlaySoundFile = Spring.PlaySoundFile
+local spSetGameRulesParam = Spring.SetGameRulesParam
+
 function setGlobalGameState(state)
     GG.GlobalGameState = state
-    Spring.SetGameRulesParam("GlobalGameState:", state)
+    spSetGameRulesParam("GlobalGameState:", state)
     if oldState ~= state then
      -- Spring.Echo("Global GameState: "..state)
     end
@@ -176,7 +186,7 @@ local GameStateMachine = {
 
 local gameStartFrame = Spring.GetGameFrame() +1
 function gadget:Initialize()
-    Spring.Echo(GetInfo().name .. " Initialization started")
+    spEcho(GetInfo().name .. " Initialization started")
     setGlobalGameState(GameConfig.game.states.normal)
 
     GG.Launchers = {}
@@ -184,7 +194,7 @@ function gadget:Initialize()
     GG.GlobalGameStateOverride = nil
     GG.SetGameStateTo = nil
     if teamDeathMode == "none" then
-        Spring.Echo("GameEndGadget: No teamDeathMode specified")
+        spEcho("GameEndGadget: No teamDeathMode specified")
         gadgetHandler:RemoveGadget()
     end
 
@@ -203,8 +213,8 @@ function gadget:Initialize()
         allyTeamAliveTeamsCount[allyTeamID] = teamCount
         if teamCount > 0 then aliveAllyTeamCount = aliveAllyTeamCount + 1 end
     end
-    gameStartFrame = Spring.GetGameFrame() +1
-    Spring.Echo(GetInfo().name .. " Initialization ended")
+    gameStartFrame = spGetGameFrame() +1
+    spEcho(GetInfo().name .. " Initialization ended")
 end
 
 LaunchedRockets = {}
@@ -315,7 +325,7 @@ local function KillResignedTeams()
     -- Check for teams w/o leaders -> all players resigned & no AIs left in the team
     -- Note: In the case a player drops he will still be the leader of the team!
     -- So he can reconnect and take his units.
-    local teamList = Spring.GetTeamList()
+    local teamList = spGetTeamList()
     for i = 1, #teamList do
         local teamID = teamList[i]
         local leaderID = select(2, spGetTeamInfo(teamID))
@@ -340,13 +350,13 @@ function constantCheck(frame)
                         LaunchedRockets[teamID][id] = frame
                         foreach(getAllNearUnit(launcherId, 200),
                             function(ad)
-                                defID = Spring.GetUnitDefID(ad)
+                                defID = spGetUnitDefID(ad)
                                 if not wreckageTypeTable[defID] and not (ad == id ) then
-                                   Spring.DestroyUnit(id, true, false)
+                                   spDestroyUnit(id, true, false)
                                 end
                             end)
                         if doesUnitExistAlive(launcherID) then
-                            Spring.DestroyUnit(launcherID, false, true)
+                            spDestroyUnit(launcherID, false, true)
                         end
 
                         GG.Launchers[teamID][launcherID] = nil
@@ -360,10 +370,10 @@ function constantCheck(frame)
     end
 
     if frame + 100 > gameStartFrame then
-        local teams = Spring.GetTeamList()
+        local teams = spGetTeamList()
         for i = 1, #teams do
             if TeamHasMinimumNecessaryToWin(teams[i])  == false then
-                Spring.KillTeam(teams[i])
+                spKillTeam(teams[i])
             end
         end
     end
@@ -373,7 +383,7 @@ local victoryStillPossibleTypeTables = getVictoryStillPossibleTypeSets(UnitDefs)
 function TeamHasMinimumNecessaryToWin(teamID)
     if nil == teamHadAtLeastOneUnit[teamID] then      teamHadAtLeastOneUnit[teamID] = false end
 
-   teamDefIDsUnitTable = Spring.GetTeamUnitsSorted(teamID) 
+   teamDefIDsUnitTable = spGetTeamUnitsSorted(teamID)
    for defID, unitCount in pairs(teamDefIDsUnitTable) do
         if unitCount ~= 0  then
             teamHadAtLeastOneUnit[teamID] = true
@@ -409,8 +419,8 @@ function holdSpeach(transition)
     }
     if speaches[transition] then echo(speaches[transition]) end
     if sounds[transition] then
-        selectedOne = (#sounds[transition] > 1 and math.random(1,#sounds[transition])) or 1
-        Spring.PlaySoundFile(sounds[transition][selectedOne], 1.0)
+        selectedOne = (#sounds[transition] > 1 and mathRandom(1,#sounds[transition])) or 1
+        spPlaySoundFile(sounds[transition][selectedOne], 1.0)
     end
 
 end
@@ -453,7 +463,7 @@ function gadget:TeamDied(teamID)
         aliveTeamCount = aliveTeamCount - 1
         allyTeamAliveTeamsCount[allyTeamID] = aliveTeamCount
         if aliveAllyTeamCount == 1 then
-            Spring.Echo("Team won")
+            spEcho("Team won")
         elseif aliveTeamCount <= 0 then
             -- one allyteam just died
             aliveAllyTeamCount = aliveAllyTeamCount - 1

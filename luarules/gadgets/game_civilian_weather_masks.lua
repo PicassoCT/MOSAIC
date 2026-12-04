@@ -19,8 +19,15 @@ VFS.Include("scripts/lib_mosaic.lua")
 local civilianDefs=getCultureUnitModelTypes("international","civilian",UnitDefs)
 if UnitDefNames.civilianagent then civilianDefs[UnitDefNames.civilianagent.id]=true end
 
+-- Cache API functions used by callbacks in this scope.
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spValidUnitID = Spring.ValidUnitID
+
 local function refresh(id)
-    if not Spring.ValidUnitID(id) or Spring.GetUnitIsDead(id) then return end
+    if not spValidUnitID(id) or spGetUnitIsDead(id) then return end
     local env=Spring.UnitScript.GetScriptEnv(id)
     if env and env.updateWeatherMask then Spring.UnitScript.CallAsUnit(id,env.updateWeatherMask) end
 end
@@ -52,8 +59,8 @@ end
 
 function gadget:Initialize()
     GG.CivilianWeatherMasks=false
-    for _,id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id,Spring.GetUnitDefID(id)) end
-    update(Spring.GetGameFrame())
+    for _,id in ipairs(spGetAllUnits()) do self:UnitCreated(id,spGetUnitDefID(id)) end
+    update(spGetGameFrame())
     if not active then setActive(false) end -- clear stale presentation after reload
 end
 

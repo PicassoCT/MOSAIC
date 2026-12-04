@@ -84,11 +84,14 @@ else
     -------------------------------------------------------------------------------
     -------------------------------------------------------------------------------
 
+    -- Cache API functions used by callbacks in this scope.
+    local spEcho = Spring.Echo
+
     local function SpawnShockwave(_, px, py, pz, growth, life, strength,
                                   desintergrator)
         local Lups = GG['Lups']
         if (desintergrator) then
-            Spring.Echo("Shockwave spawned: Living for :" .. life)
+            spEcho("Shockwave spawned: Living for :" .. life)
             Lups.AddParticles('SphereDistortion', {
                 pos = {px, py, pz},
                 life = life,

@@ -67,17 +67,64 @@ for name, side in pairs({operativeinvestigator = "protagon", operativepropagator
     if def then factionStarters[def.id] = side end
 end
 
+-- Cache API functions used by callbacks in this scope.
+local mathMax = math.max
+local mathMin = math.min
+local mathRandom = math.random
+local mathSqrt = math.sqrt
+local spAddTeamResource = Spring.AddTeamResource
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spClearUnitGoal = Spring.ClearUnitGoal
+local spDestroyUnit = Spring.DestroyUnit
+local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
+local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetTeamInfo = Spring.GetTeamInfo
+local spGetTeamResources = Spring.GetTeamResources
+local spGetTeamRulesParam = Spring.GetTeamRulesParam
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitBlocking = Spring.GetUnitBlocking
+local spGetUnitCommands = Spring.GetUnitCommands
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsBuilding = Spring.GetUnitIsBuilding
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
+local spRemoveUnitCmdDesc = Spring.RemoveUnitCmdDesc
+local spSetUnitBlocking = Spring.SetUnitBlocking
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
+local spSetUnitPosition = Spring.SetUnitPosition
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitWeaponState = Spring.SetUnitWeaponState
+local spUnitAttach = Spring.UnitAttach
+local spUnitDetach = Spring.UnitDetach
+local spUseTeamResource = Spring.UseTeamResource
+local spValidUnitID = Spring.ValidUnitID
+local tableSort = table.sort
+
 local function alive(id)
-    return type(id) == "number" and id == id and Spring.ValidUnitID(id)
-        and not Spring.GetUnitIsDead(id)
+    return type(id) == "number" and id == id and spValidUnitID(id)
+        and not spGetUnitIsDead(id)
 end
 
 local function sideOf(team)
     if team == nil or team == gaia then return nil end
-    local side = select(5, Spring.GetTeamInfo(team, false))
+    local side = select(5, spGetTeamInfo(team, false))
     side = type(side) == "string" and side:lower() or nil
     if side == "protagon" or side == "antagon" then return side end
-    return factionStarters[tonumber(Spring.GetTeamRulesParam(team, "startUnit"))]
+    return factionStarters[tonumber(spGetTeamRulesParam(team, "startUnit"))]
 end
 
 local function callScript(id, name, ...)
@@ -86,14 +133,14 @@ local function callScript(id, name, ...)
 end
 
 local function eligibleCarrier(id)
-    return alive(id) and carrierDefs[Spring.GetUnitDefID(id)] == true
-        and sideOf(Spring.GetUnitTeam(id)) == "antagon"
+    return alive(id) and carrierDefs[spGetUnitDefID(id)] == true
+        and sideOf(spGetUnitTeam(id)) == "antagon"
 end
 
 function api.IsTransportAllowed(id)
-    local transport = Spring.GetUnitTransporter(id)
-    return transport == nil or (alive(transport) and carDefs[Spring.GetUnitDefID(transport)] ~= nil
-        and Spring.GetUnitTransporter(transport) == nil)
+    local transport = spGetUnitTransporter(id)
+    return transport == nil or (alive(transport) and carDefs[spGetUnitDefID(transport)] ~= nil
+        and spGetUnitTransporter(transport) == nil)
 end
 
 local function detained(id)
@@ -111,7 +158,7 @@ local function detained(id)
             if interrogators[id] then return true end
         end
     end
-    local stunned, _, building = Spring.GetUnitIsStunned(id)
+    local stunned, _, building = spGetUnitIsStunned(id)
     return stunned or building
 end
 
@@ -119,29 +166,29 @@ local function releaseReason(id)
     if GG.CloseCombatInvolved and GG.CloseCombatInvolved[id] then return "melee" end
     -- Arena attachment can stun the operative before its script receives the
     -- close-combat callback. The passenger must still escape that transition.
-    local transport = Spring.GetUnitTransporter(id)
-    if transport and meleeTransports[Spring.GetUnitDefID(transport)] then return "melee" end
+    local transport = spGetUnitTransporter(id)
+    if transport and meleeTransports[spGetUnitDefID(transport)] then return "melee" end
 end
 
 local function carrierReady(id)
     if not eligibleCarrier(id) or not api.IsTransportAllowed(id) or detained(id)
-        or Spring.GetUnitIsBuilding(id) or Spring.GetUnitRulesParam(id, "asset_rooftop") == 1
-        or Spring.GetUnitRulesParam(id, "betrayal_defector") == 1
-        or Spring.GetUnitRulesParam(id, "betrayal_pending") == 1 then return false end
-    local command = Spring.GetUnitCurrentCommand(id)
+        or spGetUnitIsBuilding(id) or spGetUnitRulesParam(id, "asset_rooftop") == 1
+        or spGetUnitRulesParam(id, "betrayal_defector") == 1
+        or spGetUnitRulesParam(id, "betrayal_pending") == 1 then return false end
+    local command = spGetUnitCurrentCommand(id)
     if command and (command < 0 or workCommands[command]) then return false end
     return callScript(id, "canUseHumanShield") == true
 end
 
 local function attachmentPiece(id)
-    return (Spring.GetUnitPieceMap(id) or {})[config.attachmentPiece]
+    return (spGetUnitPieceMap(id) or {})[config.attachmentPiece]
 end
 
 function api.HasShield(id)
     local state = carriers[id]
     return state ~= nil and eligibleCarrier(id) and alive(state.civilian)
-        and Spring.GetUnitTransporter(state.civilian) == id
-        and (not state.agent or (alive(state.agent) and Spring.GetUnitTransporter(state.agent) == id))
+        and spGetUnitTransporter(state.civilian) == id
+        and (not state.agent or (alive(state.agent) and spGetUnitTransporter(state.agent) == id))
 end
 
 function api.IsHostage(id)
@@ -150,12 +197,12 @@ end
 
 function api.CanWitness(civilian, carrier)
     if not api.HasShield(carrier) or not alive(civilian) or hostages[civilian]
-        or not civilianDefs[Spring.GetUnitDefID(civilian)]
-        or Spring.GetUnitTeam(civilian) ~= gaia or Spring.GetUnitTransporter(civilian)
+        or not civilianDefs[spGetUnitDefID(civilian)]
+        or spGetUnitTeam(civilian) ~= gaia or spGetUnitTransporter(civilian)
         or detained(civilian) or (GG.DisguiseCivilianFor or {})[civilian]
         or callScript(civilian, "canBeHumanShield") ~= true then return false end
-    local x, _, z = Spring.GetUnitPosition(carrier)
-    local cx, _, cz = Spring.GetUnitPosition(civilian)
+    local x, _, z = spGetUnitPosition(carrier)
+    local cx, _, cz = spGetUnitPosition(civilian)
     return x ~= nil and cx ~= nil and (cx-x)^2 + (cz-z)^2 <= config.witnessRange^2
 end
 
@@ -173,9 +220,9 @@ local function removeWitness(state)
 end
 
 local function nearbyCivilians(id)
-    local x, _, z = Spring.GetUnitPosition(id)
-    local nearby = Spring.GetUnitsInCylinder(x, z, config.witnessRange, gaia) or {}
-    table.sort(nearby)
+    local x, _, z = spGetUnitPosition(id)
+    local nearby = spGetUnitsInCylinder(x, z, config.witnessRange, gaia) or {}
+    tableSort(nearby)
     return nearby
 end
 
@@ -195,7 +242,7 @@ local function updateWitness(id, state, frame)
     if state.witness and not api.IsWitness(state.witness) then removeWitness(state) end
     if frame >= state.nextWitnessFrame then
         state.nextWitnessFrame = frame + fps
-        if not state.witness and math.random(1, 100) <= config.witnessChancePercent then
+        if not state.witness and mathRandom(1, 100) <= config.witnessChancePercent then
             for _, civilian in ipairs(nearbyCivilians(id)) do
                 local activity = (GG.CivilianUnitInternalLogicActive or {})[civilian]
                 if not witnessCarriers[civilian] and type(activity) == "table"
@@ -214,7 +261,7 @@ local function updateWitness(id, state, frame)
     local rate = filmed and config.filmedMoneyPerSecond or config.moneyPerSecond
     if state.rate ~= rate then
         state.rate = rate
-        Spring.SetUnitRulesParam(id, "human_shield_cost_per_second", rate, visibility)
+        spSetUnitRulesParam(id, "human_shield_cost_per_second", rate, visibility)
     end
 end
 
@@ -224,18 +271,18 @@ local function chargeHolding(state, frame)
     if amount <= 0 then return end
     -- This upkeep is a cash transfer, not collateral debt: never charge allies,
     -- damage buildings, create money, or remove the shield from an empty team.
-    local available = math.max(0, Spring.GetTeamResources(state.team, "metal") or 0)
-    local paid = math.min(amount, available)
-    if paid <= 0 or not Spring.UseTeamResource(state.team, "metal", paid) then return end
+    local available = mathMax(0, spGetTeamResources(state.team, "metal") or 0)
+    local paid = mathMin(amount, available)
+    if paid <= 0 or not spUseTeamResource(state.team, "metal", paid) then return end
     local recipients = {}
     for _, team in ipairs(teamIDs) do
-        local _, _, dead = Spring.GetTeamInfo(team, false)
+        local _, _, dead = spGetTeamInfo(team, false)
         if team ~= gaia and team ~= state.team and not dead
-            and not Spring.AreTeamsAllied(state.team, team) then
+            and not spAreTeamsAllied(state.team, team) then
             recipients[#recipients + 1] = team
         end
     end
-    for _, team in ipairs(recipients) do Spring.AddTeamResource(team, "metal", paid / #recipients) end
+    for _, team in ipairs(recipients) do spAddTeamResource(team, "metal", paid / #recipients) end
 end
 
 function api.IsProtected(target, attackerTeam, weaponDefID)
@@ -243,17 +290,17 @@ function api.IsProtected(target, attackerTeam, weaponDefID)
     local carrier = hostages[target] or target
     if not api.HasShield(carrier) or not carrierReady(carrier)
         or sideOf(attackerTeam) ~= "protagon" then return false end
-    local team = Spring.GetUnitTeam(carrier)
-    return team ~= nil and not Spring.AreTeamsAllied(team, attackerTeam)
+    local team = spGetUnitTeam(carrier)
+    return team ~= nil and not spAreTeamsAllied(team, attackerTeam)
 end
 
 function api.BlockShot(attacker, weaponNum, target)
     -- Aim mode may keep tracking a target; no weapon can fire from the hold.
     if carriers[attacker] or hostages[attacker] then return true end
     if not target or not (carriers[target] or hostages[target]) then return false end
-    local def = UnitDefs[Spring.GetUnitDefID(attacker)]
+    local def = UnitDefs[spGetUnitDefID(attacker)]
     local weapon = def and def.weapons[weaponNum]
-    return api.IsProtected(target, Spring.GetUnitTeam(attacker), weapon and weapon.weaponDef)
+    return api.IsProtected(target, spGetUnitTeam(attacker), weapon and weapon.weaponDef)
 end
 
 -- Every scripted speed change composes with this factor, including cloak and stun cleanup.
@@ -266,48 +313,48 @@ end
 
 local function refresh(id)
     local state = carriers[id]
-    Spring.SetUnitRulesParam(id, "human_shield_hostage", state and state.civilian or 0, visibility)
-    Spring.SetUnitRulesParam(id, "human_shield_speed_factor", state and config.speedFactor or 1, visibility)
-    local take = Spring.FindUnitCmdDesc(id, TAKE)
+    spSetUnitRulesParam(id, "human_shield_hostage", state and state.civilian or 0, visibility)
+    spSetUnitRulesParam(id, "human_shield_speed_factor", state and config.speedFactor or 1, visibility)
+    local take = spFindUnitCmdDesc(id, TAKE)
     if take then
-        Spring.EditUnitCmdDesc(id, take, {
+        spEditUnitCmdDesc(id, take, {
             hidden = state ~= nil,
             disabled = state ~= nil or not carrierReady(id) or attachmentPiece(id) == nil,
         })
     end
-    local release = Spring.FindUnitCmdDesc(id, RELEASE)
-    if release then Spring.EditUnitCmdDesc(id, release, {hidden = state == nil, disabled = state == nil}) end
+    local release = spFindUnitCmdDesc(id, RELEASE)
+    if release then spEditUnitCmdDesc(id, release, {hidden = state == nil, disabled = state == nil}) end
 end
 
 local function release(id, reason)
     local state = carriers[id]
     if not state then return end
     if GG.PoliceHostages then GG.PoliceHostages.End(id, state.civilian, reason == "hostage_dead") end
-    chargeHolding(state, Spring.GetGameFrame())
+    chargeHolding(state, spGetGameFrame())
     removeWitness(state)
     pendingFireOrders[id] = nil
     carriers[id], hostages[state.civilian] = nil, nil
     if state.agent and state.agentBlocking then
         hostages[state.agent] = nil
-        if Spring.ValidUnitID(state.agent) and Spring.GetUnitTransporter(state.agent) == id then
-            Spring.UnitDetach(state.agent)
+        if spValidUnitID(state.agent) and spGetUnitTransporter(state.agent) == id then
+            spUnitDetach(state.agent)
         end
         if alive(state.agent) then
-            local x, _, z = Spring.GetUnitPosition(state.civilian)
-            if x then Spring.SetUnitPosition(state.agent, x, z) end
-            Spring.SetUnitBlocking(state.agent, unpack(state.agentBlocking, 1, 7))
+            local x, _, z = spGetUnitPosition(state.civilian)
+            if x then spSetUnitPosition(state.agent, x, z) end
+            spSetUnitBlocking(state.agent, unpack(state.agentBlocking, 1, 7))
             -- The visible captive runs away on melee liberation. Give its
             -- underlying identity the same destination before normal following resumes.
             if reason == "melee" and x then
-                local cx, _, cz = Spring.GetUnitPosition(id)
+                local cx, _, cz = spGetUnitPosition(id)
                 local dx, dz = x - cx, z - cz
-                local length = math.sqrt(dx * dx + dz * dz)
+                local length = mathSqrt(dx * dx + dz * dz)
                 if length < 0.01 then dx, dz, length = 1, 0, 1 end
                 local distance = getGameConfig().civilians.panic.fleeDistance
-                Spring.SetUnitMoveGoal(state.agent,
-                    math.max(0, math.min(Game.mapSizeX, x + dx / length * distance)),
-                    Spring.GetGroundHeight(x, z),
-                    math.max(0, math.min(Game.mapSizeZ, z + dz / length * distance)))
+                spSetUnitMoveGoal(state.agent,
+                    mathMax(0, mathMin(Game.mapSizeX, x + dx / length * distance)),
+                    spGetGroundHeight(x, z),
+                    mathMax(0, mathMin(Game.mapSizeZ, z + dz / length * distance)))
             end
         end
     end
@@ -315,18 +362,18 @@ local function release(id, reason)
     local civilian = state.civilian
     -- UnitDestroyed precedes the dying civilian's animation. Detach immediately
     -- even while that valid engine object is already marked dead.
-    if Spring.ValidUnitID(civilian) and Spring.GetUnitTransporter(civilian) == id then
-        Spring.UnitDetach(civilian)
+    if spValidUnitID(civilian) and spGetUnitTransporter(civilian) == id then
+        spUnitDetach(civilian)
     end
     if alive(civilian) then
-        local x, _, z = Spring.GetUnitPosition(civilian)
-        if x then Spring.SetUnitPosition(civilian, x, z) end
-        Spring.SetUnitRulesParam(civilian, "human_shield_carrier", 0, visibility)
-        Spring.SetUnitBlocking(civilian, unpack(state.blocking, 1, 7))
+        local x, _, z = spGetUnitPosition(civilian)
+        if x then spSetUnitPosition(civilian, x, z) end
+        spSetUnitRulesParam(civilian, "human_shield_carrier", 0, visibility)
+        spSetUnitBlocking(civilian, unpack(state.blocking, 1, 7))
         callScript(civilian, "setHumanShieldCarrier", nil, reason)
     end
     if alive(id) then
-        Spring.SetUnitRulesParam(id, "human_shield_cost_per_second", 0, visibility)
+        spSetUnitRulesParam(id, "human_shield_cost_per_second", 0, visibility)
         callScript(id, "setHumanShieldActive", false)
         refresh(id)
         setSpeedEnv(id, state.baseSpeed or 1)
@@ -336,33 +383,33 @@ api.Release = release
 
 local function canTake(id, civilian)
     if not carrierReady(id) or carriers[id] or attachmentPiece(id) == nil then return false end
-    if not alive(civilian) or Spring.GetUnitTeam(civilian) ~= gaia
-        or not civilianDefs[Spring.GetUnitDefID(civilian)] or hostages[civilian]
-        or Spring.GetUnitTransporter(civilian) or detained(civilian) then return false end
+    if not alive(civilian) or spGetUnitTeam(civilian) ~= gaia
+        or not civilianDefs[spGetUnitDefID(civilian)] or hostages[civilian]
+        or spGetUnitTransporter(civilian) or detained(civilian) then return false end
     local agent = (GG.DisguiseCivilianFor or {})[civilian]
     if agent and (agent == id or not alive(agent) or hostages[agent]
-        or Spring.GetUnitTransporter(agent)) then return false end
-    local los = Spring.GetUnitLosState(civilian, Spring.GetUnitAllyTeam(id))
+        or spGetUnitTransporter(agent)) then return false end
+    local los = spGetUnitLosState(civilian, spGetUnitAllyTeam(id))
     if not los or not los.los then return false end
     return callScript(civilian, "canBeHumanShield") == true
 end
 
 local function revealCaptorRecruiter(carrier, state)
     if not state.agent then return end
-    local team = Spring.GetUnitTeam(carrier)
+    local team = spGetUnitTeam(carrier)
     if not (GG.InheritanceTable and GG.InheritanceTable[team]) then return end
     local parent = getParentOfUnit(team, carrier)
     if not alive(parent) then return end
-    local x, y, z = Spring.GetUnitPosition(state.civilian)
-    local px, py, pz = Spring.GetUnitPosition(parent)
+    local x, y, z = spGetUnitPosition(state.civilian)
+    local px, py, pz = spGetUnitPosition(parent)
     if not x or not px then return end
-    local defID = Spring.GetUnitDefID(parent)
+    local defID = spGetUnitDefID(parent)
     -- A disguised captive poisons the captor's secrecy: disclose the captor's
     -- recruiter, never the captive's network. Release/death cannot undo it.
     GG.RevealedLocations = GG.RevealedLocations or {}
     GG.RevealedLocations[#GG.RevealedLocations + 1] = {
         teamID = team, x = x, y = y, z = z, radius = 40,
-        endFrame = Spring.GetGameFrame() + getGameConfig().espionage.raids.revealedGraphLifetimeFrames,
+        endFrame = spGetGameFrame() + getGameConfig().espionage.raids.revealedGraphLifetimeFrames,
         revealedUnits = {[parent] = {pos = {x = px, y = py, z = pz},
             defID = defID, boolIsParent = true,
             name = UnitDefs[defID].humanName or UnitDefs[defID].name}},
@@ -374,37 +421,37 @@ local function take(id, civilian)
     if anchor == nil then return false end
     local state = {
         civilian = civilian,
-        blocking = {Spring.GetUnitBlocking(civilian)},
+        blocking = {spGetUnitBlocking(civilian)},
         baseSpeed = 1,
-        team = Spring.GetUnitTeam(id),
+        team = spGetUnitTeam(id),
         rate = config.moneyPerSecond,
-        lastChargeFrame = Spring.GetGameFrame(),
-        nextWitnessFrame = Spring.GetGameFrame() + fps,
+        lastChargeFrame = spGetGameFrame(),
+        nextWitnessFrame = spGetGameFrame() + fps,
         agent = (GG.DisguiseCivilianFor or {})[civilian],
     }
     if GG.CivilianLife then GG.CivilianLife:Interrupt(civilian) end
-    Spring.GiveOrderToUnit(civilian, CMD.STOP, {}, {})
+    spGiveOrderToUnit(civilian, CMD.STOP, {}, {})
     if callScript(civilian, "setHumanShieldCarrier", id) ~= true then return false end
     carriers[id], hostages[civilian] = state, id
-    Spring.UnitAttach(id, civilian, anchor, true)
-    if Spring.GetUnitTransporter(civilian) ~= id then
+    spUnitAttach(id, civilian, anchor, true)
+    if spGetUnitTransporter(civilian) ~= id then
         release(id)
         return false
     end
     if state.agent then
-        state.agentBlocking = {Spring.GetUnitBlocking(state.agent)}
-        Spring.GiveOrderToUnit(state.agent, CMD.STOP, {}, {})
+        state.agentBlocking = {spGetUnitBlocking(state.agent)}
+        spGiveOrderToUnit(state.agent, CMD.STOP, {}, {})
         hostages[state.agent] = id
         -- A nonpositive native attachment piece is an invisible passenger.
         -- Restrain both identities without exposing a second model or changing
         -- the civilian's authored hostage pose, selection or public parameters.
-        Spring.UnitAttach(id, state.agent, 0, true)
-        if Spring.GetUnitTransporter(state.agent) ~= id then
+        spUnitAttach(id, state.agent, 0, true)
+        if spGetUnitTransporter(state.agent) ~= id then
             release(id)
             return false
         end
-        for weaponNum in ipairs(UnitDefs[Spring.GetUnitDefID(state.agent)].weapons or {}) do
-            Spring.SetUnitWeaponState(state.agent, weaponNum, {salvoLeft = 0})
+        for weaponNum in ipairs(UnitDefs[spGetUnitDefID(state.agent)].weapons or {}) do
+            spSetUnitWeaponState(state.agent, weaponNum, {salvoLeft = 0})
             if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(state.agent,weaponNum,nil,false) end
         end
     end
@@ -419,19 +466,19 @@ local function take(id, civilian)
     end
     gadgetHandler:UpdateCallIn("AllowWeaponTarget")
     -- Sniper shots must reach the operative instead of colliding with the captive.
-    Spring.SetUnitBlocking(civilian, false, false, false, false, false, false, false)
-    Spring.SetUnitRulesParam(civilian, "human_shield_carrier", id, visibility)
+    spSetUnitBlocking(civilian, false, false, false, false, false, false, false)
+    spSetUnitRulesParam(civilian, "human_shield_carrier", id, visibility)
     -- BlockShot is consulted at burst start, not for every remaining salvo
     -- round. Cancel an in-progress burst without changing reload or ammo costs.
-    for weaponNum in ipairs(UnitDefs[Spring.GetUnitDefID(id)].weapons or {}) do
-        Spring.SetUnitWeaponState(id, weaponNum, {salvoLeft = 0})
+    for weaponNum in ipairs(UnitDefs[spGetUnitDefID(id)].weapons or {}) do
+        spSetUnitWeaponState(id, weaponNum, {salvoLeft = 0})
         if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(id,weaponNum,nil,false) end
     end
-    Spring.SetUnitCloak(id, false)
+    spSetUnitCloak(id, false)
     callScript(id, "setHumanShieldActive", true)
     setSpeedEnv(id, 1)
     refresh(id)
-    Spring.SetUnitRulesParam(id, "human_shield_cost_per_second", state.rate, visibility)
+    spSetUnitRulesParam(id, "human_shield_cost_per_second", state.rate, visibility)
     if GG.PoliceHostages then GG.PoliceHostages.Report(id, civilian) end
     revealCaptorRecruiter(id, state)
     alertWitnesses(id)
@@ -494,7 +541,7 @@ function gadget:UnitCommand(id, defID, team, cmd, params, options)
     -- tags and shift-click cancellation cannot execute a hostage.
     if fireCommands[cmd] and validFireTarget(cmd, params) then
         local previousTags, target = {}, {}
-        for _, order in ipairs(Spring.GetUnitCommands(id, -1) or {}) do
+        for _, order in ipairs(spGetUnitCommands(id, -1) or {}) do
             if order.tag then previousTags[order.tag] = true end
         end
         for i, value in ipairs(params) do target[i] = value end
@@ -518,7 +565,7 @@ end
 local function resolveFireOrders()
     for id, pending in pairs(pendingFireOrders) do
         pendingFireOrders[id] = nil
-        local queue = Spring.GetUnitCommands(id, -1) or {}
+        local queue = spGetUnitCommands(id, -1) or {}
         local execute = false
         for _, candidate in ipairs(pending) do
             if carriers[id] == candidate.state and api.HasShield(id) and carrierReady(id) then
@@ -530,7 +577,7 @@ local function resolveFireOrders()
         end
         if execute then
             local civilian = carriers[id].civilian
-            Spring.DestroyUnit(civilian, false, false, id)
+            spDestroyUnit(civilian, false, false, id)
             release(id)
         end
     end
@@ -544,17 +591,17 @@ function gadget:CommandFallback(id, defID, team, cmd, params)
     if cmd ~= TAKE then return false end
     local civilian = params[1]
     if #params ~= 1 or not canTake(id, civilian) then
-        Spring.ClearUnitGoal(id)
+        spClearUnitGoal(id)
         return true, true
     end
-    local x, y, z = Spring.GetUnitPosition(id)
-    local tx, ty, tz = Spring.GetUnitPosition(civilian)
+    local x, y, z = spGetUnitPosition(id)
+    local tx, ty, tz = spGetUnitPosition(civilian)
     if not x or not tx then return true, true end
     if (x-tx)^2 + (y-ty)^2 + (z-tz)^2 > config.takeRange^2 then
-        Spring.SetUnitMoveGoal(id, tx, ty, tz, config.takeRange * 0.75)
+        spSetUnitMoveGoal(id, tx, ty, tz, config.takeRange * 0.75)
         return true, false
     end
-    Spring.ClearUnitGoal(id)
+    spClearUnitGoal(id)
     take(id, civilian)
     return true, true
 end
@@ -562,32 +609,32 @@ end
 function gadget:AllowWeaponTarget(attacker, target, weaponNum, weaponDefID, priority)
     if carriers[attacker] or hostages[attacker] then return false, priority end
     if not (carriers[target] or hostages[target]) then return true, priority end
-    return not api.IsProtected(target, Spring.GetUnitTeam(attacker), weaponDefID), priority
+    return not api.IsProtected(target, spGetUnitTeam(attacker), weaponDefID), priority
 end
 
 function gadget:UnitPreDamaged(id, defID, team, damage, paralyzer, weaponDefID,
     projectileID, attackerID, attackerDefID, attackerTeam)
-    attackerTeam = attackerTeam or (attackerID and Spring.GetUnitTeam(attackerID))
+    attackerTeam = attackerTeam or (attackerID and spGetUnitTeam(attackerID))
     if api.IsProtected(id, attackerTeam, weaponDefID) then return 0, 0 end
 end
 
 local function updateCommands(id)
     if not eligibleCarrier(id) then
-        local take = Spring.FindUnitCmdDesc(id, TAKE)
-        if take then Spring.RemoveUnitCmdDesc(id, take) end
-        local releaseCommand = Spring.FindUnitCmdDesc(id, RELEASE)
-        if releaseCommand then Spring.RemoveUnitCmdDesc(id, releaseCommand) end
+        local take = spFindUnitCmdDesc(id, TAKE)
+        if take then spRemoveUnitCmdDesc(id, take) end
+        local releaseCommand = spFindUnitCmdDesc(id, RELEASE)
+        if releaseCommand then spRemoveUnitCmdDesc(id, releaseCommand) end
         return
     end
-    if not Spring.FindUnitCmdDesc(id, TAKE) then
-        Spring.InsertUnitCmdDesc(id, {
+    if not spFindUnitCmdDesc(id, TAKE) then
+        spInsertUnitCmdDesc(id, {
             id = TAKE, type = CMDTYPE.ICON_UNIT, name = "Human Shield", action = "humanshield",
             cursor = "HumanShield", texture = "luaui/images/commands/human_shield.png",
             tooltip = "Take a civilian hostage. Costs " .. config.moneyPerSecond .. " money/sec (" .. config.filmedMoneyPerSecond .. " while filmed), split among living enemy teams. Drains available money without debt; an empty treasury keeps the shield. Move at 60% speed; sniper weapons can hit you and melee lets the hostage escape. Aim mode keeps the hostage; a fire order kills them. No disguise, building, parachuting or rooftops. Cars remain vulnerable.",
         })
     end
-    if not Spring.FindUnitCmdDesc(id, RELEASE) then
-        Spring.InsertUnitCmdDesc(id, {
+    if not spFindUnitCmdDesc(id, RELEASE) then
+        spInsertUnitCmdDesc(id, {
             id = RELEASE, type = CMDTYPE.ICON, name = "Release Hostage", action = "releasehostage",
             cursor = "HumanShield", texture = "luaui/images/commands/human_shield.png",
             tooltip = "Release the civilian and restore normal movement and vulnerability.",
@@ -607,7 +654,7 @@ function gadget:Initialize()
     gadgetHandler:RegisterCMDID(TAKE)
     gadgetHandler:RegisterCMDID(RELEASE)
     gadgetHandler:RemoveCallIn("AllowWeaponTarget")
-    for _, id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id, Spring.GetUnitDefID(id)) end
+    for _, id in ipairs(spGetAllUnits()) do self:UnitCreated(id, spGetUnitDefID(id)) end
 end
 
 function gadget:GameFrame(frame)
@@ -615,13 +662,13 @@ function gadget:GameFrame(frame)
     if frame % 5 ~= 0 then return end
     for id, state in pairs(carriers) do
         if not api.HasShield(id) or not carrierReady(id)
-            or Spring.GetUnitTeam(state.civilian) ~= gaia
+            or spGetUnitTeam(state.civilian) ~= gaia
             or (state.agent and (GG.DisguiseCivilianFor or {})[state.civilian] ~= state.agent) then
             release(id, releaseReason(id))
         else
             chargeHolding(state, frame)
             updateWitness(id, state, frame)
-            Spring.SetUnitCloak(id, false)
+            spSetUnitCloak(id, false)
         end
     end
     if frame % 15 == 0 then
@@ -642,7 +689,7 @@ function gadget:UnitDestroyed(id, defID, team, attackerID)
             GG.DiedPeacefully = GG.DiedPeacefully or {}
             GG.DiedPeacefully[id] = true -- prevent the decoy event killing twice
         end
-        Spring.DestroyUnit(counterpart, false, counterpart == state.agent, attackerID)
+        spDestroyUnit(counterpart, false, counterpart == state.agent, attackerID)
     end
     operativeUnits[id] = nil
 end
@@ -672,7 +719,7 @@ end
 function gadget:Shutdown()
     local ids = {}
     for id in pairs(carriers) do ids[#ids + 1] = id end
-    table.sort(ids)
+    tableSort(ids)
     for _, id in ipairs(ids) do release(id) end
     if GG.HumanShield == api then GG.HumanShield = nil end
 end

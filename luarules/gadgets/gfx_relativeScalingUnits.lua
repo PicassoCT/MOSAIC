@@ -57,17 +57,23 @@ else -- unsynced
         Spring.UnitRendering.SetUnitLuaDraw(unitID, true)
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbs = math.abs
+    local spEcho = Spring.Echo
+    local spGetCameraPosition = Spring.GetCameraPosition
+    local spGetGroundHeight = Spring.GetGroundHeight
+
     function gadget:Initialize()
-        Spring.Echo(GetInfo().name .. " Initialization started")
+        spEcho(GetInfo().name .. " Initialization started")
         gadgetHandler:AddSyncAction("transferScaleTable", transferScaleTable)
         gadgetHandler:AddSyncAction("SetUnitLuaDraw", setUnitLuaDraw)
-        Spring.Echo(GetInfo().name .. " Initialization ended")
+        spEcho(GetInfo().name .. " Initialization ended")
     end
 
     function gadget:GameFrame(frame)
-        camPos.x, camPos.y, camPos.z = Spring.GetCameraPosition()
-        groundHeigth = Spring.GetGroundHeight(camPos.x, camPos.z)
-        camHeigth = math.abs(camPos.y - groundHeigth)
+        camPos.x, camPos.y, camPos.z = spGetCameraPosition()
+        groundHeigth = spGetGroundHeight(camPos.x, camPos.z)
+        camHeigth = mathAbs(camPos.y - groundHeigth)
     end
 
     local function mix(vA, vB, fac) return (fac * vA + (1 - fac) * vB) end
@@ -87,8 +93,8 @@ else -- unsynced
                     limitOfTacticalScale then
                     factor = mix(scale.realScale, scale.tacticalScale,
                                  1 -
-                                     (math.abs(camHeigth - limitOfRealisticScale) /
-                                         math.abs(
+                                     (mathAbs(camHeigth - limitOfRealisticScale) /
+                                         mathAbs(
                                              limitOfTacticalScale -
                                                  limitOfRealisticScale)))
                 end

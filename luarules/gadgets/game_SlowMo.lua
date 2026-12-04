@@ -26,25 +26,37 @@ if gadgetHandler:IsSyncedCode() then
 
     -- Persistent, visibility-scoped state lets LuaUI reload during dilation.
     -- Only transitions cross the sync boundary; all animation stays client-side.
+    -- Cache API functions used by callbacks in this scope.
+    local mathMax = math.max
+    local spPlaySoundFile = Spring.PlaySoundFile
+    local spSendCommands = Spring.SendCommands
+    local spSetGameRulesParam = Spring.SetGameRulesParam
+    local spSetTeamRulesParam = Spring.SetTeamRulesParam
+    local spSetUnitRulesParam = Spring.SetUnitRulesParam
+    local spValidUnitID = Spring.ValidUnitID
+    local stringMatch = string.match
+    local tableConcat = table.concat
+    local tableSort = table.sort
+
     local function publishVisualState(teams, sources)
         for id in pairs(visualSources) do
-            if not sources[id] and Spring.ValidUnitID(id) then
-                Spring.SetUnitRulesParam(id, "slowMoSourceActive", 0, {inlos = true})
+            if not sources[id] and spValidUnitID(id) then
+                spSetUnitRulesParam(id, "slowMoSourceActive", 0, {inlos = true})
             end
         end
         for id in pairs(sources) do
-            if not visualSources[id] and Spring.ValidUnitID(id) then
-                Spring.SetUnitRulesParam(id, "slowMoSourceActive", 1, {inlos = true})
+            if not visualSources[id] and spValidUnitID(id) then
+                spSetUnitRulesParam(id, "slowMoSourceActive", 1, {inlos = true})
             end
         end
         for team in pairs(visualTeams) do
             if not teams[team] then
-                Spring.SetTeamRulesParam(team, "slowMoPrivileged", 0, {allied = true})
+                spSetTeamRulesParam(team, "slowMoPrivileged", 0, {allied = true})
             end
         end
         for team in pairs(teams) do
             if not visualTeams[team] then
-                Spring.SetTeamRulesParam(team, "slowMoPrivileged", 1, {allied = true})
+                spSetTeamRulesParam(team, "slowMoPrivileged", 1, {allied = true})
             end
         end
         visualSources, visualTeams = sources, teams
@@ -128,8 +140,8 @@ if gadgetHandler:IsSyncedCode() then
             end
         end
 
-        table.sort(keys)
-        return teams, table.concat(keys, ","), sources
+        tableSort(keys)
+        return teams, tableConcat(keys, ","), sources
     end
 
     -- SendToUnsynced only accepts primitive values. Keep the wire format
@@ -146,7 +158,7 @@ if gadgetHandler:IsSyncedCode() then
             end
         end
 
-        table.sort(teamIDs, function(a, b)
+        tableSort(teamIDs, function(a, b)
             return tonumber(a) < tonumber(b)
         end)
 
@@ -154,7 +166,7 @@ if gadgetHandler:IsSyncedCode() then
             teamIDs[i] = tostring(teamIDs[i])
         end
 
-        return table.concat(teamIDs, "|")
+        return tableConcat(teamIDs, "|")
     end
 
     local function sendSlowMoState()
@@ -183,11 +195,11 @@ if gadgetHandler:IsSyncedCode() then
 
         slowMoActive = true
         GG.GameSpeed = reportedActualSpeed
-        Spring.SetGameRulesParam("slowMoActive", 1)
-        Spring.SetGameRulesParam("slowMoTargetSpeed", TARGET_SLOWMO_SPEED)
+        spSetGameRulesParam("slowMoActive", 1)
+        spSetGameRulesParam("slowMoTargetSpeed", TARGET_SLOWMO_SPEED)
 
-        Spring.SendCommands("setSpeed " .. TARGET_SLOWMO_SPEED)
-        Spring.PlaySoundFile("sounds/HiveMind/StartLoop.ogg", 1.0)
+        spSendCommands("setSpeed " .. TARGET_SLOWMO_SPEED)
+        spPlaySoundFile("sounds/HiveMind/StartLoop.ogg", 1.0)
         sendSlowMoState()
     end
 
@@ -215,10 +227,10 @@ if gadgetHandler:IsSyncedCode() then
 
         stopAllTemporalNodes()
 
-        Spring.SetGameRulesParam("slowMoActive", 0)
-        Spring.SetGameRulesParam("slowMoTargetSpeed", TARGET_SLOWMO_SPEED)
-        Spring.SendCommands("setSpeed " .. savedGameSpeed)
-        Spring.PlaySoundFile("sounds/HiveMind/EndLoop.ogg", 1.0)
+        spSetGameRulesParam("slowMoActive", 0)
+        spSetGameRulesParam("slowMoTargetSpeed", TARGET_SLOWMO_SPEED)
+        spSendCommands("setSpeed " .. savedGameSpeed)
+        spPlaySoundFile("sounds/HiveMind/EndLoop.ogg", 1.0)
         sendSlowMoState()
     end
 
@@ -230,7 +242,7 @@ if gadgetHandler:IsSyncedCode() then
         for _, uTab in pairs(GG.HiveMind) do
             local selectedUnit, data = getSelectedNode(uTab, true)
             if selectedUnit and data then
-                data.rewindMilliSeconds = math.max(
+                data.rewindMilliSeconds = mathMax(
                     0,
                     (data.rewindMilliSeconds or 0) - DRAIN_MS
                 )
@@ -258,8 +270,8 @@ if gadgetHandler:IsSyncedCode() then
         end
         publishVisualState({}, {})
         GG.GameSpeed = 1.0
-        Spring.SetGameRulesParam("slowMoActive", 0)
-        Spring.SetGameRulesParam("slowMoTargetSpeed", TARGET_SLOWMO_SPEED)
+        spSetGameRulesParam("slowMoActive", 0)
+        spSetGameRulesParam("slowMoTargetSpeed", TARGET_SLOWMO_SPEED)
         sendSlowMoState()
     end
 
@@ -330,7 +342,7 @@ if gadgetHandler:IsSyncedCode() then
     end
 
     function gadget:RecvLuaMsg(msg, playerID)
-        local wanted, actual = string.match(
+        local wanted, actual = stringMatch(
             msg,
             "^CurrentGameSpeed:([%d%.%-]+):([%d%.%-]+)$"
         )
@@ -345,6 +357,14 @@ if gadgetHandler:IsSyncedCode() then
 else
     local reportTimer = 0
     local GetLastUpdateSeconds = Spring.GetLastUpdateSeconds
+    -- Cache API functions used by callbacks in this scope.
+    local spGetGameSpeed = Spring.GetGameSpeed
+    local spGetMyTeamID = Spring.GetMyTeamID
+    local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
+    local spSendLuaUIMsg = Spring.SendLuaUIMsg
+    local stringFormat = string.format
+    local stringGmatch = string.gmatch
+
     local function deserializeActiveTeams(serializedTeams)
         local teams = {}
 
@@ -352,7 +372,7 @@ else
             return teams
         end
 
-        for token in string.gmatch(serializedTeams, "[^|]+") do
+        for token in stringGmatch(serializedTeams, "[^|]+") do
             local teamID = tonumber(token)
             if teamID ~= nil then
                 teams[teamID] = true
@@ -364,11 +384,11 @@ else
 
     local function setSlowMoState(_, active, serializedTeams, targetSpeed)
         local teams = deserializeActiveTeams(serializedTeams)
-        local myTeamID = Spring.GetMyTeamID()
+        local myTeamID = spGetMyTeamID()
         local privileged = active == true and teams[myTeamID] == true
 
-        Spring.SendLuaUIMsg(
-            string.format(
+        spSendLuaUIMsg(
+            stringFormat(
                 "SlowMoShader|%d|%d|%.3f",
                 active and 1 or 0,
                 privileged and 1 or 0,
@@ -379,13 +399,13 @@ else
     end
 
     local function reportGameSpeed()
-        local wantedSpeed, actualSpeed = Spring.GetGameSpeed()
+        local wantedSpeed, actualSpeed = spGetGameSpeed()
         if not wantedSpeed or not actualSpeed then
             return
         end
 
-        Spring.SendLuaRulesMsg(
-            string.format(
+        spSendLuaRulesMsg(
+            stringFormat(
                 "CurrentGameSpeed:%.4f:%.4f",
                 wantedSpeed,
                 actualSpeed

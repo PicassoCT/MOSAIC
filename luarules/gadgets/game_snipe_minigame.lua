@@ -62,17 +62,30 @@ if gadgetHandler:IsSyncedCode() then
             value ~= math.huge and value ~= -math.huge
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathMax = math.max
+    local mathRandom = math.random
+    local spGetPlayerInfo = Spring.GetPlayerInfo
+    local spGetTeamInfo = Spring.GetTeamInfo
+    local spGetTeamList = Spring.GetTeamList
+    local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+    local spSetUnitCloak = Spring.SetUnitCloak
+    local spSetUnitNeutral = Spring.SetUnitNeutral
+    local spSetUnitNoSelect = Spring.SetUnitNoSelect
+    local spSetUnitStealth = Spring.SetUnitStealth
+    local stringSub = string.sub
+
     local function setUnitHidden(unitID)
         if not unitID or not doesUnitExistAlive(unitID) then return end
         spSetUnitAlwaysVisible(unitID, false)
-        Spring.SetUnitStealth(unitID, true)
-        Spring.SetUnitCloak(unitID, true, 4)
+        spSetUnitStealth(unitID, true)
+        spSetUnitCloak(unitID, true, 4)
     end
 
     local function setUnitRevealed(unitID)
         if not unitID or not doesUnitExistAlive(unitID) then return end
-        Spring.SetUnitStealth(unitID, false)
-        Spring.SetUnitCloak(unitID, false, 1)
+        spSetUnitStealth(unitID, false)
+        spSetUnitCloak(unitID, false, 1)
         spSetUnitAlwaysVisible(unitID, true)
     end
 
@@ -117,7 +130,7 @@ if gadgetHandler:IsSyncedCode() then
     local function getDefenderTeam(raidIconID, attackerTeam, oldDefenderTeam)
         if oldDefenderTeam ~= nil then return oldDefenderTeam end
 
-        local attackerAllyTeam = Spring.GetUnitAllyTeam(raidIconID)
+        local attackerAllyTeam = spGetUnitAllyTeam(raidIconID)
         local plausibleDefenderTeams = {}
 
         foreach(getAllNearUnit(raidIconID, 100), function(id)
@@ -125,7 +138,7 @@ if gadgetHandler:IsSyncedCode() then
 
             local defID = spGetUnitDefID(id)
             local teamID = spGetUnitTeam(id)
-            local allyTeamID = Spring.GetUnitAllyTeam(id)
+            local allyTeamID = spGetUnitAllyTeam(id)
             if safeHouseTypeTable[defID] and
                 teamID ~= attackerTeam and
                 teamID ~= gaiaTeamID and
@@ -137,10 +150,10 @@ if gadgetHandler:IsSyncedCode() then
         if #plausibleDefenderTeams == 1 then
             return plausibleDefenderTeams[1]
         elseif #plausibleDefenderTeams > 1 then
-            return plausibleDefenderTeams[math.random(1, #plausibleDefenderTeams)]
+            return plausibleDefenderTeams[mathRandom(1, #plausibleDefenderTeams)]
         end
 
-        local teamList = Spring.GetTeamList()
+        local teamList = spGetTeamList()
         for i = 1, #teamList do
             if teamList[i] ~= gaiaTeamID and teamList[i] ~= attackerTeam then
                 return teamList[i]
@@ -302,12 +315,12 @@ if gadgetHandler:IsSyncedCode() then
         local x, y, z = spGetUnitPosition(raidIconID)
         if not x then return nil end
 
-        local tx = x + math.random(0, 50) * randSign()
-        local tz = z + math.random(0, 50) * randSign()
+        local tx = x + mathRandom(0, 50) * randSign()
+        local tz = z + mathRandom(0, 50) * randSign()
         local objectiveIcon = spCreateUnit(
             "objectiveicon",
             tx, y, tz,
-            math.random(0, 3),
+            mathRandom(0, 3),
             gaiaTeamID
         )
         if not objectiveIcon then return nil end
@@ -469,7 +482,7 @@ if gadgetHandler:IsSyncedCode() then
         if aggressorPlaced == 0 and
             roundRunning.Aggressor.Points > 0 then
             roundRunning.Aggressor.Points =
-                math.max(0, roundRunning.Aggressor.Points - 1)
+                mathMax(0, roundRunning.Aggressor.Points - 1)
         end
 
         -- An actually empty house has no defending player to penalize; its
@@ -478,7 +491,7 @@ if gadgetHandler:IsSyncedCode() then
             defenderPlaced == 0 and
             roundRunning.Defender.Points > 0 then
             roundRunning.Defender.Points =
-                math.max(0, roundRunning.Defender.Points - 1)
+                mathMax(0, roundRunning.Defender.Points - 1)
         end
 
         return aggressorPlaced, defenderPlaced
@@ -602,7 +615,7 @@ if gadgetHandler:IsSyncedCode() then
         if teamID == gaiaTeamID then return true end
 
         local nTeamID, _, isDead, isAiTeam =
-            Spring.GetTeamInfo(teamID)
+            spGetTeamInfo(teamID)
         if nTeamID == nil or isDead == nil or isAiTeam == nil then
             return false
         end
@@ -621,10 +634,10 @@ if gadgetHandler:IsSyncedCode() then
 
         local unitID = spCreateUnit(
             "snipeicon",
-            x + math.random(0, 50) * randSign(),
+            x + mathRandom(0, 50) * randSign(),
             y,
-            z + math.random(0, 50) * randSign(),
-            math.random(0, 3),
+            z + mathRandom(0, 50) * randSign(),
+            mathRandom(0, 3),
             teamID
         )
         if not unitID then return nil end
@@ -653,17 +666,17 @@ if gadgetHandler:IsSyncedCode() then
         end
 
         local targetID = #targets > 0 and
-            targets[math.random(1, #targets)] or nil
-        if targetID and math.random() < 0.7 then
+            targets[mathRandom(1, #targets)] or nil
+        if targetID and mathRandom() < 0.7 then
             local tx, ty, tz = spGetUnitPosition(targetID)
             if tx then
                 Command(
                     citizenID,
                     "attack",
                     {
-                        tx + math.random(-22, 22),
+                        tx + mathRandom(-22, 22),
                         ty,
-                        tz + math.random(-22, 22)
+                        tz + mathRandom(-22, 22)
                     },
                     {}
                 )
@@ -677,9 +690,9 @@ if gadgetHandler:IsSyncedCode() then
                 citizenID,
                 "attack",
                 {
-                    x + math.random(35, 90) * randSign(),
+                    x + mathRandom(35, 90) * randSign(),
                     y,
-                    z + math.random(35, 90) * randSign()
+                    z + mathRandom(35, 90) * randSign()
                 },
                 {}
             )
@@ -703,10 +716,10 @@ if gadgetHandler:IsSyncedCode() then
 
         local citizenID = spCreateUnit(
             "snipeicon",
-            x + math.random(18, 55) * randSign(),
+            x + mathRandom(18, 55) * randSign(),
             y,
-            z + math.random(18, 55) * randSign(),
-            math.random(0, 3),
+            z + mathRandom(18, 55) * randSign(),
+            mathRandom(0, 3),
             gaiaTeamID
         )
         if not citizenID then return end
@@ -715,8 +728,8 @@ if gadgetHandler:IsSyncedCode() then
         roundRunning.NeutralFigures[citizenID] = citizenID
         registerPlaceUnit(raidIconID, citizenID, roundRunning)
 
-        Spring.SetUnitNeutral(citizenID, true)
-        Spring.SetUnitNoSelect(citizenID, true)
+        spSetUnitNeutral(citizenID, true)
+        spSetUnitNoSelect(citizenID, true)
         setUnitHidden(citizenID)
         aimHiddenCitizen(roundRunning, raidIconID)
     end
@@ -895,7 +908,7 @@ if gadgetHandler:IsSyncedCode() then
     function gadget:RecvLuaMsg(msg, playerID)
         if type(msg) ~= "string" then return end
 
-        if string.sub(msg, 1, 9) == "LOCATION:" then
+        if stringSub(msg, 1, 9) == "LOCATION:" then
             local location = split(msg, "|")
             GG.Location = {
                 region = location[2],
@@ -908,10 +921,10 @@ if gadgetHandler:IsSyncedCode() then
         end
 
         local playerName, active, spectator, teamID =
-            Spring.GetPlayerInfo(playerID)
+            spGetPlayerInfo(playerID)
         if not playerName or not active or spectator or not teamID then return end
 
-        if string.sub(msg, 1, 5) == "SPWN|" then
+        if stringSub(msg, 1, 5) == "SPWN|" then
             local t = split(msg, "|")
             if t[2] ~= "snipeicon" then return end
 
@@ -964,7 +977,7 @@ if gadgetHandler:IsSyncedCode() then
             return
         end
 
-        if string.sub(msg, 1, 5) == "UNDO|" then
+        if stringSub(msg, 1, 5) == "UNDO|" then
             local t = split(msg, "|")
             local unitID = tonumber(t[2])
             if not unitID or
@@ -1003,8 +1016,8 @@ if gadgetHandler:IsSyncedCode() then
             return
         end
 
-        if string.sub(msg, 1, 7) == "ROTPOS|" or
-            string.sub(msg, 1, 7) == "POSROT|" then
+        if stringSub(msg, 1, 7) == "ROTPOS|" or
+            stringSub(msg, 1, 7) == "POSROT|" then
 
             local selected = playerSniperIcons[playerID]
             if not selected or
@@ -1042,10 +1055,10 @@ if gadgetHandler:IsSyncedCode() then
                 selected.unitID,
                 "attack",
                 { x, y, z },
-                string.sub(msg, 1, 7) == "POSROT|" and {"shift"} or {}
+                stringSub(msg, 1, 7) == "POSROT|" and {"shift"} or {}
             )
 
-            if string.sub(msg, 1, 7) == "POSROT|" then
+            if stringSub(msg, 1, 7) == "POSROT|" then
                 playerSniperIcons[playerID] = nil
             end
         end

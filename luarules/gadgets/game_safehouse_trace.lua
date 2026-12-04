@@ -14,20 +14,33 @@ local api = {}
 local function name(def)
     return def and UnitDefs[def] and UnitDefs[def].name or "unknown"
 end
+-- Cache API functions used by callbacks in this scope.
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTooltip = Spring.GetUnitTooltip
+local stringFormat = string.format
+local tableConcat = table.concat
+local tableSort = table.sort
+
 local function refresh(id, def, team)
-    def = def or Spring.GetUnitDefID(id)
+    def = def or spGetUnitDefID(id)
     local record = records[id]
     if not record and not trackedDefs[def] then return end
     record = record or {id = id, def = def}
-    record.team = team or Spring.GetUnitTeam(id) or record.team
-    local x,y,z = Spring.GetUnitPosition(id)
+    record.team = team or spGetUnitTeam(id) or record.team
+    local x,y,z = spGetUnitPosition(id)
     if x then record.x,record.y,record.z = x,y,z end
-    local hp,_,_,_,build = Spring.GetUnitHealth(id)
+    local hp,_,_,_,build = spGetUnitHealth(id)
     if hp then record.hp,record.build = hp,build end
     for house, occupant in pairs(GG.houseHasSafeHouseTable or {}) do
         if occupant == id then
             record.host = house
-            record.hostName = Spring.GetUnitTooltip(house)
+            record.hostName = spGetUnitTooltip(house)
             break
         end
     end
@@ -40,15 +53,15 @@ local function emit(record, event, details)
         "frame="..Spring.GetGameFrame(), "unit="..record.id, "type="..name(record.def),
         "team="..tostring(record.team), "host="..tostring(record.host or "none"),
         "host_name="..string.format("%q", record.hostName or "unknown"),
-        string.format("pos=(%.1f,%.1f,%.1f)", record.x or 0,record.y or 0,record.z or 0),
+        stringFormat("pos=(%.1f,%.1f,%.1f)", record.x or 0,record.y or 0,record.z or 0),
         "hp="..tostring(record.hp), "build="..tostring(record.build)}
     local keys = {}
     for key in pairs(details or {}) do keys[#keys+1] = key end
-    table.sort(keys)
+    tableSort(keys)
     for _,key in ipairs(keys) do
         fields[#fields+1] = key.."="..string.format("%q", tostring(details[key]))
     end
-    Spring.Echo(table.concat(fields, " "))
+    spEcho(tableConcat(fields, " "))
 end
 function api.Event(id, event, details)
     if id then emit(refresh(id), event, details) end
@@ -79,7 +92,7 @@ end
 
 function gadget:Initialize()
     GG.SafehouseTrace = api
-    for _,id in ipairs(Spring.GetAllUnits()) do api.Event(id, "existing") end
+    for _,id in ipairs(spGetAllUnits()) do api.Event(id, "existing") end
 end
 function gadget:UnitCreated(id, def, team, builder)
     if trackedDefs[def] then
@@ -109,13 +122,13 @@ end
 function gadget:UnitDamaged(id, def, team, damage, paralyzer, weapon, projectile, attacker, attackerDef, attackerTeam)
     if not trackedDefs[def] or damage <= 0 or paralyzer then return end
     local record = refresh(id,def,team)
-    record.lastHit = {last_damage_frame = Spring.GetGameFrame(), last_damage = damage,
+    record.lastHit = {last_damage_frame = spGetGameFrame(), last_damage = damage,
         last_attacker = attacker or "none", last_attacker_type = name(attackerDef),
         last_attacker_team = attackerTeam or "none", last_weapon = weapon or "none"}
 end
 function gadget:UnitCommand(id, def, team, cmd, params)
     if trackedDefs[def] then
-        emit(refresh(id,def,team), "command", {command = cmd, params = table.concat(params or {}, ",")})
+        emit(refresh(id,def,team), "command", {command = cmd, params = tableConcat(params or {}, ",")})
     elseif cmd == CMD.RECLAIM and params and #params == 1 then
         api.Event(params[1], "reclaim_order", {builder = id, builder_team = team})
     end

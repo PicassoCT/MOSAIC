@@ -16,11 +16,18 @@ if gadgetHandler:IsSyncedCode() then
         links[occupant] = house
         dirty = true
     end
+    -- Cache API functions used by callbacks in this scope.
+    local spGetPlayerInfo = Spring.GetPlayerInfo
+    local spGetPlayerList = Spring.GetPlayerList
+    local spGetUnitTeam = Spring.GetUnitTeam
+    local spSetPlayerRulesParam = Spring.SetPlayerRulesParam
+    local spValidUnitID = Spring.ValidUnitID
+
     function gadget:Initialize()
         if not Spring.SetPlayerRulesParam then return end
         GG.SetHouseIconHost = setHost
         for house, occupant in pairs(GG.houseHasSafeHouseTable or {}) do
-            if Spring.ValidUnitID(house) and Spring.ValidUnitID(occupant) then setHost(occupant, house) end
+            if spValidUnitID(house) and spValidUnitID(occupant) then setHost(occupant, house) end
         end
     end
     function gadget:UnitDestroyed(id)
@@ -34,19 +41,19 @@ if gadgetHandler:IsSyncedCode() then
         if not Spring.SetPlayerRulesParam or (not dirty and frame % 30 ~= 0) then return end
         dirty = false
         -- Recheck the player roster for joins, team switches and spectating.
-        for _, player in ipairs(Spring.GetPlayerList()) do
-            local _, _, spectator, team = Spring.GetPlayerInfo(player, false)
+        for _, player in ipairs(spGetPlayerList()) do
+            local _, _, spectator, team = spGetPlayerInfo(player, false)
             local previous = published[player] or {}
             for id, house in pairs(previous) do
-                if spectator or links[id] ~= house or Spring.GetUnitTeam(id) ~= team then
-                    Spring.SetPlayerRulesParam(player, hostRule .. id, nil)
+                if spectator or links[id] ~= house or spGetUnitTeam(id) ~= team then
+                    spSetPlayerRulesParam(player, hostRule .. id, nil)
                     previous[id] = nil
                 end
             end
             if not spectator then
                 for id, house in pairs(links) do
-                    if Spring.GetUnitTeam(id) == team and previous[id] ~= house then
-                        Spring.SetPlayerRulesParam(player, hostRule .. id, house, {private=true})
+                    if spGetUnitTeam(id) == team and previous[id] ~= house then
+                        spSetPlayerRulesParam(player, hostRule .. id, house, {private=true})
                         previous[id] = house
                     end
                 end
@@ -57,7 +64,7 @@ if gadgetHandler:IsSyncedCode() then
     function gadget:Shutdown()
         GG.SetHouseIconHost = nil
         for player, previous in pairs(published) do
-            for id in pairs(previous) do Spring.SetPlayerRulesParam(player, hostRule .. id, nil) end
+            for id in pairs(previous) do spSetPlayerRulesParam(player, hostRule .. id, nil) end
         end
     end
     return
@@ -81,26 +88,88 @@ for id, def in pairs(UnitDefs) do
         or bases[cp.house_western_base] or bases[cp.house_arab_base] or cp.house_icon_hologram == '1'
 end
 
+-- Cache API functions used by callbacks in this scope.
+local glActiveFBO = gl and gl.ActiveFBO
+local glAlphaTest = gl and gl.AlphaTest
+local glBeginEnd = gl and gl.BeginEnd
+local glBlending = gl and gl.Blending
+local glCallList = gl and gl.CallList
+local glClear = gl and gl.Clear
+local glColorMask = gl and gl.ColorMask
+local glCopyToTexture = gl and gl.CopyToTexture
+local glCreateFBO = gl and gl.CreateFBO
+local glCreateShader = gl and gl.CreateShader
+local glCreateTexture = gl and gl.CreateTexture
+local glCulling = gl and gl.Culling
+local glDeleteFBO = gl and gl.DeleteFBO
+local glDeleteList = gl and gl.DeleteList
+local glDeleteShader = gl and gl.DeleteShader
+local glDeleteTexture = gl and gl.DeleteTexture
+local glDepthMask = gl and gl.DepthMask
+local glDepthTest = gl and gl.DepthTest
+local glGetShaderLog = gl and gl.GetShaderLog
+local glGetUniformLocation = gl and gl.GetUniformLocation
+local glIsValidFBO = gl and gl.IsValidFBO
+local glMultMatrix = gl and gl.MultMatrix
+local glPopAttrib = gl and gl.PopAttrib
+local glPopMatrix = gl and gl.PopMatrix
+local glPushAttrib = gl and gl.PushAttrib
+local glPushMatrix = gl and gl.PushMatrix
+local glScissor = gl and gl.Scissor
+local glTexCoord = gl and gl.TexCoord
+local glTexRect = gl and gl.TexRect
+local glTexture = gl and gl.Texture
+local glUniform = gl and gl.Uniform
+local glUseShader = gl and gl.UseShader
+local glVertex = gl and gl.Vertex
+local mathFloor = math.floor
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetConfigInt = Spring.GetConfigInt
+local spGetGameSeconds = Spring.GetGameSeconds
+local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local spGetMyPlayerID = Spring.GetMyPlayerID
+local spGetMyTeamID = Spring.GetMyTeamID
+local spGetPlayerRulesParam = Spring.GetPlayerRulesParam
+local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetUnitBasePosition = Spring.GetUnitBasePosition
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitNoDraw = Spring.GetUnitNoDraw
+local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
+local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitTeamCached = Spring.GetUnitTeam
+local spGetUnitVectors = Spring.GetUnitVectors
+local spGetViewGeometry = Spring.GetViewGeometry
+local spIsGUIHidden = Spring.IsGUIHidden
+local spIsUnitIcon = Spring.IsUnitIcon
+local spIsUnitInView = Spring.IsUnitInView
+local spUnitIconSetDraw = Spring.UnitIconSetDraw
+local spValidUnitIDCached = Spring.ValidUnitID
+
 local function restore(id)
     if suppressed[id] then
-        if Spring.ValidUnitID(id) then Spring.UnitIconSetDraw(id, true) end
+        if spValidUnitIDCached(id) then spUnitIconSetDraw(id, true) end
         suppressed[id] = nil
     end
 end
 
 local function forget(id)
-    if cached[id] then gl.DeleteList(cached[id].list); cached[id] = nil end
+    if cached[id] then glDeleteList(cached[id].list); cached[id] = nil end
 end
 
 local function releaseTargets()
-    if maskFBO then gl.DeleteFBO(maskFBO); maskFBO = nil end
-    if maskTexture then gl.DeleteTexture(maskTexture); maskTexture = nil end
-    if depthTexture then gl.DeleteTexture(depthTexture); depthTexture = nil end
+    if maskFBO then glDeleteFBO(maskFBO); maskFBO = nil end
+    if maskTexture then glDeleteTexture(maskTexture); maskTexture = nil end
+    if depthTexture then glDeleteTexture(depthTexture); depthTexture = nil end
 end
 
 local function ensureTargets()
     if not contourShader then return false end
-    local width,height,x,y = Spring.GetViewGeometry()
+    local width,height,x,y = spGetViewGeometry()
     viewX,viewY = x or 0,y or 0
     if width <= 0 or height <= 0 then return false end
     if maskFBO and width == viewWidth and height == viewHeight then return true end
@@ -108,23 +177,23 @@ local function ensureTargets()
     releaseTargets()
     viewWidth,viewHeight = width,height
     -- One shared ID mask for all visible houses, not one texture per house.
-    maskTexture = gl.CreateTexture(width,height, {
+    maskTexture = glCreateTexture(width,height, {
         format=GL.RGBA8 or 0x8058, min_filter=GL.NEAREST, mag_filter=GL.NEAREST,
         wrap_s=GL.CLAMP_TO_EDGE, wrap_t=GL.CLAMP_TO_EDGE,
     })
-    depthTexture = gl.CreateTexture(width,height, {
+    depthTexture = glCreateTexture(width,height, {
         -- BAR105 does not export this enum to Lua; omitting it creates an
         -- RGBA8 texture, which cannot be used as the FBO's depth attachment.
         format=GL.DEPTH_COMPONENT24 or 0x81A6, min_filter=GL.NEAREST, mag_filter=GL.NEAREST,
         wrap_s=GL.CLAMP_TO_EDGE, wrap_t=GL.CLAMP_TO_EDGE,
     })
     if maskTexture and depthTexture then
-        maskFBO = gl.CreateFBO({color0=maskTexture, depth=depthTexture})
+        maskFBO = glCreateFBO({color0=maskTexture, depth=depthTexture})
     end
-    if not maskFBO or not gl.IsValidFBO(maskFBO) then
+    if not maskFBO or not glIsValidFBO(maskFBO) then
         releaseTargets()
         failedWidth,failedHeight = width,height
-        Spring.Echo('[House icon holograms] Contour framebuffer unavailable; retaining the original hologram material.')
+        spEcho('[House icon holograms] Contour framebuffer unavailable; retaining the original hologram material.')
         return false
     end
     failedWidth,failedHeight = nil,nil
@@ -137,20 +206,20 @@ function gadget:ViewResize()
 end
 
 local function emit(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3)
-    gl.TexCoord(0,0); gl.Vertex(x0,y0,z0)
-    gl.TexCoord(0,1); gl.Vertex(x1,y1,z1)
-    gl.TexCoord(1,1); gl.Vertex(x2,y2,z2)
-    gl.TexCoord(1,0); gl.Vertex(x3,y3,z3)
+    glTexCoord(0,0); glVertex(x0,y0,z0)
+    glTexCoord(0,1); glVertex(x1,y1,z1)
+    glTexCoord(1,1); glVertex(x2,y2,z2)
+    glTexCoord(1,0); glVertex(x3,y3,z3)
 end
 
 local function bodyParts(id, names)
     local parts = {}
     for piece in tostring(names):gmatch('%d+') do
         local index = tonumber(piece)
-        local info = Spring.GetUnitPieceInfo(id,index)
+        local info = spGetUnitPieceInfo(id,index)
         local encoded = info and bodies[info.name:lower()]
         if encoded then
-            local matrix = {Spring.GetUnitPieceMatrix(id,index)}
+            local matrix = {spGetUnitPieceMatrix(id,index)}
             local grid = mesh.body(encoded,info)
             if grid and #matrix == 16 then
                 parts[#parts+1] = {grid=grid, matrix=matrix}
@@ -182,7 +251,7 @@ local function buildList(id, source, isBody)
                     else emit(x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3) end
                 end
             end
-            gl.BeginEnd(GL.QUADS, mesh.surface, part.grid, writer)
+            glBeginEnd(GL.QUADS, mesh.surface, part.grid, writer)
         end
     end)
 end
@@ -191,7 +260,7 @@ function gadget:UnitCreated(id, defID)
     if houseDefs[defID] then houses[id] = defID end
 end
 function gadget:UnitEnteredLos(id, team, allyTeam, defID)
-    self:UnitCreated(id, defID or Spring.GetUnitDefID(id))
+    self:UnitCreated(id, defID or spGetUnitDefID(id))
 end
 function gadget:UnitDestroyed(id)
     restore(id); forget(id); houses[id] = nil
@@ -200,48 +269,48 @@ function gadget:UnitLeftLos(id) restore(id) end
 
 function gadget:Initialize()
     if not (gl.CreateShader and Spring.UnitIconSetDraw and Spring.IsUnitIcon) then
-        Spring.Echo('[House icon holograms] Disabled: requires gl.CreateShader, Spring.UnitIconSetDraw and Spring.IsUnitIcon')
+        spEcho('[House icon holograms] Disabled: requires gl.CreateShader, Spring.UnitIconSetDraw and Spring.IsUnitIcon')
         gadgetHandler:RemoveGadget(self); return
     end
-    shader = gl.CreateShader({
+    shader = glCreateShader({
         vertex = VFS.LoadFile(shaderDir .. 'house.vert'),
         fragment = VFS.LoadFile(shaderDir .. 'house.frag'),
     })
     if not shader then
-        Spring.Echo('[House icon holograms] Shader failed:', gl.GetShaderLog() or '')
+        spEcho('[House icon holograms] Shader failed:', glGetShaderLog() or '')
         gadgetHandler:RemoveGadget(self); return
     end
     -- The contour is an enhancement: its shader or framebuffer support must
     -- never disable the existing wireframe and scanline material.
     if gl.CreateFBO and gl.ActiveFBO and gl.CopyToTexture and gl.IsValidFBO
         and gl.CreateTexture and gl.DeleteFBO and gl.DeleteTexture and Spring.GetViewGeometry then
-        contourShader = gl.CreateShader({
+        contourShader = glCreateShader({
             vertex = VFS.LoadFile(shaderDir .. 'contour.vert'),
             fragment = VFS.LoadFile(shaderDir .. 'contour.frag'),
             uniformInt = {buildingMask=0, resolvedDepth=1},
         })
         if not contourShader then
-            Spring.Echo('[House icon holograms] Contour shader failed; retaining the original hologram material:', gl.GetShaderLog() or '')
+            spEcho('[House icon holograms] Contour shader failed; retaining the original hologram material:', glGetShaderLog() or '')
         end
     else
-        Spring.Echo('[House icon holograms] Contour APIs unavailable; retaining the original hologram material.')
+        spEcho('[House icon holograms] Contour APIs unavailable; retaining the original hologram material.')
     end
-    timeUniform = gl.GetUniformLocation(shader,'time')
-    selectedUniform = gl.GetUniformLocation(shader,'selected')
-    keyUniform = gl.GetUniformLocation(shader,'buildingKey')
-    maskPassUniform = gl.GetUniformLocation(shader,'maskPass')
-    if contourShader then originUniform = gl.GetUniformLocation(contourShader,'viewportOrigin') end
-    for _, id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id, Spring.GetUnitDefID(id)) end
+    timeUniform = glGetUniformLocation(shader,'time')
+    selectedUniform = glGetUniformLocation(shader,'selected')
+    keyUniform = glGetUniformLocation(shader,'buildingKey')
+    maskPassUniform = glGetUniformLocation(shader,'maskPass')
+    if contourShader then originUniform = glGetUniformLocation(contourShader,'viewportOrigin') end
+    for _, id in ipairs(spGetAllUnits()) do self:UnitCreated(id, spGetUnitDefID(id)) end
 end
 
 local function selectedHosts()
     local hosts = {}
-    if Spring.GetSpectatingState() or not Spring.GetPlayerRulesParam then return hosts end
-    local player = Spring.GetMyPlayerID()
-    local team = Spring.GetMyTeamID()
-    for _, id in ipairs(Spring.GetSelectedUnits()) do
-        if Spring.GetUnitTeam(id) == team then
-            local host = Spring.GetPlayerRulesParam(player,hostRule .. id)
+    if spGetSpectatingState() or not Spring.GetPlayerRulesParam then return hosts end
+    local player = spGetMyPlayerID()
+    local team = spGetMyTeamID()
+    for _, id in ipairs(spGetSelectedUnits()) do
+        if spGetUnitTeamCached(id) == team then
+            local host = spGetPlayerRulesParam(player,hostRule .. id)
             if host then hosts[host] = true end
         end
     end
@@ -250,24 +319,24 @@ end
 
 function gadget:DrawWorldPreUnit()
     visible = {}
-    if not shader or Spring.GetConfigInt('MosaicHouseHolograms',1) == 0 or Spring.IsGUIHidden() then
+    if not shader or spGetConfigInt('MosaicHouseHolograms',1) == 0 or spIsGUIHidden() then
         for id in pairs(suppressed) do restore(id) end
         return
     end
-    local _, fullView = Spring.GetSpectatingState()
-    local allyTeam, active = Spring.GetMyAllyTeamID(), {}
+    local _, fullView = spGetSpectatingState()
+    local allyTeam, active = spGetMyAllyTeamID(), {}
     local grids = GG.HouseIconShadowGrids or {}
     local buildBudget = 3
     for id, defID in pairs(houses) do
-        if not Spring.ValidUnitID(id) then
+        if not spValidUnitIDCached(id) then
             self:UnitDestroyed(id)
-        elseif Spring.IsUnitIcon(id) and Spring.IsUnitInView(id) and
-            not Spring.GetUnitIsCloaked(id) and not Spring.GetUnitNoDraw(id) then
-            local los = Spring.GetUnitLosState(id, allyTeam)
+        elseif spIsUnitIcon(id) and spIsUnitInView(id) and
+            not spGetUnitIsCloaked(id) and not spGetUnitNoDraw(id) then
+            local los = spGetUnitLosState(id, allyTeam)
             if fullView or (los and los.los) then
                 local isBody = standalone[defID]
                 local source = grids[id]
-                if isBody then source = Spring.GetUnitRulesParam(id,'house_icon_bodies') end
+                if isBody then source = spGetUnitRulesParam(id,'house_icon_bodies') end
                 local entry = cached[id]
                 if entry and entry.source ~= source then forget(id); entry = nil end
                 if not entry and source and (isBody or #source.columns > 0) and buildBudget > 0 then
@@ -279,7 +348,7 @@ function gadget:DrawWorldPreUnit()
                     active[id] = true
                     visible[#visible+1] = id
                     if not suppressed[id] then
-                        Spring.UnitIconSetDraw(id,false); suppressed[id] = true
+                        spUnitIconSetDraw(id,false); suppressed[id] = true
                     end
                 end
             end
@@ -290,70 +359,70 @@ function gadget:DrawWorldPreUnit()
 end
 
 local function drawGeometry(selected, maskPass)
-    gl.UseShader(shader)
-    gl.Uniform(timeUniform,Spring.GetGameSeconds())
-    gl.Uniform(maskPassUniform,maskPass)
+    glUseShader(shader)
+    glUniform(timeUniform,spGetGameSeconds())
+    glUniform(maskPassUniform,maskPass)
     for _, id in ipairs(visible) do
-        local x,y,z = Spring.GetUnitBasePosition(id)
-        local front,up,right = Spring.GetUnitVectors(id)
+        local x,y,z = spGetUnitBasePosition(id)
+        local front,up,right = spGetUnitVectors(id)
         local entry = cached[id]
         if entry and x and front and up and right then
-            gl.Uniform(selectedUniform,selected[id] and 1 or 0)
+            glUniform(selectedUniform,selected[id] and 1 or 0)
             -- RGB8 exactly stores a 24-bit identity. Every piece uses the same
             -- key, so even overlapping standalone bodies have one contour.
             local key = id + 1
-            gl.Uniform(keyUniform,(key % 256)/255,(math.floor(key/256) % 256)/255,
-                (math.floor(key/65536) % 256)/255)
-            gl.PushMatrix()
-            gl.MultMatrix(-right[1],-right[2],-right[3],0, up[1],up[2],up[3],0,
+            glUniform(keyUniform,(key % 256)/255,(mathFloor(key/256) % 256)/255,
+                (mathFloor(key/65536) % 256)/255)
+            glPushMatrix()
+            glMultMatrix(-right[1],-right[2],-right[3],0, up[1],up[2],up[3],0,
                 front[1],front[2],front[3],0, x,y,z,1)
-            gl.CallList(entry.list)
-            gl.PopMatrix()
+            glCallList(entry.list)
+            glPopMatrix()
         end
     end
 end
 
 local function drawMask(selected)
-    gl.DepthTest(GL.LEQUAL); gl.DepthMask(true); gl.Culling(GL.BACK)
-    gl.Blending(false); gl.AlphaTest(false); gl.ColorMask(true,true,true,true)
-    gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
+    glDepthTest(GL.LEQUAL); glDepthMask(true); glCulling(GL.BACK)
+    glBlending(false); glAlphaTest(false); glColorMask(true,true,true,true)
+    glClear(GL.COLOR_BUFFER_BIT,0,0,0,0)
     drawGeometry(selected,1)
 end
 
 function gadget:DrawWorld()
     if #visible == 0 then return end
-    gl.PushAttrib(GL.ALL_ATTRIB_BITS)
-    gl.Scissor(false)
+    glPushAttrib(GL.ALL_ATTRIB_BITS)
+    glScissor(false)
     -- Keep the main framebuffer's depth untouched. This private copy both
     -- hides houses behind the scene and resolves occlusion among their pieces.
     local selected = selectedHosts()
     if maskFBO then
-        gl.CopyToTexture(depthTexture,0,0,viewX,viewY,viewWidth,viewHeight)
-        gl.Texture(false)
-        gl.ActiveFBO(maskFBO,drawMask,selected)
+        glCopyToTexture(depthTexture,0,0,viewX,viewY,viewWidth,viewHeight)
+        glTexture(false)
+        glActiveFBO(maskFBO,drawMask,selected)
     end
     -- Restore the original translucent wireframe, including overlapping
     -- internal edges. Only the private mask resolves self-occlusion.
-    gl.DepthTest(GL.LEQUAL); gl.DepthMask(false); gl.Culling(GL.BACK)
-    gl.Blending(GL.SRC_ALPHA,GL.ONE)
+    glDepthTest(GL.LEQUAL); glDepthMask(false); glCulling(GL.BACK)
+    glBlending(GL.SRC_ALPHA,GL.ONE)
     drawGeometry(selected,0)
     if maskFBO then
-        gl.DepthTest(false); gl.DepthMask(false); gl.Culling(false)
-        gl.Blending(GL.SRC_ALPHA,GL.ONE)
-        gl.UseShader(contourShader)
-        gl.Uniform(originUniform,viewX,viewY)
-        gl.Texture(0,maskTexture)
-        gl.Texture(1,depthTexture)
-        gl.TexRect(-1,-1,1,1)
-        gl.Texture(1,false)
-        gl.Texture(0,false)
+        glDepthTest(false); glDepthMask(false); glCulling(false)
+        glBlending(GL.SRC_ALPHA,GL.ONE)
+        glUseShader(contourShader)
+        glUniform(originUniform,viewX,viewY)
+        glTexture(0,maskTexture)
+        glTexture(1,depthTexture)
+        glTexRect(-1,-1,1,1)
+        glTexture(1,false)
+        glTexture(0,false)
     end
-    gl.UseShader(0); gl.PopAttrib()
+    glUseShader(0); glPopAttrib()
 end
 function gadget:Shutdown()
     for id in pairs(suppressed) do restore(id) end
     for id in pairs(cached) do forget(id) end
     releaseTargets()
-    if shader then gl.DeleteShader(shader); shader=nil end
-    if contourShader then gl.DeleteShader(contourShader); contourShader=nil end
+    if shader then glDeleteShader(shader); shader=nil end
+    if contourShader then glDeleteShader(contourShader); contourShader=nil end
 end

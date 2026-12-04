@@ -13,9 +13,14 @@ end
 
 if (gadgetHandler:IsSyncedCode()) then
 
+    -- Cache API functions used by callbacks in this scope.
+    local spDestroyUnit = Spring.DestroyUnit
+    local spGetUnitIsDead = Spring.GetUnitIsDead
+    local spValidUnitID = Spring.ValidUnitID
+
     local function doesUnitExistAlive(id)
-        return id ~= nil and Spring.ValidUnitID(id) == true
-            and Spring.GetUnitIsDead(id) == false
+        return id ~= nil and spValidUnitID(id) == true
+            and spGetUnitIsDead(id) == false
     end
 
     if not GG.mortallyDependant then GG.mortallyDependant = {} end
@@ -30,7 +35,7 @@ if (gadgetHandler:IsSyncedCode()) then
                         GG.SafehouseTrace.Removal(dependent.id,"dependency_destroyed",{dependency=unitID,
                             self_destruct=dependent.boolSelfDestruct,reclaimed=dependent.boolReclaimed})
                     end
-                    Spring.DestroyUnit(dependent.id, dependent.boolSelfDestruct, dependent.boolReclaimed)
+                    spDestroyUnit(dependent.id, dependent.boolSelfDestruct, dependent.boolReclaimed)
                 end
             end
             GG.mortallyDependant[unitID] = nil --consumed
@@ -38,7 +43,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
         if GG.houseHasSafeHouseTable[unitID] then
             if doesUnitExistAlive(GG.houseHasSafeHouseTable[unitID] ) then
-                Spring.DestroyUnit( GG.houseHasSafeHouseTable[unitID], true, false)
+                spDestroyUnit( GG.houseHasSafeHouseTable[unitID], true, false)
                 GG.houseHasSafeHouseTable[unitID] = nil
             end
         end

@@ -23,6 +23,15 @@ if (gadgetHandler:IsSyncedCode()) then
     -- Static lamps must also reach late joiners and survive an unsynced reload.
     _G.ObjectiveRadiancePieces = objectiveRadiancePieces
 
+    -- Cache API functions used by callbacks in this scope.
+    local spGetAllUnits = Spring.GetAllUnits
+    local spGetGameFrame = Spring.GetGameFrame
+    local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+    local spGetMyTeamID = Spring.GetMyTeamID
+    local spGetUnitDefID = Spring.GetUnitDefID
+    local spSetUnitNoDraw = Spring.SetUnitNoDraw
+    local tableRemove = table.remove
+
     function GG.SetObjectiveRadiancePieceVisible(unitID, pieceID, visible, mode, preset)
         if not unitID or not pieceID then return end
         local pieces = objectiveRadiancePieces[unitID]
@@ -34,7 +43,7 @@ if (gadgetHandler:IsSyncedCode()) then
             mode=mode or 'diffuse'
             local previous=pieces[pieceID]
             if previous and previous.mode==mode and previous.preset==preset then return end
-            pieces[pieceID] = {piece=pieceID,mode=mode,preset=preset,born=Spring.GetGameFrame()}
+            pieces[pieceID] = {piece=pieceID,mode=mode,preset=preset,born=spGetGameFrame()}
         else
             if not pieces or not pieces[pieceID] then return end
             pieces[pieceID] = nil
@@ -51,10 +60,10 @@ if (gadgetHandler:IsSyncedCode()) then
 
     function gadget:PlayerChanged(playerID)
         if Spring.GetMyAllyTeamID then
-            myAllyTeamID = Spring.GetMyAllyTeamID()
+            myAllyTeamID = spGetMyAllyTeamID()
         end
         if Spring.GetMyTeamID then
-            myTeam = Spring.GetMyTeamID()
+            myTeam = spGetMyTeamID()
         end
     end
 
@@ -75,9 +84,9 @@ if (gadgetHandler:IsSyncedCode()) then
     end
 
     function reRegisterAllAlreadyExistingUnits()
-        local allUnits = Spring.GetAllUnits()
+        local allUnits = spGetAllUnits()
         for _,id in pairs(allUnits) do
-            unitDefID = Spring.GetUnitDefID(id) 
+            unitDefID = spGetUnitDefID(id)
             if neonHologramTypeTable[unitDefID] then
                 registerUnitIfHolo(id, unitDefID)
             end
@@ -89,7 +98,7 @@ if (gadgetHandler:IsSyncedCode()) then
         if not GG.VisibleUnitPieceUpateStates then GG.VisibleUnitPieceUpateStates = {} end
 
         if Spring.GetMyTeamID then
-            myTeam = Spring.GetMyTeamID () 
+            myTeam = spGetMyTeamID ()
         end
        reRegisterAllAlreadyExistingUnits()
     end
@@ -99,7 +108,7 @@ if (gadgetHandler:IsSyncedCode()) then
     _G.NeonHologramUnits = neonUnitDataTransfer
     function registerUnitIfHolo(unitID, unitDefID)
          if neonHologramTypeTable[unitDefID] and not neonUnitDataTransfer[unitID] then
-            Spring.SetUnitNoDraw(unitID, true)     
+            spSetUnitNoDraw(unitID, true)
 
             allNeonUnits[#allNeonUnits + 1]= unitID
             neonUnitDataTransfer[unitID] = unitDefID
@@ -173,7 +182,7 @@ if (gadgetHandler:IsSyncedCode()) then
             SendToUnsynced("unsetUnitNeonLuaDraw", unitID)
             for i=#allNeonUnits, 1, -1 do
                 if allNeonUnits[i] == unitID then
-                    table.remove(allNeonUnits, i)
+                    tableRemove(allNeonUnits, i)
                 end
             end
         end
@@ -228,12 +237,33 @@ else -- unsynced
     local rainPercent = 0.0
     local boolRainyArea = false
 -------------------------------------------------------------------------------------
+-- Cache API functions used by callbacks in this scope.
+local mathCeil = math.ceil
+local mathFloor = math.floor
+local mathMax = math.max
+local mathMin = math.min
+local spEcho = Spring.Echo
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetGameFrameCached = Spring.GetGameFrame
+local spGetGameSeconds = Spring.GetGameSeconds
+local spGetMyAllyTeamIDCached = Spring.GetMyAllyTeamID
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetViewGeometry = Spring.GetViewGeometry
+local spValidUnitID = Spring.ValidUnitID
+local stringByte = string.byte
+local stringFormat = string.format
+local stringLen = string.len
+
 local function getDayTime()
     local morningOffset = (DAYLENGTH / 2)
-    local Frame = (Spring.GetGameFrame() + morningOffset) % DAYLENGTH
+    local Frame = (spGetGameFrameCached() + morningOffset) % DAYLENGTH
     local percent = Frame / DAYLENGTH
-    local hours = math.floor((Frame / DAYLENGTH) * 24)
-    local minutes = math.ceil((((Frame / DAYLENGTH) * 24) - hours) * 60)
+    local hours = mathFloor((Frame / DAYLENGTH) * 24)
+    local minutes = mathCeil((((Frame / DAYLENGTH) * 24) - hours) * 60)
     local seconds = 60 - ((24 * 60 * 60 - (hours * 60 * 60) - (minutes * 60)) % 60)
     return hours, minutes, seconds, percent
 end
@@ -241,10 +271,10 @@ end
 local function getDetermenisticHash()
   local accumulated = 0
   local mapName = Game.mapName
-  local mapNameLength = string.len(mapName)
+  local mapNameLength = stringLen(mapName)
 
   for i=1, mapNameLength do
-    accumulated = accumulated + string.byte(mapName,i)
+    accumulated = accumulated + stringByte(mapName,i)
   end
 
   accumulated = accumulated + Game.mapSizeX
@@ -258,10 +288,10 @@ end
 
 local function getDayTime()
     local morningOffset = (DAYLENGTH / 2)
-    local Frame = (Spring.GetGameFrame() + morningOffset) % DAYLENGTH
+    local Frame = (spGetGameFrameCached() + morningOffset) % DAYLENGTH
     local percent = Frame / DAYLENGTH
-    local hours = math.floor((Frame / DAYLENGTH) * 24)
-    local minutes = math.ceil((((Frame / DAYLENGTH) * 24) - hours) * 60)
+    local hours = mathFloor((Frame / DAYLENGTH) * 24)
+    local minutes = mathCeil((((Frame / DAYLENGTH) * 24) - hours) * 60)
     local seconds = 60 - ((24 * 60 * 60 - (hours * 60 * 60) - (minutes * 60)) % 60)
     return hours, minutes, seconds, percent
 end
@@ -277,7 +307,7 @@ local function isRaining()
         return false
     end
 
-    local gameFrames = Spring.GetGameFrame()
+    local gameFrames = spGetGameFrameCached()
     local dayNr = gameFrames / DAYLENGTH
 
     return dayNr % 3 < 1.0 and (hours > 18 or hours < 7)
@@ -285,27 +315,27 @@ end
 
 local function CanDoBloom()
   if (not canCTT) then
-    Spring.Echo("blur api: your hardware is missing the necessary CopyToTexture feature")
+    spEcho("blur api: your hardware is missing the necessary CopyToTexture feature")
     return false
   end
 
   if (not canRTT) then
-    Spring.Echo("blur api: your hardware is missing the necessary RenderToTexture feature")
+    spEcho("blur api: your hardware is missing the necessary RenderToTexture feature")
     return false
   end
 
   if (not canShader) then
-    Spring.Echo("blur api: your hardware does not support shaders")
+    spEcho("blur api: your hardware does not support shaders")
     return false
   end
 
   if (not canFBO) then
-    Spring.Echo("blur api: your hardware does not fbo textures")
+    spEcho("blur api: your hardware does not fbo textures")
     return false
   end
 
   if (not NON_POWER_OF_TWO) then
-    Spring.Echo("blur api: your hardware does not non-2^n-textures")
+    spEcho("blur api: your hardware does not non-2^n-textures")
     return false
   end
 
@@ -316,8 +346,8 @@ end
 --Glow Reflection etc.
 --Execution of the shader
     function gadget:ViewResize() --TODO test/assert
-        Spring.Echo("View Resize event")
-    	vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
+        spEcho("View Resize event")
+        vsx, vsy, vpx, vpy = spGetViewGeometry()
         if screentex ~= nil then 
             glDeleteTexture(screentex)
         end
@@ -421,10 +451,10 @@ end
 
     local function updateRainPercent()
         if isRaining() == true   then--isRaining() then
-            rainPercent = math.min(1.0, rainPercent + 0.0002)
+            rainPercent = mathMin(1.0, rainPercent + 0.0002)
             --Spring.Echo("Rainvalue:".. rainPercent)
         else
-            rainPercent = math.max(0.0, rainPercent - 0.0001)
+            rainPercent = mathMax(0.0, rainPercent - 0.0001)
             --Spring.Echo("Rainvalue:".. rainPercent)
         end
         rainPercent = 1.0
@@ -434,15 +464,15 @@ end
     -- Stationary parade projections must obey their own LOS, not their source
     -- truck's visibility. The same gate feeds both rendering and cascade light.
     local function neonVisible(unitID)
-        if not Spring.ValidUnitID(unitID) or Spring.GetUnitIsDead(unitID) then return false end
+        if not spValidUnitID(unitID) or spGetUnitIsDead(unitID) then return false end
         -- One gate hides commercial ads and their radiance during the parade.
         -- Keep receiving piece updates so restoration uses the live animation.
-        if Spring.GetUnitRulesParam(unitID, "city_parade_hide_commercial") == 1 then return false end
+        if spGetUnitRulesParam(unitID, "city_parade_hide_commercial") == 1 then return false end
         local def = UnitDefs[UnitUnitDefIDMap[unitID]]
         if def and (def.customParams or {}).parade_hologram then
-            if Spring.GetUnitIsCloaked(unitID) then return false end
-            local _, fullView = Spring.GetSpectatingState()
-            local los = Spring.GetUnitLosState(unitID, Spring.GetMyAllyTeamID())
+            if spGetUnitIsCloaked(unitID) then return false end
+            local _, fullView = spGetSpectatingState()
+            local los = spGetUnitLosState(unitID, spGetMyAllyTeamIDCached())
             return fullView or (los and los.los) or false
         end
         return true
@@ -490,7 +520,7 @@ end
         gadgetHandler:AddSyncAction("unsetUnitNeonLuaDraw", unsetUnitNeonLuaDraw) --TODO debug
         gadgetHandler:AddSyncAction("setObjectiveRadiancePiece", setObjectiveRadiancePiece)
         gadgetHandler:AddSyncAction("unsetObjectiveRadianceUnit", unsetObjectiveRadianceUnit)
-		frameGameStart = Spring.GetGameFrame()+1
+		frameGameStart = spGetGameFrameCached()+1
 
 
 
@@ -506,7 +536,7 @@ end
                     [5] = afterglowbuffertex
                 },       
             uniform = {
-                time =  Spring.GetGameSeconds(),
+                time =  spGetGameSeconds(),
                 timepercent = 0.5,
                 rainPercent= 0
             },     
@@ -528,7 +558,7 @@ end
 
         boolActivated = neonHologramShader:Initialize()
         if not boolActivated then 
-                Spring.Echo("NeonShader:: did not compile")
+                spEcho("NeonShader:: did not compile")
                 gadgetHandler:RemoveGadget(self)
                 return 
         end
@@ -538,7 +568,7 @@ end
             return 
         end
 
-       Spring.Echo("NeonShader:: did compile")
+       spEcho("NeonShader:: did compile")
     end
 
     local holoDefIDTypeIDMap = {}
@@ -583,8 +613,8 @@ end
                --neonHologramShader:SetUniformFloatArray("vCamPositionWorld", {cx,cy,cz} )
                 -- No viewport/rain uniform writes: their corresponding shader
                 -- expressions are currently unused (GLSL removes the uniforms).
-                local cx,cy,cz  = Spring.GetCameraPosition()
-                local timeSeconds = Spring.GetGameSeconds()
+                local cx,cy,cz  = spGetCameraPosition()
+                local timeSeconds = spGetGameSeconds()
                 local _,_,_, timepercent = getDayTime()
  
 
@@ -598,8 +628,8 @@ end
                         local timePercentOffset = (timepercent + (unitID/DAYLENGTH))%1.0
                         --local distToCam = math.sqrt((cx-x)^2 * (cy -y)^2 + (cz-z)^2)
                         --if distToCam < 3000 then
-                            glTexture(0, string.format("%%%d:0", unitDefID))
-                            glTexture(1, string.format("%%%d:1", unitDefID))
+                            glTexture(0, stringFormat("%%%d:0", unitDefID))
+                            glTexture(1, stringFormat("%%%d:1", unitDefID))
                             neonHologramShader:SetUniformInt("typeDefID",  holoDefIDTypeIDMap[unitDefID])                        
                             neonHologramShader:SetUniformFloat("unitCenterPosition", x, y, z)                       
                             neonHologramShader:SetUniformFloat("timepercent",  timePercentOffset)
@@ -658,7 +688,7 @@ end
     end
 
     function gadget:Shutdown()
-        Spring.Echo("NeonShader:: shutting down gadget")
+        spEcho("NeonShader:: shutting down gadget")
         boolActivated = false
         if neonHologramShader then
             neonHologramShader:Finalize()

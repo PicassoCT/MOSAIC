@@ -18,22 +18,27 @@ function gadget:Initialize()
         end
     end
 end
+-- Cache API functions used by callbacks in this scope.
+local mathMax = math.max
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitPosition = Spring.GetUnitPosition
+
 function gadget:UnitDamaged(id, def, team, damage)
     if not damage or damage <= 0 then return end
-    local x, _, z = Spring.GetUnitPosition(id)
+    local x, _, z = spGetUnitPosition(id)
     if x then GG.CityAreaState:ReportIncident(x, z, damage) end
 end
 function gadget:ProjectileCreated(projectile, owner, weapon)
     if not watched[weapon] or not owner then return end
-    local frame = Spring.GetGameFrame()
+    local frame = spGetGameFrame()
     if frame < (lastShot[owner] or -1) then return end
     lastShot[owner] = frame + 15
-    local x, _, z = Spring.GetUnitPosition(owner)
+    local x, _, z = spGetUnitPosition(owner)
     if x then GG.CityAreaState:ReportIncident(x, z, 0) end
 end
 function gadget:Explosion(weapon, x, y, z)
     if watched[weapon] then
-        GG.CityAreaState:ReportIncident(x, z, 0, math.max(config.dangerRadius, WeaponDefs[weapon].damageAreaOfEffect or 0))
+        GG.CityAreaState:ReportIncident(x, z, 0, mathMax(config.dangerRadius, WeaponDefs[weapon].damageAreaOfEffect or 0))
     end
     return false
 end

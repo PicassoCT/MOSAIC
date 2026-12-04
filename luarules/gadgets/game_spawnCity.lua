@@ -65,11 +65,34 @@ innerCityDim.x, innerCityDim.y, innerCityDim.z = GameConfig.city.buildings.sizeX
 local BuildingPlaceTable = makeTable(false, math.ceil(Game.mapSizeX / houseStreetDim.x), math.ceil(Game.mapSizeZ / houseStreetDim.z)) -- SizeOf Map/Divide by Size of Building
 local RouteTabel = GG.RouteTable or {}
 local occupiedGrid = {}
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathCeil = math.ceil
+local mathFloor = math.floor
+local mathMax = math.max
+local mathMin = math.min
+local mathRandom = math.random
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGameRulesParam = Spring.GetGameRulesParam
+local spGetUnitBuildFacing = Spring.GetUnitBuildFacing
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spIsCheatingEnabled = Spring.IsCheatingEnabled
+local spSetGameRulesParam = Spring.SetGameRulesParam
+local spSetUnitHealth = Spring.SetUnitHealth
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitTooltip = Spring.SetUnitTooltip
+local tableRemove = table.remove
+local tableSort = table.sort
+
 local function gameRule(name)
-    return Spring.GetGameRulesParam and Spring.GetGameRulesParam(name)
+    return Spring.GetGameRulesParam and spGetGameRulesParam(name)
 end
 local function unitRule(id, name)
-    return Spring.GetUnitRulesParam and Spring.GetUnitRulesParam(id, name)
+    return Spring.GetUnitRulesParam and spGetUnitRulesParam(id, name)
 end
 local generation = GG.CityGenerationState or {
     consumed=gameRule("mosaic_city_initial_plots") or 0, seen={},
@@ -80,13 +103,13 @@ if not generation.target and GameConfig.city.population then
     generation.target=math.max(0,GameConfig.city.population.buildings-1)
 end
 local boolInitialized = generation.complete or false
-local function plotKey(x,z) return math.floor(x+0.5)..":"..math.floor(z+0.5) end
+local function plotKey(x,z) return mathFloor(x+0.5)..":"..math.floor(z+0.5) end
 local function remainingPlots()
-    return math.max(0, generation.target-generation.consumed)
+    return mathMax(0, generation.target-generation.consumed)
 end
 local function publishGeneration()
-    Spring.SetGameRulesParam("mosaic_city_initial_plots", generation.consumed)
-    Spring.SetGameRulesParam("mosaic_city_spawn_complete", boolInitialized and 1 or 0, {public=true})
+    spSetGameRulesParam("mosaic_city_initial_plots", generation.consumed)
+    spSetGameRulesParam("mosaic_city_spawn_complete", boolInitialized and 1 or 0, {public=true})
     GG.CitySpawnComplete = boolInitialized
 end
 
@@ -127,7 +150,7 @@ allreadyRegistredBuilding = {}
 function registerManuallyPlacedHouses(frame)   
     --echo("Manual registering placed houses called " ..frame)   
     counter = 0
-    foreach(Spring.GetAllUnits(),
+    foreach(spGetAllUnits(),
             function(id)
                 local defID = spGetUnitDefID(id)
                 if isCityHouse(defID) and not GG.CityConstructionSites[id]
@@ -161,7 +184,7 @@ local function removeCityRoute(id)
     RouteTabel[id] = nil
     for _, route in pairs(RouteTabel) do
         for i = #route, 1, -1 do
-            if route[i] == id then table.remove(route, i) end
+            if route[i] == id then tableRemove(route, i) end
         end
     end
 end
@@ -175,7 +198,7 @@ local function queueDestroyedPlot(id, defID)
     -- Preserve the exact building type, orientation and city plot metadata.
     local plot = reconstruction:Add({x=x, z=z, defID=defID,
         originalUnitID=id, sourceUnitID=id,
-        facing=Spring.GetUnitBuildFacing(id) or 0,
+        facing=spGetUnitBuildFacing(id) or 0,
         data=data or {x=x,z=z}, plan=GG.HouseAsianUnitPlans[id]})
     removeCityRoute(id)
     return plot
@@ -186,7 +209,7 @@ function gadget:UnitCreated(id, defID)
     -- Publish pending construction before the lower-layer placement gadget.
     if GG.CityReconstructionSpawning and isCityHouse(defID) then
         GG.CityConstructionSites[id] = GG.CityReconstructionSpawning
-        Spring.SetUnitRulesParam(id, "city_construction", 1, {public=true})
+        spSetUnitRulesParam(id, "city_construction", 1, {public=true})
     end
 end
 
@@ -219,7 +242,7 @@ function distributedPathValidationComplete(frame, elements)
     oldstartindex = startindex
 
     boolComplete = false
-    startindex = validateBuildSpotsReachable(startindex, math.min(
+    startindex = validateBuildSpotsReachable(startindex, mathMin(
                                                  startindex + elements,
                                                  #BuildingPlaceTable))
     -- echo("Pathingpercentage: ", startindex/((#BuildingPlaceTable)))
@@ -294,7 +317,7 @@ function hasAlreadyBuilding(x,z, range, defID)
         local otherDefID = placed.defID or spGetUnitDefID(id)
         if ruinTypeTable[defID] or ruinTypeTable[otherDefID] then
             local separation = ruinConfig.ruinFootprintSize + ruinConfig.plotClearance
-            if math.abs(dx) < separation and math.abs(dz) < separation then return true end
+            if mathAbs(dx) < separation and mathAbs(dz) < separation then return true end
         end
     end
 
@@ -367,8 +390,8 @@ end
 
 
 function clampCursor(cursor)
-    cursor.x = math.max(1, math.min(cursor.x, math.floor(Game.mapSizeX / houseStreetDim.x)-1))
-    cursor.z = math.max(1, math.min(cursor.z, math.floor(Game.mapSizeZ / houseStreetDim.z)-1))
+    cursor.x = mathMax(1, mathMin(cursor.x, mathFloor(Game.mapSizeX / houseStreetDim.x)-1))
+    cursor.z = mathMax(1, mathMin(cursor.z, mathFloor(Game.mapSizeZ / houseStreetDim.z)-1))
     return cursor
 end
 
@@ -409,7 +432,7 @@ function fromMapCenterOutwards(BuildingPlaceT, startx, startz)
         generation.steps=finiteSteps
         generation.cursor,generation.mirror=cursor,mirror
 
-        dice = math.floor(math.random(5, 31) / 10)
+        dice = mathFloor(mathRandom(5, 31) / 10)
 
         boolNearCityCenter, distanceToCityCenter = isNearCityCenter(cursor.x * houseStreetDim.x, cursor.z*houseStreetDim.z, GameConfig)
         boolMirrorNearCityCenter, mirrorDistanceToCityCenter = isNearCityCenter(mirror.x * houseStreetDim.x, mirror.z*houseStreetDim.z, GameConfig)
@@ -467,7 +490,7 @@ function fromMapCenterOutwards(BuildingPlaceT, startx, startz)
                 else
                     GG.innerCityCenter.x = mirror.x*houseStreetDim.x
                     GG.innerCityCenter.z = mirror.z*houseStreetDim.z
-                    Spring.SetGameRulesParam ( "innerCityCenter", GG.innerCityCenter.x.."|"..GG.innerCityCenter.z ) 
+                    spSetGameRulesParam ( "innerCityCenter", GG.innerCityCenter.x.."|"..GG.innerCityCenter.z )
                     boolMirrorNearCityCenter = true
                 end
              --   echo("Citycenter at:"..GG.innerCityCenter.x .." / "..GG.innerCityCenter.z)
@@ -527,14 +550,14 @@ function spawnInitialHouses(frame)
         if  isMapControlledBuildingPlacement() == false then
         -- spawn Buildings from MapCenter Outwards
         fromMapCenterOutwards(BuildingPlaceTable,
-                              math.ceil(#BuildingPlaceTable/2),
-                              math.ceil(#BuildingPlaceTable[1]/2)
+                              mathCeil(#BuildingPlaceTable/2),
+                              mathCeil(#BuildingPlaceTable[1]/2)
                               )
             boolInitialized = true
             generation.complete = true
             publishGeneration()
             regenerateRoutesTable()
-            Spring.SetGameRulesParam("mosaic_city_spawn_complete", 1, {public = true})
+            spSetGameRulesParam("mosaic_city_spawn_complete", 1, {public = true})
             --echo("spawnInitialHouses: Default Initialization completed")
         else
            conditionalEcho(boolDebug, "ManualPlacementInitialization::Starting")
@@ -543,11 +566,11 @@ function spawnInitialHouses(frame)
            conditionalEcho(boolDebug, "ManualPlacementInitialization::Registering Units manually" ..registeredUnits)
            -- Reconciliation may already have registered every map house.
            -- Readiness depends on the live registry, not additions this frame.
-           boolInitializationPreqrequisitsFullfiled = (next(GG.BuildingTable) ~= nil and Spring.GetGameFrame() > originalGameFrame)
+           boolInitializationPreqrequisitsFullfiled = (next(GG.BuildingTable) ~= nil and spGetGameFrame() > originalGameFrame)
            if not boolInitializationPreqrequisitsFullfiled then return end
            GG.CitySpawnComplete = true
            regenerateRoutesTable()
-           Spring.SetGameRulesParam("mosaic_city_spawn_complete", 1, {public = true})
+           spSetGameRulesParam("mosaic_city_spawn_complete", 1, {public = true})
            boolInitialized = true
            generation.complete = true
            publishGeneration()
@@ -588,7 +611,7 @@ function getCultureDependentDirection(culture, defID)
     if culture == "arabic" then return 0 end
     if defID == houeArabicDefID then return 0 end
     
-    return math.max(1, math.floor(math.random(1, 3)))
+    return mathMax(1, mathFloor(mathRandom(1, 3)))
  end
 
 function spawnUnit(defID, x, z)
@@ -613,7 +636,7 @@ function spawnUnit(defID, x, z)
             GG.HouseAsianUnitPlans[id] = plan
             asianSplit.commit(asianSplitState, plan)
             if Spring.SetUnitRulesParam and plan.group then
-                Spring.SetUnitRulesParam(id, "city_asian_group", plan.group.id)
+                spSetUnitRulesParam(id, "city_asian_group", plan.group.id)
             end
         end
         spSetUnitAlwaysVisible(id, true)
@@ -633,7 +656,7 @@ function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology
         if ruinTypeTable[defID] then return end
     elseif ruinCandidateTypeTable[defID] and #ruinDefIDs > 0
         and cityRuins.ShouldRuin(cityGeography.hash, x, z, cityGeography.latitude, ruinConfig) then
-        local choice = math.floor(cityRuins.PlotRoll(cityGeography.hash + 7919, x, z) * #ruinDefIDs) + 1
+        local choice = mathFloor(cityRuins.PlotRoll(cityGeography.hash + 7919, x, z) * #ruinDefIDs) + 1
         defID = ruinDefIDs[choice]
     end
     local offset = {xRandOffset = 0, zRandOffset = 0}
@@ -641,8 +664,8 @@ function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology
          offset = getCultureDependantRandomOffsets(GameConfig.game.culture, {x=x, z=z})
 		 if not offset then return end
     end
-    local spawnX = x + math.random(-1 * offset.xRandOffset, offset.xRandOffset)
-    local spawnZ = z + math.random(-1 * offset.zRandOffset, offset.zRandOffset)
+    local spawnX = x + mathRandom(-1 * offset.xRandOffset, offset.xRandOffset)
+    local spawnZ = z + mathRandom(-1 * offset.zRandOffset, offset.zRandOffset)
     if hasAlreadyBuilding(spawnX, spawnZ, 35, defID) then return end
     if generation.running and not validFinalCityPlot(spawnX,spawnZ,isGapFiller) then return end
     local id = spawnUnit(defID, spawnX, spawnZ)
@@ -653,7 +676,7 @@ function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology
         GG.BuildingTable[id] = {x=x,z=z,arcology=reserveArcology or forceArcology or nil,
             gapFiller=isGapFiller or false}
         cityPlotGeometry[id] = {x=spawnX,z=spawnZ,defID=defID}
-        local ix,iz=math.floor(x/houseStreetDim.x+0.5),math.floor(z/houseStreetDim.z+0.5)
+        local ix,iz=mathFloor(x/houseStreetDim.x+0.5),mathFloor(z/houseStreetDim.z+0.5)
         if not isGapFiller then occupiedGrid[plotKey(ix,iz)]=true end
         if not generation.seen[key] then
             generation.seen[key]=true
@@ -662,10 +685,10 @@ function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology
         if reserveArcology then initialArcologyPlots=initialArcologyPlots+1 end
         generation.arcologies=initialArcologyPlots
         if Spring.SetUnitRulesParam then
-            Spring.SetUnitRulesParam(id,"city_plot_x",x,{public=true})
-            Spring.SetUnitRulesParam(id,"city_plot_z",z,{public=true})
-            Spring.SetUnitRulesParam(id,"city_gap_filler",isGapFiller and 1 or 0)
-            Spring.SetUnitRulesParam(id,"city_arcology_plot",(reserveArcology or forceArcology) and 1 or 0)
+            spSetUnitRulesParam(id,"city_plot_x",x,{public=true})
+            spSetUnitRulesParam(id,"city_plot_z",z,{public=true})
+            spSetUnitRulesParam(id,"city_gap_filler",isGapFiller and 1 or 0)
+            spSetUnitRulesParam(id,"city_arcology_plot",(reserveArcology or forceArcology) and 1 or 0)
         end
         if Spring.SetGameRulesParam then publishGeneration() end
         spSetUnitAlwaysVisible(id, true)
@@ -688,20 +711,20 @@ function validFinalCityPlot(x,z,filler)
     local service=GG.CityAddressService
     if service and service.NearestRoad then
         local near=service.NearestRoad(x,z)
-        if near and near.distance<(math.min(rx,rz)+(near.road.width or GameConfig.city.alleys.sizeX)*0.5)^2 then return false end
+        if near and near.distance<(mathMin(rx,rz)+(near.road.width or GameConfig.city.alleys.sizeX)*0.5)^2 then return false end
     end
     return true
 end
 
 -- Reconcile live units without touching their models, health, occupants or plans.
 function reconcileCity()
-    local ids=Spring.GetAllUnits();table.sort(ids)
+    local ids=spGetAllUnits();tableSort(ids)
     local living, count, mainPlots, arcologies = {},0,0,0
     occupiedGrid={}
     for _,id in ipairs(ids) do
         local defID=spGetUnitDefID(id)
         if isCityHouse(defID) and not GG.CityConstructionSites[id] and not GG.CityRubble[id]
-            and (not Spring.GetUnitIsDead or not Spring.GetUnitIsDead(id)) then
+            and (not Spring.GetUnitIsDead or not spGetUnitIsDead(id)) then
             local x,_,z=spGetUnitPosition(id)
             local data=GG.BuildingTable[id] or {}
             data.x=data.x or unitRule(id,"city_plot_x") or x
@@ -732,13 +755,13 @@ function reconcileCity()
     for id in pairs(GG.BuildingTable) do
         if not living[id] then GG.BuildingTable[id]=nil;cityPlotGeometry[id]=nil;allreadyRegistredBuilding[id]=nil end
     end
-    generation.consumed=math.max(generation.consumed,mainPlots)
+    generation.consumed=mathMax(generation.consumed,mainPlots)
     generation.reconciled=true
-    initialArcologyPlots=math.max(initialArcologyPlots,arcologies)
+    initialArcologyPlots=mathMax(initialArcologyPlots,arcologies)
     generation.arcologies=initialArcologyPlots
     -- Every retained plot (also rubble/construction) reserves its grid cell.
     local function reserve(x,z)
-        local ix,iz=math.floor(x/houseStreetDim.x+0.5),math.floor(z/houseStreetDim.z+0.5)
+        local ix,iz=mathFloor(x/houseStreetDim.x+0.5),mathFloor(z/houseStreetDim.z+0.5)
         occupiedGrid[plotKey(ix,iz)]=true
         if BuildingPlaceTable[ix] then BuildingPlaceTable[ix][iz]=false end
     end
@@ -751,25 +774,25 @@ end
 local function reloadCityCommand(_,line)
     local action=(line or ""):match("^%s*(.-)%s*$")
     if action=="status" then
-        Spring.Echo("City: "..(boolInitialized and "complete" or generation.failed and "paused after error" or "generating")
+        spEcho("City: "..(boolInitialized and "complete" or generation.failed and "paused after error" or "generating")
             ..", initial plots="..generation.consumed..", remaining="..remainingPlots())
         return true
     end
-    if action~="" then Spring.Echo("Usage: /luarules cityreload [status]");return true end
-    if not Spring.IsCheatingEnabled() then Spring.Echo("City reload requires /cheat; status is always available.");return true end
+    if action~="" then spEcho("Usage: /luarules cityreload [status]");return true end
+    if not spIsCheatingEnabled() then spEcho("City reload requires /cheat; status is always available.");return true end
     local count=reconcileCity()
     generation.failed=false
     if GG.CityAddressService and GG.CityAddressService.Reconcile then GG.CityAddressService.Reconcile() end
     regenerateRoutesTable()
-    Spring.Echo("City reload: integrated "..count.." buildings; remaining initial plots="..remainingPlots()
+    spEcho("City reload: integrated "..count.." buildings; remaining initial plots="..remainingPlots()
         .."; "..(boolInitialized and "completed city retained" or "unfinished generation will resume"))
     return true
 end
 
 function killAllUnitsAtGamestart()
- foreach(Spring.GetAllUnits(),
+ foreach(spGetAllUnits(),
             function(id) 
-                Spring.DestroyUnit(id, true, true) 
+                spDestroyUnit(id, true, true)
             end)
 end
 
@@ -777,7 +800,7 @@ originalGameFrame = -math.huge
 function gadget:Initialize()
     setupCityReconstruction()
     -- Initialize global tables
-    Spring.Echo(Game.mapName.. " is a map controlled city place map "..toString(isMapControlledBuildingPlacement()))
+    spEcho(Game.mapName.. " is a map controlled city place map "..toString(isMapControlledBuildingPlacement()))
     if not  GG.BuildingTable then  GG.BuildingTable = {} end
     if not  GG.innerCityCenter then  GG.innerCityCenter = {} end
 
@@ -786,22 +809,22 @@ function gadget:Initialize()
     if gadgetHandler.AddChatAction then
         gadgetHandler:AddChatAction("cityreload",reloadCityCommand,"[status]: reconcile existing infrastructure; reload requires cheats")
     end
-    Spring.SetGameRulesParam ( "culture",GameConfig.game.culture )
-    Spring.SetGameRulesParam("mosaic_city_country", cityGeography.country, {public=true})
-    Spring.SetGameRulesParam("mosaic_city_latitude", cityGeography.latitude, {public=true})
-    Spring.SetGameRulesParam("mosaic_city_ruin_chance", cityRuins.Chance(cityGeography.latitude, ruinConfig), {public=true})
+    spSetGameRulesParam ( "culture",GameConfig.game.culture )
+    spSetGameRulesParam("mosaic_city_country", cityGeography.country, {public=true})
+    spSetGameRulesParam("mosaic_city_latitude", cityGeography.latitude, {public=true})
+    spSetGameRulesParam("mosaic_city_ruin_chance", cityRuins.Chance(cityGeography.latitude, ruinConfig), {public=true})
     --killAllUnitsAtGamestart()
-originalGameFrame = Spring.GetGameFrame()
+originalGameFrame = spGetGameFrame()
 end
 
 
 local function setConstructionProgress(id, progress)
-    local hp, maxHP, _, _, previous = Spring.GetUnitHealth(id)
+    local hp, maxHP, _, _, previous = spGetUnitHealth(id)
     if not hp then return end
     -- Construction adds only the health earned by new work; pausing cannot heal
     -- incoming damage and finishing does not wipe out battle damage.
-    local health = math.min(maxHP, hp + maxHP * math.max(0, progress - (previous or 0)))
-    Spring.SetUnitHealth(id, {build=progress, health=health})
+    local health = mathMin(maxHP, hp + maxHP * mathMax(0, progress - (previous or 0)))
+    spSetUnitHealth(id, {build=progress, health=health})
 end
 
 function setupCityReconstruction()
@@ -811,7 +834,7 @@ function setupCityReconstruction()
         retained=reloadSnapshot.Load(Spring)
         if retained and retained.generation then
             generation=retained.generation
-            generation.target=generation.target or math.max(0,GameConfig.city.population.buildings-1)
+            generation.target=generation.target or mathMax(0,GameConfig.city.population.buildings-1)
             generation.running=false
             GG.CityGenerationState=generation
             houseTypeLimitationsTable=generation.houseLimits or houseTypeLimitationsTable
@@ -881,8 +904,8 @@ function setupCityReconstruction()
                 spSetUnitAlwaysVisible(id, true)
                 setCityBuildingBlocking(id)
                 setConstructionProgress(id, 0.01)
-                Spring.SetUnitRulesParam(id, "city_construction", 1, {public=true})
-                Spring.SetUnitTooltip(id, "Construction site — awaiting peaceful completion")
+                spSetUnitRulesParam(id, "city_construction", 1, {public=true})
+                spSetUnitTooltip(id, "Construction site — awaiting peaceful completion")
             elseif rubbleID then
                 setCityBuildingBlocking(rubbleID)
             end
@@ -897,9 +920,9 @@ function setupCityReconstruction()
             GG.CityConstructionSites[id] = nil
             GG.BuildingTable[id] = plot.data
             allreadyRegistredBuilding[id] = true
-            Spring.SetUnitRulesParam(id, "city_construction", 0, {public=true})
-            Spring.SetUnitRulesParam(id, "city_rebuild_progress", 1, {public=true})
-            Spring.SetUnitRulesParam(id, "city_rebuild_paused", 0, {public=true})
+            spSetUnitRulesParam(id, "city_construction", 0, {public=true})
+            spSetUnitRulesParam(id, "city_rebuild_progress", 1, {public=true})
+            spSetUnitRulesParam(id, "city_rebuild_paused", 0, {public=true})
             setConstructionProgress(id, 1)
             -- SetUnitHealth completion need not send UnitFinished on every engine.
             if GG.RefreshCityBuildingMask then GG.RefreshCityBuildingMask(id) end
@@ -908,11 +931,11 @@ function setupCityReconstruction()
         end,
         Publish = function(plot)
             local duration = plot.stage == "rubble" and cfg.decayFrames or cfg.constructionFrames
-            local progress = math.min(1, plot.elapsed / duration)
-            Spring.SetUnitRulesParam(plot.unitID, "city_rebuild_progress", progress, {public=true})
-            Spring.SetUnitRulesParam(plot.unitID, "city_rebuild_paused", plot.paused and 1 or 0, {public=true})
+            local progress = mathMin(1, plot.elapsed / duration)
+            spSetUnitRulesParam(plot.unitID, "city_rebuild_progress", progress, {public=true})
+            spSetUnitRulesParam(plot.unitID, "city_rebuild_paused", plot.paused and 1 or 0, {public=true})
             if plot.stage == "construction" then
-                setConstructionProgress(plot.unitID, math.max(0.01, math.min(0.99, progress)))
+                setConstructionProgress(plot.unitID, mathMax(0.01, mathMin(0.99, progress)))
             end
         end,
     }, retained)
@@ -926,7 +949,7 @@ function gadget:GameFrame(frame)
         generation.running=false
         if not ok then
             generation.failed=true
-            Spring.Echo("City generation paused after error; existing plots retained. Fix the error, then /luarules cityreload: "..tostring(err))
+            spEcho("City generation paused after error; existing plots retained. Fix the error, then /luarules cityreload: "..tostring(err))
         end
     end
     if frame > 0 and frame % 15 == 0 then

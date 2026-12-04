@@ -13,7 +13,10 @@ end
 
 if (not gadgetHandler:IsSyncedCode()) then return end
 
-local function PushCode(self, ...) self[#self + 1] = {Spring.GetGameFrame(), ...} end
+-- Cache API functions used by callbacks in this scope.
+local spGetGameFrame = Spring.GetGameFrame
+
+local function PushCode(self, ...) self[#self + 1] = {spGetGameFrame(), ...} end
 
 
 if GG.ExecuteDelayed == nil then

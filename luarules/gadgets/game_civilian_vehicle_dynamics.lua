@@ -9,9 +9,28 @@ local capturable,boarding = {},{}
 local gaia = Spring.GetGaiaTeamID()
 local private = {private=true}
 local iconDef = UnitDefNames.stealvehicleicon.id
-local function alive(id) return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) end
+-- Cache API functions used by callbacks in this scope.
+local spDestroyUnit = Spring.DestroyUnit
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitSeparation = Spring.GetUnitSeparation
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
+local spSetUnitNeutral = Spring.SetUnitNeutral
+local spSetUnitNoSelect = Spring.SetUnitNoSelect
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spTransferUnit = Spring.TransferUnit
+local spValidUnitID = Spring.ValidUnitID
+local tableSort = table.sort
+
+local function alive(id) return id and spValidUnitID(id) and not spGetUnitIsDead(id) end
 local function sorted(t)
-    local ids={};for id in pairs(t) do ids[#ids+1]=id end;table.sort(ids);return ids
+    local ids={};for id in pairs(t) do ids[#ids+1]=id end;tableSort(ids);return ids
 end
 for id,def in pairs(UnitDefs) do
     carriers[id]=config.models[def.name]
@@ -19,20 +38,20 @@ for id,def in pairs(UnitDefs) do
     local cargo=config.payloadDefaults[def.name]
     if cargo then payloads[id]=config.cargoMass[cargo] end
 end
-local function param(id,key) return Spring.GetUnitRulesParam(id,'vehicle_'..key) end
-local function save(id,key,value) Spring.SetUnitRulesParam(id,'vehicle_'..key,value,private) end
-local function carrier(id) return alive(id) and carriers[Spring.GetUnitDefID(id)] end
-local function stealable(id) return alive(id) and capturable[Spring.GetUnitDefID(id)] end
+local function param(id,key) return spGetUnitRulesParam(id,'vehicle_'..key) end
+local function save(id,key,value) spSetUnitRulesParam(id,'vehicle_'..key,value,private) end
+local function carrier(id) return alive(id) and carriers[spGetUnitDefID(id)] end
+local function stealable(id) return alive(id) and capturable[spGetUnitDefID(id)] end
 local function mark(id)
     while alive(id) do
-        if carriers[Spring.GetUnitDefID(id)] then dirty[id]=true end
-        id=parents[id] or Spring.GetUnitTransporter(id)
+        if carriers[spGetUnitDefID(id)] then dirty[id]=true end
+        id=parents[id] or spGetUnitTransporter(id)
     end
 end
 local function mass(id)
     local result=0
-    for _,child in ipairs(Spring.GetUnitIsTransporting(id) or {}) do
-        local fallback=payloads[Spring.GetUnitDefID(child)]
+    for _,child in ipairs(spGetUnitIsTransporting(id) or {}) do
+        local fallback=payloads[spGetUnitDefID(child)]
         if fallback then result=result+(param(child,'cargo_mass') or fallback)+mass(child) end
     end
     return result
@@ -61,7 +80,7 @@ function api.SetPayload(id,family,variant)
     if not alive(id) or not choices then return end
     local cargo=choices[variant] or 'medium'
     save(id,'cargo_mass',config.cargoMass[cargo])
-    local parent=Spring.GetUnitTransporter(id)
+    local parent=spGetUnitTransporter(id)
     if parent then mark(parent) end
 end
 function api.ScaleSpeed(id,factor)
@@ -72,28 +91,28 @@ function api.ScaleSpeed(id,factor)
     return true
 end
 function api.RequestHijack(id,icon,range)
-    if not stealable(id) or not alive(icon) or Spring.GetUnitDefID(icon)~=iconDef
-        or Spring.GetUnitTeam(id)~=gaia or Spring.GetUnitTeam(icon)==gaia or hijacks[icon]
+    if not stealable(id) or not alive(icon) or spGetUnitDefID(icon)~=iconDef
+        or spGetUnitTeam(id)~=gaia or spGetUnitTeam(icon)==gaia or hijacks[icon]
         or type(range)~='number' or range<=0 then return false end
     hijacks[icon]={id=id,range=range}
     return true
 end
 local function transferCargo(id,team)
-    for _,child in ipairs(Spring.GetUnitIsTransporting(id) or {}) do
-        if alive(child) and payloads[Spring.GetUnitDefID(child)] then
-            if Spring.GetUnitTeam(child)~=team then Spring.TransferUnit(child,team,false) end
-            Spring.SetUnitAlwaysVisible(child,team==gaia)
-            Spring.SetUnitNoSelect(child,true)
+    for _,child in ipairs(spGetUnitIsTransporting(id) or {}) do
+        if alive(child) and payloads[spGetUnitDefID(child)] then
+            if spGetUnitTeam(child)~=team then spTransferUnit(child,team,false) end
+            spSetUnitAlwaysVisible(child,team==gaia)
+            spSetUnitNoSelect(child,true)
             transferCargo(child,team)
         end
     end
 end
 function gadget:Initialize()
     GG.CivilianVehicles=api
-    for _,id in ipairs(Spring.GetAllUnits()) do
-        local def=Spring.GetUnitDefID(id)
+    for _,id in ipairs(spGetAllUnits()) do
+        local def=spGetUnitDefID(id)
         if carriers[def] then dirty[id]=true end
-        if payloads[def] then parents[id]=Spring.GetUnitTransporter(id) end
+        if payloads[def] then parents[id]=spGetUnitTransporter(id) end
     end
 end
 function gadget:UnitCreated(id,def,team,builder)
@@ -121,7 +140,7 @@ function gadget:GameFrame()
     local passengers=boarding;boarding={}
     for _,id in ipairs(sorted(passengers)) do
         local passenger=passengers[id]
-        if alive(id) and alive(passenger) and Spring.GetUnitTeam(id)==Spring.GetUnitTeam(passenger) then
+        if alive(id) and alive(passenger) and spGetUnitTeam(id)==spGetUnitTeam(passenger) then
             local env=Spring.UnitScript.GetScriptEnv(id)
             local pickup=env and ((env.script and env.script.TransportPickup) or env.TransportPickup)
             if pickup then Spring.UnitScript.CallAsUnit(id,pickup,passenger) end
@@ -131,31 +150,31 @@ function gadget:GameFrame()
     for _,icon in ipairs(sorted(requests)) do
         local request=requests[icon]
         local id=request.id
-        local distance=alive(icon) and alive(id) and Spring.GetUnitSeparation(icon,id,true)
-        if distance and distance<=request.range and stealable(id) and Spring.GetUnitTeam(id)==gaia then
-            local team=Spring.GetUnitTeam(icon)
-            Spring.TransferUnit(id,team,false)
-            if alive(id) and Spring.GetUnitTeam(id)==team then
-                Spring.SetUnitNoSelect(id,false)
-                Spring.SetUnitAlwaysVisible(id,false)
-                Spring.SetUnitNeutral(id,false)
+        local distance=alive(icon) and alive(id) and spGetUnitSeparation(icon,id,true)
+        if distance and distance<=request.range and stealable(id) and spGetUnitTeam(id)==gaia then
+            local team=spGetUnitTeam(icon)
+            spTransferUnit(id,team,false)
+            if alive(id) and spGetUnitTeam(id)==team then
+                spSetUnitNoSelect(id,false)
+                spSetUnitAlwaysVisible(id,false)
+                spSetUnitNeutral(id,false)
                 -- Model pieces and attached cargo never get recreated.
                 transferCargo(id,team)
                 if GG.CivilianLife then GG.CivilianLife:Interrupt(id) end
-                Spring.GiveOrderToUnit(id,CMD.STOP,{},{})
+                spGiveOrderToUnit(id,CMD.STOP,{},{})
                 api.ScaleSpeed(id,1)
                 boarding[id]=builders[icon]
-                Spring.DestroyUnit(icon,false,true)
+                spDestroyUnit(icon,false,true)
             end
         end
     end
     local changes=ownership;ownership={}
     for _,id in ipairs(sorted(changes)) do
         if stealable(id) then
-            local team=Spring.GetUnitTeam(id)
+            local team=spGetUnitTeam(id)
             transferCargo(id,team)
-            Spring.SetUnitAlwaysVisible(id,team==gaia)
-            if team~=gaia then Spring.SetUnitNoSelect(id,false) end
+            spSetUnitAlwaysVisible(id,team==gaia)
+            if team~=gaia then spSetUnitNoSelect(id,false) end
             api.ScaleSpeed(id,1)
         end
     end

@@ -52,11 +52,15 @@ if (not gadgetHandler:IsSyncedCode()) then -- unsynced gadget
         end
     end
 
-    function gadget:Initialize()
-        ENVLUT_SAMPLES = Spring.GetConfigInt("ENV_SMPL_NUM", 64)
+    -- Cache API functions used by callbacks in this scope.
+    local spGetConfigInt = Spring.GetConfigInt
+    local spSetConfigInt = Spring.SetConfigInt
 
-        Spring.SetConfigInt("CubeTexGenerateMipMaps", 1)
-        Spring.SetConfigInt("CubeTexSizeReflection", 1024)
+    function gadget:Initialize()
+        ENVLUT_SAMPLES = spGetConfigInt("ENV_SMPL_NUM", 64)
+
+        spSetConfigInt("CubeTexGenerateMipMaps", 1)
+        spSetConfigInt("CubeTexSizeReflection", 1024)
 
         local brdfLutClass = VFS.Include(
                                  "luarules/gadgets/include/GenBrdfLut.lua")

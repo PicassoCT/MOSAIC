@@ -28,10 +28,14 @@ if gadgetHandler:IsSyncedCode() then
         end
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local spGetAllUnits = Spring.GetAllUnits
+    local spGetUnitDefID = Spring.GetUnitDefID
+
     function gadget:Initialize()
         -- Re-register units when LuaRules is reloaded in a running match.
-        for _, unitID in ipairs(Spring.GetAllUnits()) do
-            self:UnitCreated(unitID, Spring.GetUnitDefID(unitID))
+        for _, unitID in ipairs(spGetAllUnits()) do
+            self:UnitCreated(unitID, spGetUnitDefID(unitID))
         end
     end
 
@@ -113,20 +117,48 @@ else
         end
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local glCreateShader = gl and gl.CreateShader
+    local glCulling = gl and gl.Culling
+    local glDeleteShader = gl and gl.DeleteShader
+    local glDepthTest = gl and gl.DepthTest
+    local glGetShaderLog = gl and gl.GetShaderLog
+    local glGetUniformLocation = gl and gl.GetUniformLocation
+    local glPopAttrib = gl and gl.PopAttrib
+    local glPushAttrib = gl and gl.PushAttrib
+    local glTexture = gl and gl.Texture
+    local glUniform = gl and gl.Uniform
+    local glUnitMultMatrix = gl and gl.UnitMultMatrix
+    local glUseShader = gl and gl.UseShader
+    local spEcho = Spring.Echo
+    local spGetAllUnitsCached = Spring.GetAllUnits
+    local spGetCameraPosition = Spring.GetCameraPosition
+    local spGetGameSeconds = Spring.GetGameSeconds
+    local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+    local spGetSpectatingState = Spring.GetSpectatingState
+    local spGetUnitDefIDCached = Spring.GetUnitDefID
+    local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+    local spGetUnitLosState = Spring.GetUnitLosState
+    local spGetUnitRulesParam = Spring.GetUnitRulesParam
+    local spGetUnitTeam = Spring.GetUnitTeam
+    local spIsUnitInView = Spring.IsUnitInView
+    local stringFormat = string.format
+    local tableSort = table.sort
+
     function gadget:Initialize()
         if not useLegacyDrawUnit then
-            iconShader = gl.CreateShader({
+            iconShader = glCreateShader({
                 vertex = VFS.LoadFile("luarules/gadgets/shaders/iconAlpha.vert"),
                 fragment = VFS.LoadFile("luarules/gadgets/shaders/iconAlpha.frag"),
                 uniformInt = { diffuseTex = 0, shadingTex = 1 },
             })
             if iconShader then
                 for _, name in ipairs({"teamColor", "opacity", "time", "glitch", "seed"}) do
-                    uniforms[name] = gl.GetUniformLocation(iconShader, name)
+                    uniforms[name] = glGetUniformLocation(iconShader, name)
                 end
             else
-                Spring.Echo("[Transparent Icon Rendering] Shader failed; using engine models:",
-                    gl.GetShaderLog() or "no shader log")
+                spEcho("[Transparent Icon Rendering] Shader failed; using engine models:",
+                    glGetShaderLog() or "no shader log")
             end
         end
 
@@ -143,14 +175,14 @@ else
         -- Also recover units whose creation messages predate this gadget.
         VFS.Include("scripts/lib_mosaic.lua")
         local iconTypes = getIconTypes(UnitDefs)
-        for _, unitID in ipairs(Spring.GetAllUnits()) do
-            local unitDefID = Spring.GetUnitDefID(unitID)
+        for _, unitID in ipairs(spGetAllUnitsCached()) do
+            local unitDefID = spGetUnitDefIDCached(unitID)
             if iconTypes[unitDefID] then
                 setIconLuaDraw(nil, unitID, unitDefID)
             end
         end
 
-        Spring.Echo(
+        spEcho(
             "[Transparent Icon Rendering] Engine:",
             engineVersionString,
             useLegacyDrawUnit and "legacy DrawUnit path"
@@ -170,7 +202,7 @@ else
         if not iconUnits[unitID] then
             return
         end
-        if Spring.GetUnitRulesParam(unitID, 'raid_interior_hidden') == 1 then return true end
+        if spGetUnitRulesParam(unitID, 'raid_interior_hidden') == 1 then return true end
 
         glDepthMask(false)
         glBlending(GL_SRC_ALPHA, GL_ONE)
@@ -202,16 +234,16 @@ else
         end
 
         -- noDraw models still need explicit LOS and cloak filtering.
-        local _, fullView = Spring.GetSpectatingState()
-        local allyTeamID = Spring.GetMyAllyTeamID()
-        local cx, cy, cz = Spring.GetCameraPosition()
+        local _, fullView = spGetSpectatingState()
+        local allyTeamID = spGetMyAllyTeamID()
+        local cx, cy, cz = spGetCameraPosition()
         local visible = {}
         for unitID, unitDefID in pairs(iconUnits) do
             if not spValidUnitID(unitID) then
                 iconUnits[unitID] = nil
-            elseif Spring.IsUnitInView(unitID) and not Spring.GetUnitIsCloaked(unitID)
-                and Spring.GetUnitRulesParam(unitID, 'raid_interior_hidden') ~= 1 then
-                local los = Spring.GetUnitLosState(unitID, allyTeamID)
+            elseif spIsUnitInView(unitID) and not spGetUnitIsCloaked(unitID)
+                and spGetUnitRulesParam(unitID, 'raid_interior_hidden') ~= 1 then
+                local los = spGetUnitLosState(unitID, allyTeamID)
                 if fullView or (los and los.los) then
                     local x, y, z = spGetUnitDrawPosition(unitID)
                     if x then
@@ -224,33 +256,33 @@ else
             end
         end
         if #visible == 0 then return end
-        table.sort(visible, function(a, b)
+        tableSort(visible, function(a, b)
             if a.distance == b.distance then return a.id < b.id end
             return a.distance > b.distance
         end)
 
-        gl.PushAttrib(GL.ALL_ATTRIB_BITS)
-        gl.DepthTest(true)
+        glPushAttrib(GL.ALL_ATTRIB_BITS)
+        glDepthTest(true)
         glDepthMask(false)
-        gl.Culling(false)
+        glCulling(false)
         glBlending(GL_SRC_ALPHA, GL_ONE)
-        gl.UseShader(iconShader)
-        gl.Uniform(uniforms.opacity, 0.25) -- restrained additive emission
-        gl.Uniform(uniforms.time, Spring.GetGameSeconds())
+        glUseShader(iconShader)
+        glUniform(uniforms.opacity, 0.25) -- restrained additive emission
+        glUniform(uniforms.time, spGetGameSeconds())
 
         for _, unit in ipairs(visible) do
-            local r, g, b = Spring.GetTeamColor(Spring.GetUnitTeam(unit.id))
-            gl.Uniform(uniforms.teamColor, r, g, b)
-            gl.Uniform(uniforms.glitch, unit.def == emcDefID and 1 or 0)
-            gl.Uniform(uniforms.seed, unit.id)
-            gl.Texture(0, string.format("%%%d:0", unit.def))
-            gl.Texture(1, string.format("%%%d:1", unit.def))
+            local r, g, b = Spring.GetTeamColor(spGetUnitTeam(unit.id))
+            glUniform(uniforms.teamColor, r, g, b)
+            glUniform(uniforms.glitch, unit.def == emcDefID and 1 or 0)
+            glUniform(uniforms.seed, unit.id)
+            glTexture(0, stringFormat("%%%d:0", unit.def))
+            glTexture(1, stringFormat("%%%d:1", unit.def))
 
             glPushMatrix()
             if unit.def == emcDefID then
                 -- Include MoveCtrl yaw so the deliberate turn is visible.
                 -- AlwaysUpdateMatrix is enabled when this unit is registered.
-                gl.UnitMultMatrix(unit.id)
+                glUnitMultMatrix(unit.id)
             else
                 glTranslate(unit.x, unit.y, unit.z)
             end
@@ -259,10 +291,10 @@ else
             glPopMatrix()
         end
 
-        gl.Texture(1, false)
-        gl.Texture(0, false)
-        gl.UseShader(0)
-        gl.PopAttrib()
+        glTexture(1, false)
+        glTexture(0, false)
+        glUseShader(0)
+        glPopAttrib()
     end
 
     ---------------------------------------------------------------------------
@@ -283,6 +315,6 @@ else
                 end
             end
         end
-        if iconShader then gl.DeleteShader(iconShader) end
+        if iconShader then glDeleteShader(iconShader) end
     end
 end

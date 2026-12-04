@@ -32,24 +32,52 @@ local searchRadius = cfg.pursuit.searchRadius or 600
 GG.PoliceInPursuit = GG.PoliceInPursuit or {}
 GG.PoliceExposureUntil = GG.PoliceExposureUntil or {}
 
+-- Cache API functions used by callbacks in this scope.
+local mathCos = math.cos
+local mathMax = math.max
+local mathMin = math.min
+local mathRandom = math.random
+local mathSin = math.sin
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRadius = Spring.GetUnitRadius
+local spGetUnitStates = Spring.GetUnitStates
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitNeutral = Spring.SetUnitNeutral
+local spTestMoveOrder = Spring.TestMoveOrder
+local spValidUnitID = Spring.ValidUnitID
+local tableSort = table.sort
+
 local function alive(id)
-    return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id)
+    return id and spValidUnitID(id) and not spGetUnitIsDead(id)
 end
 local function position(id)
     if not alive(id) then return end
-    local x,y,z = Spring.GetUnitPosition(id)
+    local x,y,z = spGetUnitPosition(id)
     if x then return {x=x,y=y,z=z} end
 end
 local function move(id,p)
-    Spring.GiveOrderToUnit(id,CMD.MOVE,{p.x,Spring.GetGroundHeight(p.x,p.z),p.z},{})
+    spGiveOrderToUnit(id,CMD.MOVE,{p.x,spGetGroundHeight(p.x,p.z),p.z},{})
 end
 local function expose(id,frame)
     if alive(id) then GG.PoliceExposureUntil[id] = frame+escapeTime end
 end
 local function canSee(officer, target)
     local p,t = position(officer),position(target)
-    local los = t and Spring.GetUnitLosState(target,ally)
-    return p and t and not Spring.GetUnitIsCloaked(target) and
+    local los = t and spGetUnitLosState(target,ally)
+    return p and t and not spGetUnitIsCloaked(target) and
         (p.x-t.x)^2+(p.z-t.z)^2 <= sightRange^2 and los and los.los
 end
 bribery = VFS.Include("luarules/gadgets/include/police_bribery.lua").New(config, officers, position, move, canSee)
@@ -58,20 +86,20 @@ for defID in pairs(bribery.types) do policeTypes[defID] = true end
 local function revealSafehouses(incidentUnit, frame)
     local p = position(incidentUnit)
     if not p then return end
-    for _, id in ipairs(Spring.GetUnitsInCylinder(p.x,p.z,config.espionage.bribe.safehouseRevealRange)) do
-        if safehouseTypes[Spring.GetUnitDefID(id)] then
+    for _, id in ipairs(spGetUnitsInCylinder(p.x,p.z,config.espionage.bribe.safehouseRevealRange)) do
+        if safehouseTypes[spGetUnitDefID(id)] then
             local previous = revealedSafehouses[id]
-            local states = Spring.GetUnitStates(id) or {}
+            local states = spGetUnitStates(id) or {}
             revealedSafehouses[id] = {untilFrame = frame+config.espionage.bribe.safehouseRevealFrames,
                 restore = previous and previous.restore or states.cloak == true or states.cloak == 1}
-            Spring.SetUnitCloak(id,false)
+            spSetUnitCloak(id,false)
         end
     end
 end
 local function report(victim,attacker,kind)
     local p = position(victim)
     if not p or not alive(attacker) then return end
-    local frame = Spring.GetGameFrame()
+    local frame = spGetGameFrame()
     local incident = incidents[attacker]
     if not incident then
         incident = {attacker=attacker,due=frame+reportDelay}
@@ -93,20 +121,20 @@ local function spawnLocation(p)
             candidates[#candidates+1] = id
         end
     end
-    table.sort(candidates,function(a,b)
+    tableSort(candidates,function(a,b)
         local pa,pb = GG.BuildingTable[a],GG.BuildingTable[b]
         local da,db = (pa.x-p.x)^2+(pa.z-p.z)^2,(pb.x-p.x)^2+(pb.z-p.z)^2
         return da < db or (da == db and a < b)
     end)
     for _,id in ipairs(candidates) do
         local b = GG.BuildingTable[id]
-        local r = (Spring.GetUnitRadius(id) or 100)+80
+        local r = (spGetUnitRadius(id) or 100)+80
         for side=0,7 do
             local angle = side*math.pi/4
-            local x,z = b.x+math.cos(angle)*r,b.z+math.sin(angle)*r
+            local x,z = b.x+mathCos(angle)*r,b.z+mathSin(angle)*r
             if x>0 and z>0 and x<Game.mapSizeX and z<Game.mapSizeZ then
-                local y = Spring.GetGroundHeight(x,z)
-                if Spring.TestMoveOrder(UnitDefNames.policetruck.id,x,y,z) then
+                local y = spGetGroundHeight(x,z)
+                if spTestMoveOrder(UnitDefNames.policetruck.id,x,y,z) then
                     return x,y,z
                 end
             end
@@ -131,12 +159,12 @@ local function dispatch(incident,frame)
                 config.game.states.pacification == GG.GlobalGameState then
                 local choices = {}
                 for defID in pairs(responseTypes) do choices[#choices+1]=defID end
-                table.sort(choices)
-                if #choices>0 then name=UnitDefs[choices[math.random(#choices)]].name end
-                damageToPolice=math.max(0,damageToPolice-2500)
+                tableSort(choices)
+                if #choices>0 then name=UnitDefs[choices[mathRandom(#choices)]].name end
+                damageToPolice=mathMax(0,damageToPolice-2500)
             end
             -- Creation here returns the exact officer for this incident.
-            officer=Spring.CreateUnit(name,x,y,z,0,gaia)
+            officer=spCreateUnit(name,x,y,z,0,gaia)
         end
     end
     if not officer then return false end
@@ -154,14 +182,14 @@ local function releaseOfficer(id,frame)
     if state then
         state.incident=nil
         state.expires=frame+cfg.dispatch.durationFrames
-        if not GG.PoliceBribes[id] then Spring.GiveOrderToUnit(id,CMD.STOP,{}, {}) end
+        if not GG.PoliceBribes[id] then spGiveOrderToUnit(id,CMD.STOP,{}, {}) end
     end
 end
 
 local function cancelCyberCrime(id)
     local incident = incidents[id]
     if incident and incident.kind == "cybercrime" then
-        if incident.officer then releaseOfficer(incident.officer,Spring.GetGameFrame()) end
+        if incident.officer then releaseOfficer(incident.officer,spGetGameFrame()) end
         incidents[id] = nil
     end
 end
@@ -169,7 +197,7 @@ local function reportCyberCrime(id, building, due)
     local p = position(building)
     if not p or not alive(id) then return end
     incidents[id] = {attacker=id,location=p,due=due,kind="cybercrime",
-        expires=Spring.GetGameFrame()+config.espionage.cybercrime.durationFrames+searchTime}
+        expires=spGetGameFrame()+config.espionage.cybercrime.durationFrames+searchTime}
 end
 
 function gadget:UnitFinished(id,defID,team)
@@ -186,28 +214,28 @@ function gadget:AllowWeaponTarget(id,target,weaponNum,weaponDef,priority)
 end
 function gadget:AllowUnitCloak(id)
     local exposure = revealedSafehouses[id]
-    return not exposure or Spring.GetGameFrame() >= exposure.untilFrame
+    return not exposure or spGetGameFrame() >= exposure.untilFrame
 end
 function gadget:UnitTaken(id,defID)
     hostages.Destroyed(id)
     bribery.Destroyed(id)
-    if defID == UnitDefNames.icon_bribe.id and alive(id) then Spring.DestroyUnit(id,false,true) end
+    if defID == UnitDefNames.icon_bribe.id and alive(id) then spDestroyUnit(id,false,true) end
     if officers[id] then
-        releaseOfficer(id,Spring.GetGameFrame())
+        releaseOfficer(id,spGetGameFrame())
         officers[id] = nil
     end
 end
 
 function gadget:UnitCreated(id,defID,team,builder)
     bribery.Created(id,defID,builder)
-    if policeTypes[defID] and Spring.GetUnitTeam(id)==gaia then
-        officers[id]={expires=Spring.GetGameFrame()+cfg.dispatch.durationFrames}
-        Spring.SetUnitNeutral(id,false)
+    if policeTypes[defID] and spGetUnitTeam(id)==gaia then
+        officers[id]={expires=spGetGameFrame()+cfg.dispatch.durationFrames}
+        spSetUnitNeutral(id,false)
     end
     -- Cybercrime reports only after completion, at its building, with a slow response.
     if defID ~= cyberDef and isOffenceIcon(UnitDefs,defID) then report(id,id) end
     if scraps[defID] then
-        local x,_,z=Spring.GetUnitPosition(id)
+        local x,_,z=spGetUnitPosition(id)
         if x then registerEmergency(x,z) end
     end
 end
@@ -222,13 +250,13 @@ function gadget:UnitDestroyed(id,defID)
         damageToPolice=damageToPolice+500
     end
     if incidents[id] and incidents[id].officer then
-        releaseOfficer(incidents[id].officer,Spring.GetGameFrame())
+        releaseOfficer(incidents[id].officer,spGetGameFrame())
     end
     incidents[id]=nil
     revealedSafehouses[id]=nil
     GG.PoliceExposureUntil[id]=nil
     if walking[defID] then
-        local x,_,z=Spring.GetUnitPosition(id)
+        local x,_,z=spGetUnitPosition(id)
         if x then registerEmergency(x,z) end
     end
 end
@@ -236,7 +264,7 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
     bribery.Damaged(id,attacker,damage)
     if damage>0 and not paralyzer and weaponID~=WeaponDefNames.closecombat.id and
         (officers[id] or officers[attacker]) then
-        revealSafehouses(id,Spring.GetGameFrame())
+        revealSafehouses(id,spGetGameFrame())
     end
     if not attackerTeam or attackerTeam==gaia or damage<=0 or paralyzer then return end
     -- Silent stabbing remains outside the gunfire/report mechanism.
@@ -253,11 +281,11 @@ function gadget:Initialize()
     GG.PoliceHostages = hostages
     GG.ReportCyberCrime = reportCyberCrime
     GG.CancelCyberCrimeReport = cancelCyberCrime
-    GG.PoliceActionSoundInterVallStartFrame=Spring.GetGameFrame()
-    for _,id in ipairs(Spring.GetAllUnits()) do
-        if policeTypes[Spring.GetUnitDefID(id)] then self:UnitCreated(id,Spring.GetUnitDefID(id)) end
-        local _,_,_,_,progress=Spring.GetUnitHealth(id)
-        if progress and progress>=1 then self:UnitFinished(id,Spring.GetUnitDefID(id),Spring.GetUnitTeam(id)) end
+    GG.PoliceActionSoundInterVallStartFrame=spGetGameFrame()
+    for _,id in ipairs(spGetAllUnits()) do
+        if policeTypes[spGetUnitDefID(id)] then self:UnitCreated(id,spGetUnitDefID(id)) end
+        local _,_,_,_,progress=spGetUnitHealth(id)
+        if progress and progress>=1 then self:UnitFinished(id,spGetUnitDefID(id),spGetUnitTeam(id)) end
     end
 end
 function gadget:GameFrame(frame)
@@ -296,15 +324,15 @@ function gadget:GameFrame(frame)
             end
         elseif incident then
             local p,target=position(id),position(incident.attacker)
-            local los=target and Spring.GetUnitLosState(incident.attacker,ally)
-            local visible=p and target and not Spring.GetUnitIsCloaked(incident.attacker) and
+            local los=target and spGetUnitLosState(incident.attacker,ally)
+            local visible=p and target and not spGetUnitIsCloaked(incident.attacker) and
                 (p.x-target.x)^2+(p.z-target.z)^2 <= sightRange^2 and los and los.los
             if visible then
                 expose(incident.attacker,frame)
                 incident.expires=frame+searchTime
                 state.lastSeen={x=target.x,y=target.y,z=target.z}
                 if frame>=state.nextOrder then
-                    Spring.GiveOrderToUnit(id,CMD.ATTACK,{incident.attacker},{})
+                    spGiveOrderToUnit(id,CMD.ATTACK,{incident.attacker},{})
                     state.nextOrder=frame+90
                 end
                 state.wasVisible=true
@@ -313,16 +341,16 @@ function gadget:GameFrame(frame)
                 local d=(p.x-goal.x)^2+(p.z-goal.z)^2
                 if d<180^2 then state.searching=true end
                 if state.searching then
-                    local angle=math.random()*2*math.pi
-                    local r=math.random(100,searchRadius)
-                    move(id,{x=math.max(1,math.min(Game.mapSizeX-1,goal.x+math.cos(angle)*r)),
-                        z=math.max(1,math.min(Game.mapSizeZ-1,goal.z+math.sin(angle)*r))})
+                    local angle=mathRandom()*2*math.pi
+                    local r=mathRandom(100,searchRadius)
+                    move(id,{x=mathMax(1,mathMin(Game.mapSizeX-1,goal.x+mathCos(angle)*r)),
+                        z=mathMax(1,mathMin(Game.mapSizeZ-1,goal.z+mathSin(angle)*r))})
                 else move(id,goal) end
                 state.nextOrder=frame+150
                 state.wasVisible=false
             end
         elseif frame>=state.expires then
-            Spring.DestroyUnit(id,false,true)
+            spDestroyUnit(id,false,true)
         end
     end
     for id,untilFrame in pairs(GG.PoliceExposureUntil) do
@@ -331,7 +359,7 @@ function gadget:GameFrame(frame)
     for id,exposure in pairs(revealedSafehouses) do
         if frame>=exposure.untilFrame or not alive(id) then
             revealedSafehouses[id]=nil
-            if alive(id) and exposure.restore then Spring.SetUnitCloak(id,true) end
+            if alive(id) and exposure.restore then spSetUnitCloak(id,true) end
         end
     end
     scanner.Flush()

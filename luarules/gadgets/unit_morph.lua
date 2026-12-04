@@ -44,14 +44,18 @@ local function isFactory(UnitDefID)
 end
 
 
+-- Cache API functions used by callbacks in this scope.
+local mathFloor = math.floor
+local spGetUnitHealth = Spring.GetUnitHealth
+
 local function isFinished(UnitID)
-  local _,_,_,_,buildProgress = Spring.GetUnitHealth(UnitID)
+  local _,_,_,_,buildProgress = spGetUnitHealth(UnitID)
   return (buildProgress==nil)or(buildProgress>=1)
 end
 
 local function HeadingToFacing(heading)
 	--return math.floor((-heading - 24576) / 16384) % 4
-	return math.floor(((heading + 8192) / 16384) % 4)
+	return mathFloor(((heading + 8192) / 16384) % 4)
 end
 
 --------------------------------------------------------------------------------
@@ -140,6 +144,55 @@ for defName in pairs(UnitDefNames) do
   defNamesL[string.lower(defName)] = defName
 end
 
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathAtan2 = math.atan2
+local mathFloorCached = math.floor
+local mathMin = math.min
+local spAddUnitResource = Spring.AddUnitResource
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spEcho = Spring.Echo
+local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
+local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
+local spGetAllUnits = Spring.GetAllUnits
+local spGetFullBuildQueue = Spring.GetFullBuildQueue
+local spGetTeamUnits = Spring.GetTeamUnits
+local spGetUnitBasePosition = Spring.GetUnitBasePosition
+local spGetUnitCmdDescs = Spring.GetUnitCmdDescs
+local spGetUnitCommands = Spring.GetUnitCommands
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitExperience = Spring.GetUnitExperience
+local spGetUnitHeading = Spring.GetUnitHeading
+local spGetUnitHealthCached = Spring.GetUnitHealth
+local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
+local spGetUnitPositionCached = Spring.GetUnitPosition
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitShieldState = Spring.GetUnitShieldState
+local spGetUnitStates = Spring.GetUnitStates
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGiveOrderArrayToUnitArray = Spring.GiveOrderArrayToUnitArray
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spInsertUnitCmdDesc = Spring.InsertUnitCmdDesc
+local spRemoveUnitCmdDesc = Spring.RemoveUnitCmdDesc
+local spSendMessageToTeam = Spring.SendMessageToTeam
+local spSetUnitBlocking = Spring.SetUnitBlocking
+local spSetUnitExperience = Spring.SetUnitExperience
+local spSetUnitHealth = Spring.SetUnitHealth
+local spSetUnitNoSelect = Spring.SetUnitNoSelect
+local spSetUnitPosition = Spring.SetUnitPosition
+local spSetUnitResourcing = Spring.SetUnitResourcing
+local spSetUnitRotation = Spring.SetUnitRotation
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitShieldState = Spring.SetUnitShieldState
+local spTestBuildOrder = Spring.TestBuildOrder
+local spUnitDetach = Spring.UnitDetach
+local spUseUnitResource = Spring.UseUnitResource
+local stringLower = string.lower
+local tableInsert = table.insert
+local tableRemove = table.remove
+
 local function DefCost(paramName, udSrc, udDst)
   local pSrc = udSrc[paramName]
   local pDst = udDst[paramName]
@@ -152,17 +205,17 @@ local function DefCost(paramName, udSrc, udDst)
   if (cost < 0) then
     cost = 0
   end
-  return math.floor(cost)
+  return mathFloorCached(cost)
 end
 
 
 local function HideFakeUnits(unitID, morphDef)
-    local UnitCmdDesc = Spring.FindUnitCmdDesc(unitID,-morphDef.upgradeUnit)
-    Spring.EditUnitCmdDesc(unitID,UnitCmdDesc,{hidden=true})
+    local UnitCmdDesc = spFindUnitCmdDesc(unitID,-morphDef.upgradeUnit)
+    spEditUnitCmdDesc(unitID,UnitCmdDesc,{hidden=true})
 end
 
 local function BuildMorphDef(udSrc, morphData)
-  local udDst = UnitDefNames[defNamesL[string.lower(morphData.into)] or -1]
+  local udDst = UnitDefNames[defNamesL[stringLower(morphData.into)] or -1]
   if (not udDst) then
     Spring.Log('morph gadget', 'error', 'Bad morph dst type: ' .. morphData.into)
     return
@@ -170,7 +223,7 @@ local function BuildMorphDef(udSrc, morphData)
     local unitDef = udDst
     local newData = {}
     newData.into = udDst.id
-    newData.time = morphData.time or math.floor(unitDef.buildTime*7/upgradingBuildSpeed)
+    newData.time = morphData.time or mathFloorCached(unitDef.buildTime*7/upgradingBuildSpeed)
     newData.increment = (1 / (30 * newData.time))
     newData.metal  = morphData.metal  or DefCost('metalCost',  udSrc, udDst)
     newData.energy = morphData.energy or DefCost('energyCost', udSrc, udDst)
@@ -186,7 +239,7 @@ local function BuildMorphDef(udSrc, morphData)
 	newData.name = morphData.name
     local require = -1
     if (morphData.require) then
-      require = (UnitDefNames[defNamesL[string.lower(morphData.require)] or -1] or {}).id
+      require = (UnitDefNames[defNamesL[stringLower(morphData.require)] or -1] or {}).id
       if (require) then
         reqDefIDs[require]=true
       else
@@ -223,7 +276,7 @@ end
 local function ValidateMorphDefs(mds)
   local newDefs = {}
   for src,morphData in pairs(mds) do
-    local udSrc = UnitDefNames[defNamesL[string.lower(src)] or -1]
+    local udSrc = UnitDefNames[defNamesL[stringLower(src)] or -1]
     if (not udSrc) then
       Spring.Log('morph gadget', 'error', 'Bad morph src type: ' .. src)
     else
@@ -296,28 +349,28 @@ local function UpdateMorphReqs(teamID)
   local morphCmdDesc = {}
 
   local teamTech  = teamTechLevel[teamID] or 0
-  local teamUnits = Spring.GetTeamUnits(teamID)
+  local teamUnits = spGetTeamUnits(teamID)
   for n=1,#teamUnits do
     local unitID   = teamUnits[n]
-    local unitXP   = Spring.GetUnitExperience(unitID)
+    local unitXP   = spGetUnitExperience(unitID)
     local unitRank = GetUnitRank(unitID)
-    local unitDefID = Spring.GetUnitDefID(unitID)
+    local unitDefID = spGetUnitDefID(unitID)
     local morphDefs = morphDefs[unitDefID] or {}
 
     for _,morphDef in pairs(morphDefs) do
-      local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+      local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
       if (cmdDescID) then
         local teamOwnsReqUnit = UnitReqCheck(teamID,morphDef.require)
         morphCmdDesc.disabled = (morphDef.tech > teamTech)or(morphDef.rank > unitRank)or(morphDef.xp > unitXP)or(not teamOwnsReqUnit)
         morphCmdDesc.tooltip  = GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, unitXP, unitRank, teamOwnsReqUnit)
-        Spring.EditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
+        spEditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
       end
     end
   end
 end
 
 local function AddMorphCmdDesc(unitID, unitDefID, teamID, morphDef, teamTech)
-  local unitXP   = Spring.GetUnitExperience(unitID)
+  local unitXP   = spGetUnitExperience(unitID)
   local unitRank = GetUnitRank(unitID)
   local teamOwnsReqUnit = UnitReqCheck(teamID,morphDef.require)
   morphCmdDesc.tooltip = GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, unitXP, unitRank, teamOwnsReqUnit)
@@ -337,11 +390,11 @@ local function AddMorphCmdDesc(unitID, unitDefID, teamID, morphDef, teamTech)
 
   morphCmdDesc.id = morphDef.cmd
 
-  local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+  local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
   if (cmdDescID) then
-    Spring.EditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
+    spEditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
   else
-    Spring.InsertUnitCmdDesc(unitID, morphCmdDesc)
+    spInsertUnitCmdDesc(unitID, morphCmdDesc)
   end
 
   morphCmdDesc.tooltip = nil
@@ -372,10 +425,10 @@ local function StartMorph(unitID, unitDefID, teamID, morphDef, cmdParams)
 
   if morphDef.directional and cmdParams then
     local tx, _, tz = cmdParams[1] or 0, cmdParams[2], cmdParams[3] or 0
-    local ux, _, uz = Spring.GetUnitPosition(unitID)
+    local ux, _, uz = spGetUnitPositionCached(unitID)
     local dx, dz = tx - ux, tz - uz
-    local rotation = math.atan2(dx, dz)
-    Spring.SetUnitRotation(unitID, 0, -rotation, 0) --SetUnitRotation uses left-handed convention
+    local rotation = mathAtan2(dx, dz)
+    spSetUnitRotation(unitID, 0, -rotation, 0) --SetUnitRotation uses left-handed convention
   end
   -- do not allow morph for unfinsihed units
   if not isFinished(unitID) then return true end
@@ -384,12 +437,12 @@ local function StartMorph(unitID, unitDefID, teamID, morphDef, cmdParams)
     GG.SafehouseTrace.Event(unitID, "morph_started", {new_type = UnitDefs[morphDef.into].name})
   end
 
-  Spring.SetUnitHealth(unitID, { paralyze = 1.0e9 })    --// turns mexes and mm off (paralyze the unit)
+  spSetUnitHealth(unitID, { paralyze = 1.0e9 })    --// turns mexes and mm off (paralyze the unit)
   Spring.MoveCtrl.Enable(unitID)
-  Spring.SetUnitRulesParam(unitID, "movectrl", 1)
+  spSetUnitRulesParam(unitID, "movectrl", 1)
   --Spring.SetUnitResourcing(unitID,"e",0)                --// turns solars off
   --Spring.GiveOrderToUnit(unitID, CMD.ONOFF, { 0 }, { "alt" }) --// turns radars/jammers off
-  Spring.GiveOrderToUnit(unitID, CMD.STOP, {}, { "alt" })
+  spGiveOrderToUnit(unitID, CMD.STOP, {}, { "alt" })
   morphUnits[unitID] = {
     def = morphDef,
     progress = 0.0,
@@ -398,9 +451,9 @@ local function StartMorph(unitID, unitDefID, teamID, morphDef, cmdParams)
     teamID = teamID,
   }
 
-  local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+  local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
   if (cmdDescID) then
-    Spring.EditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
+    spEditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
   end
 
   SendToUnsynced("unit_morph_start", unitID, unitDefID, morphDef.cmd)
@@ -414,34 +467,34 @@ local function StopMorph(unitID, morphData)
   end
   morphUnits[unitID] = nil
 
-  Spring.SetUnitHealth(unitID, { paralyze = -1})
+  spSetUnitHealth(unitID, { paralyze = -1})
   local scale = morphData.progress * stopPenalty
-  local unitDefID = Spring.GetUnitDefID(unitID)
+  local unitDefID = spGetUnitDefID(unitID)
 
-  Spring.SetUnitResourcing(unitID,"e", UnitDefs[unitDefID].energyMake)
-  Spring.GiveOrderToUnit(unitID, CMD.ONOFF, { 1 }, { "alt" })
+  spSetUnitResourcing(unitID,"e", UnitDefs[unitDefID].energyMake)
+  spGiveOrderToUnit(unitID, CMD.ONOFF, { 1 }, { "alt" })
   local usedMetal  = morphData.def.metal  * scale
-  Spring.AddUnitResource(unitID, 'metal',  usedMetal)
+  spAddUnitResource(unitID, 'metal',  usedMetal)
   --local usedEnergy = morphData.def.energy * scale
   --Spring.AddUnitResource(unitID, 'energy', usedEnergy)
 
   SendToUnsynced("unit_morph_stop", unitID)
   Spring.MoveCtrl.Disable(unitID)
-  Spring.SetUnitRulesParam(unitID, "movectrl", 0)
+  spSetUnitRulesParam(unitID, "movectrl", 0)
   -- try to prevent unit flying away by giving a move order to the current position
   -- can the thing move?
   if (UnitDefs[unitDefID].speed or 0) > 0 then
-    local unitid_x_coord, unitid_y_coord, unitid_z_coord = Spring.GetUnitPosition(unitID)
-    Spring.GiveOrderToUnit(unitID, CMD.MOVE, { unitid_x_coord, unitid_y_coord, unitid_z_coord,  }, { "alt" })
+    local unitid_x_coord, unitid_y_coord, unitid_z_coord = spGetUnitPositionCached(unitID)
+    spGiveOrderToUnit(unitID, CMD.MOVE, { unitid_x_coord, unitid_y_coord, unitid_z_coord,  }, { "alt" })
   end
 
-  local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphData.def.stopCmd)
+  local cmdDescID = spFindUnitCmdDesc(unitID, morphData.def.stopCmd)
   local newType
   if morphData.def.directional then
     newType = CMDTYPE.ICON_MAP
   end
   if (cmdDescID) then
-    Spring.EditUnitCmdDesc(unitID, cmdDescID, {id=morphData.def.cmd, name=(morphData.def.name or "Deploy"), type = newType })
+    spEditUnitCmdDesc(unitID, cmdDescID, {id=morphData.def.cmd, name=(morphData.def.name or "Deploy"), type = newType })
   end
 end
 
@@ -503,15 +556,15 @@ local function CreateMorphedUnit(postMorphData)
 
   -- SET position, rotation, etc. 
   if unitDefAfterMorph.speed == 0 and unitDefAfterMorph.isBuilder then
-	newUnitID = Spring.CreateUnit(unitDefNameAfterMorph, x, y, z, face, unitTeam, isBeingBuilt, false, unitID)
+	newUnitID = spCreateUnit(unitDefNameAfterMorph, x, y, z, face, unitTeam, isBeingBuilt, false, unitID)
 	if newUnitID ~= nil then
-	  Spring.SetUnitPosition(newUnitID, x, y, z)
+	  spSetUnitPosition(newUnitID, x, y, z)
 	end
   else
-	newUnitID = Spring.CreateUnit(unitDefNameAfterMorph, px, py, pz, HeadingToFacing(h), unitTeam, isBeingBuilt, false, unitID)
+	newUnitID = spCreateUnit(unitDefNameAfterMorph, px, py, pz, HeadingToFacing(h), unitTeam, isBeingBuilt, false, unitID)
 	if newUnitID ~= nil then
-	  Spring.SetUnitRotation(newUnitID, 0, -h * math.pi / 32768, 0)
-	  Spring.SetUnitPosition(newUnitID, px, py, pz)
+	  spSetUnitRotation(newUnitID, 0, -h * math.pi / 32768, 0)
+	  spSetUnitPosition(newUnitID, px, py, pz)
 	end
   end
 
@@ -525,10 +578,10 @@ local function CreateMorphedUnit(postMorphData)
   -- SO FROM NOW NEW UNIT ALREADY EXISTS
   
   -- disable physics
-  Spring.SetUnitBlocking(newUnitID, false)  
+  spSetUnitBlocking(newUnitID, false)
   
   -- SET health
-  local _, newMaxHealth = Spring.GetUnitHealth(newUnitID)
+  local _, newMaxHealth = spGetUnitHealthCached(newUnitID)
   local newHealth = (oldHealth / oldMaxHealth) * newMaxHealth
   local hpercent = newHealth/newMaxHealth
   if newHealth <= 1 then newHealth = 1 end
@@ -538,28 +591,28 @@ local function CreateMorphedUnit(postMorphData)
     newHealth = newMaxHealth * 0.056 + 1
   end
 
-  Spring.SetUnitHealth(newUnitID, {health = newHealth, build = buildProgress})
+  spSetUnitHealth(newUnitID, {health = newHealth, build = buildProgress})
 
   -- pass custom param
   if (unitDefAfterMorph.customParams.pass_morph_unitrules_param) then
-	Spring.SetUnitRulesParam(newUnitID, unitDefAfterMorph.customParams.pass_morph_unitrules_param, valueToPass)
+	spSetUnitRulesParam(newUnitID, unitDefAfterMorph.customParams.pass_morph_unitrules_param, valueToPass)
   end
   
   -- SET ammo and weapon state
   if (unitDefAfterMorph.customParams.maxammo) then
-	Spring.SetUnitRulesParam(newUnitID, "ammo", ammoLevel)
+	spSetUnitRulesParam(newUnitID, "ammo", ammoLevel)
 
 	local weapon1 = UnitDefs[unitDefIDBeforeMorph].weapons[1]
 	if (weapon1) then
-		Spring.SetUnitRulesParam(newUnitID, "defRegen", tonumber(WeaponDefs[weapon1.weaponDef].reload))
+		spSetUnitRulesParam(newUnitID, "defRegen", tonumber(WeaponDefs[weapon1.weaponDef].reload))
 	end
   end
 
   -- SET experience and related morph stuff
-  Spring.SetUnitExperience(newUnitID, newXp)
+  spSetUnitExperience(newUnitID, newXp)
 
   -- SET states
-  Spring.GiveOrderArrayToUnitArray({newUnitID}, {
+  spGiveOrderArrayToUnitArray({newUnitID}, {
     {
 		CMD.FIRE_STATE,
 		{states.firestate}, 
@@ -600,7 +653,7 @@ local function CreateMorphedUnit(postMorphData)
   -- SET command queue
   for i = 2, #cmds do -- skip the first command (CMD_MORPH)
     local cmd = cmds[i]
-    Spring.GiveOrderToUnit(newUnitID, cmd.id, cmd.params, cmd.options.coded)
+    spGiveOrderToUnit(newUnitID, cmd.id, cmd.params, cmd.options.coded)
   end
 
   -- SET build queue
@@ -615,7 +668,7 @@ local function CreateMorphedUnit(postMorphData)
         local unitDefID, count = next(buildPair, nil)
         if dstCanBuild[unitDefID] then
           for i = 1, count do
-            Spring.GiveOrderToUnit(newUnitID, CMD.INSERT, {-1,-unitDefID, 0}, {"ctrl", "alt"})
+            spGiveOrderToUnit(newUnitID, CMD.INSERT, {-1,-unitDefID, 0}, {"ctrl", "alt"})
           end
         end
       end
@@ -623,8 +676,8 @@ local function CreateMorphedUnit(postMorphData)
   end
   
   -- SET shield data
-  if oldShieldState and Spring.GetUnitShieldState(newUnitID) then
-    Spring.SetUnitShieldState(newUnitID, enabled, oldShieldState)
+  if oldShieldState and spGetUnitShieldState(newUnitID) then
+    spSetUnitShieldState(newUnitID, enabled, oldShieldState)
   end
   
   -- MISSING: re-attach loaded units - there are no morphing transports in s44
@@ -633,7 +686,7 @@ local function CreateMorphedUnit(postMorphData)
   SendToUnsynced("unit_morph_finished", unitID, newUnitID)
   
    -- enable physics
-  Spring.SetUnitBlocking(newUnitID, true)
+  spSetUnitBlocking(newUnitID, true)
   
   return newUnitID
 end
@@ -649,18 +702,18 @@ end
 
 local function FinishMorph(unitID, morphData)
   local unitDefAfterMorph = UnitDefs[morphData.def.into]
-  local unitDefBeforeMorph = UnitDefs[Spring.GetUnitDefID(unitID)]
+  local unitDefBeforeMorph = UnitDefs[spGetUnitDefID(unitID)]
   local unitDefNameAfterMorph = unitDefAfterMorph.name
   local unitTeam = morphData.teamID
-  local px, py, pz = Spring.GetUnitBasePosition(unitID)
-  local h = Spring.GetUnitHeading(unitID)
-  local unitDefIDBeforeMorph = Spring.GetUnitDefID(unitID)
-  Spring.SetUnitBlocking(unitID, false)
+  local px, py, pz = spGetUnitBasePosition(unitID)
+  local h = spGetUnitHeading(unitID)
+  local unitDefIDBeforeMorph = spGetUnitDefID(unitID)
+  spSetUnitBlocking(unitID, false)
   morphUnits[unitID] = nil
   upgradeUnits[unitID] = nil
 
   -- GET health
-  local oldHealth, oldMaxHealth, paralyzeDamage, captureProgress, buildProgress = Spring.GetUnitHealth(unitID)
+  local oldHealth, oldMaxHealth, paralyzeDamage, captureProgress, buildProgress = spGetUnitHealthCached(unitID)
   local isBeingBuilt = false
   if buildProgress < 1 then
     isBeingBuilt = true
@@ -670,9 +723,9 @@ local function FinishMorph(unitID, morphData)
   local x, y, z, face, xsize, zsize  
   if unitDefAfterMorph.speed == 0 and unitDefAfterMorph.isBuilder or unitDefNameAfterMorph == "russtorage" then
   --if unitDefAfterMorph.isBuilding then
-	x = math.floor(px/16)*16
+	x = mathFloorCached(px/16)*16
 	y = py
-	z = math.floor(pz/16)*16
+	z = mathFloorCached(pz/16)*16
 	face = HeadingToFacing(h)
 	xsize = unitDefAfterMorph.xsize
 	zsize =(unitDefAfterMorph.zsize or unitDefAfterMorph.ysize)
@@ -680,10 +733,10 @@ local function FinishMorph(unitID, morphData)
 	if ((face == 1) or(face == 3)) then
 	  xsize, zsize = zsize, xsize
 	end	
-	if xsize/4 ~= math.floor(xsize/4) then
+	if xsize/4 ~= mathFloorCached(xsize/4) then
 	  x = x+8
 	end
-	if zsize/4 ~= math.floor(zsize/4) then
+	if zsize/4 ~= mathFloorCached(zsize/4) then
 	  z = z+8
 	end	
   end
@@ -691,11 +744,11 @@ local function FinishMorph(unitID, morphData)
   -- GET ammo and weapon state
   local ammoLevel
   if (unitDefAfterMorph.customParams.maxammo) then
-	ammoLevel = Spring.GetUnitRulesParam(unitID, "ammo") or 0
+	ammoLevel = spGetUnitRulesParam(unitID, "ammo") or 0
   end
   
   -- GET experience and related morph stuff
-  local newXp = Spring.GetUnitExperience(unitID)*XpScale
+  local newXp = spGetUnitExperience(unitID)*XpScale
   local nextMorph = morphDefs[morphData.def.into]
   if nextMorph~= nil and nextMorph.into ~= nil then nextMorph = {morphDefs[morphData.def.into]} end
   if (nextMorph) then --//determine the lowest xp req. of all next possible morphs
@@ -710,29 +763,29 @@ local function FinishMorph(unitID, morphData)
         maxXp=xpInto
       end
     end
-    newXp = math.min( newXp, maxXp*0.9)
+    newXp = mathMin( newXp, maxXp*0.9)
   end
   
   -- GET states
-  local states = Spring.GetUnitStates(unitID)  
-  local fakeFireStateDescID = Spring.FindUnitCmdDesc(unitID, CMD_FAKE_FIRE_STATE)
+  local states = spGetUnitStates(unitID)
+  local fakeFireStateDescID = spFindUnitCmdDesc(unitID, CMD_FAKE_FIRE_STATE)
   if fakeFireStateDescID then
-    states.firestate = Spring.GetUnitCmdDescs(unitID, fakeFireStateDescID)[1].params[1]
+    states.firestate = spGetUnitCmdDescs(unitID, fakeFireStateDescID)[1].params[1]
   end
   
   -- GET command queue
-  local cmds = Spring.GetUnitCommands(unitID, -1)
+  local cmds = spGetUnitCommands(unitID, -1)
   
   -- GET build queue
   if unitDefAfterMorph.isFactory and unitDefBeforeMorph.isFactory then
-	local buildQueue = Spring.GetFullBuildQueue(unitID)
+	local buildQueue = spGetFullBuildQueue(unitID)
   end 
   
   -- GET shield data
-  local enabled, oldShieldState = Spring.GetUnitShieldState(unitID) 
+  local enabled, oldShieldState = spGetUnitShieldState(unitID)
   
   -- UNLOAD units so they don't die when the transport does
-  local transportedUnits = Spring.GetUnitIsTransporting(unitID)
+  local transportedUnits = spGetUnitIsTransporting(unitID)
   if (transportedUnits and #transportedUnits > 0) then
     -- this is a quick hack for spawning them in a loose rectangle.
     -- we should really have some generalized API for 'spawn a bunch of units
@@ -740,7 +793,7 @@ local function FinishMorph(unitID, morphData)
     local spawnDistance = 15
     local spawnStart = -1 * (#transportedUnits / 2 * spawnDistance)
     for index, transportedUnitID in ipairs(transportedUnits) do
-      local transportedDefID = Spring.GetUnitDefID(transportedUnitID)
+      local transportedDefID = spGetUnitDefID(transportedUnitID)
       local transportedDef = UnitDefs[transportedDefID]
       local offsetSwitch = 1
       if index % 2 == 0 then
@@ -749,17 +802,17 @@ local function FinishMorph(unitID, morphData)
       local zOffset = spawnStart + index * spawnDistance
       local xOffset = offsetSwitch * spawnDistance
 
-      local absZ = math.abs(zOffset)
+      local absZ = mathAbs(zOffset)
       if absZ >= 0 and absZ < (2 * spawnDistance) then
         xOffset = xOffset + (offsetSwitch * 2 * spawnDistance)
       end
   
-      Spring.UnitDetach(transportedUnitID)
-      Spring.SetUnitPosition(px + xOffset, py, pz + zOffset)
+      spUnitDetach(transportedUnitID)
+      spSetUnitPosition(px + xOffset, py, pz + zOffset)
       -- Special case of guns deploying, which shall discard the crew members
       -- (They will be spawned again when unmorphing)
       if unitDefBeforeMorph.customParams.infgun then
-        Spring.DestroyUnit(transportedUnitID, false, true, 0, false)
+        spDestroyUnit(transportedUnitID, false, true, 0, false)
       end
     end
   end
@@ -770,7 +823,7 @@ local function FinishMorph(unitID, morphData)
         GG.SafehouseTrace.Event(unitID, "morph_aborted", {reason = "host_missing_or_dead",
           new_type = unitDefNameAfterMorph})
       end
-      Spring.Echo(unitID .." containing House "..tostring(containingHouseID) .. " is dead ")
+      spEcho(unitID .." containing House "..tostring(containingHouseID) .. " is dead ")
       --GG.UnitsToKill:PushKillUnit(unitID, true, false)
       return
   end
@@ -782,12 +835,12 @@ local function FinishMorph(unitID, morphData)
   local traceContext = trace and trace.BeginTransform(unitID,morphData.def.into,unitTeam,"morph")
   if trace then trace.Removal(unitID,"morph",{new_type=unitDefNameAfterMorph}) end
   if GG.Counterintelligence then GG.Counterintelligence.BeginMorph(unitID) end
-  Spring.DestroyUnit(unitID, false, true, 0, true)
+  spDestroyUnit(unitID, false, true, 0, true)
 
   -- try to pass UnitRulesParam if asked to do so
   local valueToPass
   if (unitDefBeforeMorph.customParams) and (unitDefBeforeMorph.customParams.pass_morph_unitrules_param) then
-    valueToPass = Spring.GetUnitRulesParam(unitID, unitDefBeforeMorph.customParams.pass_morph_unitrules_param)
+    valueToPass = spGetUnitRulesParam(unitID, unitDefBeforeMorph.customParams.pass_morph_unitrules_param)
   end
 
   newUnitID = CreateMorphedUnit({
@@ -828,9 +881,9 @@ end
 
 local function UpdateMorph(unitID, morphData)
   if GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(unitID) then return true end
-  if Spring.GetUnitTransporter(unitID) then return true end
+  if spGetUnitTransporter(unitID) then return true end
 	
-  if (Spring.UseUnitResource(unitID, morphData.def.resTable)) then
+  if (spUseUnitResource(unitID, morphData.def.resTable)) then
     morphData.progress = morphData.progress + morphData.increment
   end
   if (morphData.progress >= 1.0) then
@@ -861,10 +914,10 @@ function gadget:Initialize()
   GG['morphHandler'].StopMorph = StopMorph
 
   if (type(GG.UnitRanked)~="table") then GG.UnitRanked = {} end
-  table.insert(GG.UnitRanked, UnitRanked)
+  tableInsert(GG.UnitRanked, UnitRanked)
 
   --// get the morphDefs
-  Spring.Echo("Starting loading morphdefs")
+  spEcho("Starting loading morphdefs")
   morphDefs = include("luarules/configs/morph_defs.lua")
 
   if (not morphDefs) then GG.RemoveGadget(self); return; end
@@ -886,11 +939,11 @@ function gadget:Initialize()
 
 
   --// check existing ReqUnits+TechLevel
-  local allUnits = Spring.GetAllUnits()
+  local allUnits = spGetAllUnits()
   for i=1,#allUnits do
     local unitID    = allUnits[i]
-    local unitDefID = Spring.GetUnitDefID(unitID)
-    local teamID    = Spring.GetUnitTeam(unitID)
+    local unitDefID = spGetUnitDefID(unitID)
+    local teamID    = spGetUnitTeam(unitID)
     if (reqDefIDs[unitDefID])and(isFinished(unitID)) then
       local teamReq = teamReqUnits[teamID]
       teamReq[unitDefID] = (teamReq[unitDefID] or 0) + 1
@@ -901,14 +954,14 @@ function gadget:Initialize()
   --// add the Morph Menu Button to existing units
   for i=1,#allUnits do
     local unitID    = allUnits[i]
-    local teamID    = Spring.GetUnitTeam(unitID)
-    local unitDefID = Spring.GetUnitDefID(unitID)
+    local teamID    = spGetUnitTeam(unitID)
+    local unitDefID = spGetUnitDefID(unitID)
     local morphDefSet  = morphDefs[unitDefID]
     if (morphDefSet) then
       local useXPMorph = false
       for _,morphDef in pairs(morphDefSet) do
         if (morphDef) then
-          local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+          local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
           if (not cmdDescID) then
             AddMorphCmdDesc(unitID, unitDefID, teamID, morphDef, teamTechLevel[teamID])
           end
@@ -929,12 +982,12 @@ end
 function gadget:Shutdown()
   for i,f in pairs(GG.UnitRanked or {}) do
     if (f==UnitRanked) then
-      table.remove(GG.UnitRanked, i)
+      tableRemove(GG.UnitRanked, i)
       break
     end
   end
 
-  local allUnits = Spring.GetAllUnits()
+  local allUnits = spGetAllUnits()
   for i=1,#allUnits do
     local unitID    = allUnits[i]
     local morphData = morphUnits[unitID]
@@ -942,9 +995,9 @@ function gadget:Shutdown()
       StopMorph(unitID, morphData)
     end
     for number=0,MAX_MORPH-1 do
-      local cmdDescID = Spring.FindUnitCmdDesc(unitID, CMD_MORPH+number*2)
+      local cmdDescID = spFindUnitCmdDesc(unitID, CMD_MORPH+number*2)
       if (cmdDescID) then
-        Spring.RemoveUnitCmdDesc(unitID, cmdDescID)
+        spRemoveUnitCmdDesc(unitID, cmdDescID)
       end
     end
   end
@@ -974,9 +1027,9 @@ function gadget:UnitCreated(unitID, unitDefID, teamID, builderID)
   
   local upgradeDef = upgradeDefs[unitDefID]
   if builderID and upgradeDef then
-    local builderDefID = Spring.GetUnitDefID(builderID)
+    local builderDefID = spGetUnitDefID(builderID)
     FactoryStartUpgrade(builderID, builderDefID, teamID, upgradeDef, unitID)
-    Spring.SetUnitNoSelect(unitID, true)
+    spSetUnitNoSelect(unitID, true)
   end
 end
 
@@ -1009,7 +1062,7 @@ function gadget:UnitFromFactory(unitID, unitDefID, unitTeam, factID, factDefID, 
     -- Remove the fake unit (built by the factory to let the user know the
     -- progress). Obviously, we don't want to recycle this unitID
     --echo("unitMorph: Destroying UnitFromFactory "..getUnitName(unitID))
-    Spring.DestroyUnit(unitID, false, true, 0, false)
+    spDestroyUnit(unitID, false, true, 0, false)
   end
 end
 
@@ -1065,16 +1118,16 @@ function UnitRanked(unitID,unitDefID,teamID,newRank,oldRank)
 
   if (morphDefSet) then
     local teamTech = teamTechLevel[teamID] or 0
-    local unitXP   = Spring.GetUnitExperience(unitID)
+    local unitXP   = spGetUnitExperience(unitID)
     for _, morphDef in pairs(morphDefSet) do
       if (morphDef) then
-        local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+        local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
         if (cmdDescID) then
           local morphCmdDesc = {}
           local teamOwnsReqUnit = UnitReqCheck(teamID,morphDef.require)
           morphCmdDesc.disabled = (morphDef.tech > teamTech)or(morphDef.rank > newRank)or(morphDef.xp > unitXP)or(not teamOwnsReqUnit)
           morphCmdDesc.tooltip  = GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, unitXP, newRank, teamOwnsReqUnit)
-          Spring.EditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
+          spEditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
         end
       end
     end
@@ -1100,9 +1153,9 @@ function CheckMorphPlace(unitID, unitDefID, teamID, targetDef)
 	end
 	local destID = targetDef.into
 	local unitX, unitY, unitZ = GG.CmdQueue.GetUnitPositionAtEndOfQueue(unitID)
-	local result, feature = Spring.TestBuildOrder(destID, unitX, unitY, unitZ, 0)
+	local result, feature = spTestBuildOrder(destID, unitX, unitY, unitZ, 0)
 	if result == 0 then
-		Spring.SendMessageToTeam(teamID, UnitDefs[unitDefID].humanName .. ": Can't deploy here!")
+		spSendMessageToTeam(teamID, UnitDefs[unitDefID].humanName .. ": Can't deploy here!")
 	end
 	return (result>0)
 end
@@ -1119,11 +1172,11 @@ function RemoveFactory(unitID, unitDefID, teamID)
 
     --// check all factories and determine team level
     local level = 0
-    local teamUnits = Spring.GetTeamUnits(teamID)
+    local teamUnits = spGetTeamUnits(teamID)
     for i=1,#teamUnits do
       local unitID2 = teamUnits[i]
       if (unitID2 ~= unitID) then
-        local unitDefID2 = Spring.GetUnitDefID(unitID2)
+        local unitDefID2 = spGetUnitDefID(unitID2)
         if (isFactory(unitDefID2) and isFinished(unitID2)) then
           if (0>level) then level = unitTechLevel end
         end
@@ -1178,9 +1231,9 @@ function FactoryQueueUpgrade(unitID, morphDef)
         return
     end
 
-    local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+    local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
     if (cmdDescID) then
-        Spring.EditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
+        spEditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
     end
 end
 
@@ -1189,9 +1242,9 @@ function FactoryStartUpgrade(unitID, unitDefID, teamID, morphDef, fakeUnitID)
                          progress = 0.0,
                          teamID = teamID,
                          fakeUnit = fakeUnitID}
-    local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+    local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
     if (cmdDescID) then
-        Spring.EditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
+        spEditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
     end
     SendToUnsynced("unit_morph_start", unitID, unitDefID, morphDef.cmd)
     upgradeUnits[unitID] = upgradeData
@@ -1212,9 +1265,9 @@ function FactoryStopUpgrade(unitID, morphDef)
         return
     end
 
-    local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.stopCmd)
+    local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.stopCmd)
     if (cmdDescID) then
-      Spring.EditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.cmd, name=morphDef.name, type = CMDTYPE.ICON})
+      spEditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.cmd, name=morphDef.name, type = CMDTYPE.ICON})
     end
 
     upgradeUnits[unitID] = nil
@@ -1251,19 +1304,19 @@ function gadget:GameFrame(n)
             if (morphDefSet) then
                 local teamID   = unitdata.team
                 local teamTech = teamTechLevel[teamID] or 0
-                local unitXP   = Spring.GetUnitExperience(unitID)
+                local unitXP   = spGetUnitExperience(unitID)
                 local unitRank = GetUnitRank(unitID)
 
                 local xpMorphLeft = false
                 for _,morphDef in pairs(morphDefSet) do
                     if (morphDef) then
-                        local cmdDescID = Spring.FindUnitCmdDesc(unitID, morphDef.cmd)
+                        local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
                         if (cmdDescID) then
                             local morphCmdDesc = {}
                             local teamOwnsReqUnit = UnitReqCheck(teamID,morphDef.require)
                             morphCmdDesc.disabled = (morphDef.tech > teamTech)or(morphDef.rank > unitRank)or(morphDef.xp > unitXP)or(not teamOwnsReqUnit)
                             morphCmdDesc.tooltip  = GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, unitXP, unitRank, teamOwnsReqUnit)
-                            Spring.EditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
+                            spEditUnitCmdDesc(unitID, cmdDescID, morphCmdDesc)
 
                             xpMorphLeft = morphCmdDesc.disabled or xpMorphLeft
                         end
@@ -1287,7 +1340,7 @@ function gadget:GameFrame(n)
         end
     end
     for _, morphData in pairs(upgradeUnits) do
-        _,_,_,_,morphData.progress = Spring.GetUnitHealth(morphData.fakeUnit)
+        _,_,_,_,morphData.progress = spGetUnitHealthCached(morphData.fakeUnit)
     end
 end
 
@@ -1297,7 +1350,7 @@ function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpt
   local morphData = morphUnits[unitID]
   if (morphData) then
     if (cmdID==morphData.def.stopCmd)or(cmdID == CMD.STOP) then
-	  if not Spring.GetUnitTransporter(unitID) then
+	  if not spGetUnitTransporter(unitID) then
         StopMorph(unitID, morphData)
         morphUnits[unitID] = nil
         return false
@@ -1315,7 +1368,7 @@ function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpt
     if ((morphDef)and
         (morphDef.tech<=teamTechLevel[teamID])and
         (morphDef.rank<=GetUnitRank(unitID))and
-        (morphDef.xp<=Spring.GetUnitExperience(unitID))and
+        (morphDef.xp<=spGetUnitExperience(unitID))and
         (UnitReqCheck(teamID, morphDef.require)) and
 		(CheckMorphPlace(unitID, unitDefID, teamID, morphDef)) )
     then
@@ -1367,7 +1420,10 @@ else
 
 --// 75b2 compability (removed it in the next release)
 if (Spring.GetTeamColor==nil) then
-  Spring.GetTeamColor = function(teamID) local _,_,_,_,_,_,r,g,b = Spring.GetTeamInfo(teamID); return r,g,b end
+  -- Cache API functions used by callbacks in this scope.
+  local spGetTeamInfo = Spring.GetTeamInfo
+
+  Spring.GetTeamColor = function(teamID) local _,_,_,_,_,_,r,g,b = spGetTeamInfo(teamID); return r,g,b end
 end
 
 --
@@ -1427,13 +1483,25 @@ local drawProgress = true --//a widget can do this job too (see healthbars)
 
 --//synced -> unsynced actions
 
+-- Cache API functions used by callbacks in this scope.
+local glColorMask = gl and gl.ColorMask
+local mathAbsCached = math.abs
+local mathFloorCached2 = math.floor
+local mathSin = math.sin
+local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGiveOrderToUnitCached = Spring.GiveOrderToUnit
+local spSelectUnitArray = Spring.SelectUnitArray
+local spValidUnitID = Spring.ValidUnitID
+local stringFormat = string.format
+local stringGmatch = string.gmatch
+
 local function SelectSwap(cmd, oldID, newID)
-  local selUnits = Spring.GetSelectedUnits()
+  local selUnits = spGetSelectedUnits()
   for i=1,#selUnits do
     local unitID = selUnits[i]
     if (unitID == oldID) then
       selUnits[i] = newID
-      Spring.SelectUnitArray(selUnits)
+      spSelectUnitArray(selUnits)
       break
     end
   end
@@ -1570,9 +1638,9 @@ local function InitializeUnitShape(unitDefID,unitTeam)
   if (iTeam)and(iTeam[unitDefID]) then return end
 
   glPushMatrix()
-  gl.ColorMask(false)
+  glColorMask(false)
   glUnitShape(unitDefID, unitTeam)
-  gl.ColorMask(true)
+  glColorMask(true)
   glPopMatrix()
   if (alreadyInit[unitTeam]==nil) then alreadyInit[unitTeam] = {} end
   alreadyInit[unitTeam][unitDefID] = true
@@ -1593,10 +1661,10 @@ local function DrawMorphUnit(unitID, morphData, localTeamID)
   InitializeUnitShape(morphData.def.into,unitTeam) --BUGFIX
 
   local frac = ((gameFrame + unitID) % 30) / 30
-  local alpha = 2.0 * math.abs(0.5 - frac)
+  local alpha = 2.0 * mathAbsCached(0.5 - frac)
   local angle
   if morphData.def.facing then
-	angle = math.floor(HeadingToFacing(h)) * 90
+	angle = mathFloorCached2(HeadingToFacing(h)) * 90
   else
     angle = h * headingToDegree
   end
@@ -1616,7 +1684,7 @@ local function DrawMorphUnit(unitID, morphData, localTeamID)
     glPushAttrib(GL_COLOR_BUFFER_BIT)
     glTranslate(px, py+14, pz)
     glBillboard()
-    local progStr = string.format("%.1f%%", 100 * morphData.progress)
+    local progStr = stringFormat("%.1f%%", 100 * morphData.progress)
     glText(progStr, 0, -20, 9, "oc")
     glPopAttrib()
     glPopMatrix()
@@ -1625,8 +1693,8 @@ end
 
 local phase = 0
 local function DrawCombatMorphUnit(unitID, morphData, localTeamID)
-	local c1=math.sin(phase)*.2 + .2
-	local c2=math.sin(phase+ math.pi)*.2 + .2
+	local c1=mathSin(phase)*.2 + .2
+	local c2=mathSin(phase+ math.pi)*.2 + .2
 	local mult = 2
 
 	glBlendFunc(GL_ONE, GL_ONE)
@@ -1683,7 +1751,7 @@ end
 local function split(msg,sep)
   local s=sep or '|'
   local t={}
-  for e in string.gmatch(msg..s,'([^%'..s..']+)%'..s) do
+  for e in stringGmatch(msg..s,'([^%'..s..']+)%'..s) do
     t[#t+1] = e
   end
   return t
@@ -1702,12 +1770,12 @@ function gadget:AICallIn(data)
     if message[1] == "Shard" or true then-- Because other AI shall be allowed to send such morph command without having to pretend to be Shard
       if message[2] == "morph" and message[3] then
         local unitID = tonumber(message[3])
-        if unitID and Spring.ValidUnitID(unitID) then
+        if unitID and spValidUnitID(unitID) then
           if message[4] then
             local destDefId=tonumber(message[4])
-            Spring.GiveOrderToUnit(unitID,CMD_MORPH,{destDefId},{})
+            spGiveOrderToUnitCached(unitID,CMD_MORPH,{destDefId},{})
           else
-            Spring.GiveOrderToUnit(unitID,CMD_MORPH,{},{})
+            spGiveOrderToUnitCached(unitID,CMD_MORPH,{},{})
           end
         else
           Spring.Log('morph gadget', 'error', "Not a valid unitID in AICallIn morph request: \""..data.."\"")

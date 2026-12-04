@@ -16,13 +16,17 @@ local catalog = VFS.Include("scripts/lib_truck_parade_payloads.lua")
 local decorations = VFS.Include("luarules/configs/parade_hologram_decorations.lua")
 local ghosts = VFS.Include("luarules/configs/parade_ghost_parts.lua")
 local projections
+-- Cache API functions used by callbacks in this scope.
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+
 function gadget:Initialize()
     projections = factory.New(Spring,GG,Game,config,catalog,decorations,ghosts)
     -- A synced reload discards old ownership. Retire only our visual units;
     -- the active director will repopulate roadside projections next tick.
     local definition = UnitDefNames[config.unitName]
-    for _, id in ipairs(Spring.GetAllUnits()) do
-        if definition and Spring.GetUnitDefID(id) == definition.id then
+    for _, id in ipairs(spGetAllUnits()) do
+        if definition and spGetUnitDefID(id) == definition.id then
             projections.holograms[id] = {}
         end
     end

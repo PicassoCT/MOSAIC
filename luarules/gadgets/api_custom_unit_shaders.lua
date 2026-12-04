@@ -157,19 +157,47 @@ local allRendering = {
 
 
 
+-- Cache API functions used by callbacks in this scope.
+local glDeleteList = gl and gl.DeleteList
+local glDeleteShader = gl and gl.DeleteShader
+local glDeleteTexture = gl and gl.DeleteTexture
+local glTexture = gl and gl.Texture
+local spDiffTimers = Spring.DiffTimers
+local spEcho = Spring.Echo
+local spGetAllFeatures = Spring.GetAllFeatures
+local spGetAllUnits = Spring.GetAllUnits
+local spGetConfigInt = Spring.GetConfigInt
+local spGetFeatureDefID = Spring.GetFeatureDefID
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGameSpeed = Spring.GetGameSpeed
+local spGetMyPlayerID = Spring.GetMyPlayerID
+local spGetTimer = Spring.GetTimer
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spHaveAdvShading = Spring.HaveAdvShading
+local spHaveShadows = Spring.HaveShadows
+local spValidUnitID = Spring.ValidUnitID
+local stringFind = string.find
+local stringFormat = string.format
+local stringLower = string.lower
+local tableConcat = table.concat
+local tableInsert = table.insert
+local tableSort = table.sort
+
 local function _CompileShader(shader, definitions, plugIns, addName)
 	definitions = definitions or {}
 
 	local hasVersion = false
 	if definitions[1] then -- #version must be 1st statement
-		hasVersion = string.find(definitions[1], "#version") == 1
+		hasVersion = stringFind(definitions[1], "#version") == 1
 	end
 
 	if not hasVersion then
-		table.insert(definitions, 1, DEFAULT_VERSION)
+		tableInsert(definitions, 1, DEFAULT_VERSION)
 	end
 
-	shader.definitions = table.concat(definitions, "\n") .. "\n"
+	shader.definitions = tableConcat(definitions, "\n") .. "\n"
 
 	--// insert small pieces of code named `plugins`
 	--// this way we can use a basic shader and add some simple vertex animations etc.
@@ -216,7 +244,7 @@ local engineUniforms = {
 local function _FillUniformLocs(luaShader)
 	local uniformLocTbl = {}
 	for _, uniformName in ipairs(engineUniforms) do
-		local uniformNameLoc = string.lower(uniformName).."loc"
+		local uniformNameLoc = stringLower(uniformName).."loc"
 		uniformLocTbl[uniformNameLoc] = luaShader:GetUniformLocation(uniformName)
 	end
 	return uniformLocTbl
@@ -232,7 +260,7 @@ local function _CompileMaterialShaders(rendering)
 				matSrc.shaderSource,
 				matSrc.shaderDefinitions,
 				matSrc.shaderPlugins,
-				string.format("MatName: \"%s\"(%s)", matName, "Standard")
+				stringFormat("MatName: \"%s\"(%s)", matName, "Standard")
 			)
 
 			if luaShader then
@@ -240,7 +268,7 @@ local function _CompileMaterialShaders(rendering)
 					if matSrc.standardShaderObj then
 						matSrc.standardShaderObj:Finalize()
 					else
-						gl.DeleteShader(matSrc.standardShader)
+						glDeleteShader(matSrc.standardShader)
 					end
 				end
 				matSrc.standardShaderObj = luaShader
@@ -259,7 +287,7 @@ local function _CompileMaterialShaders(rendering)
 				matSrc.deferredSource,
 				matSrc.deferredDefinitions,
 				matSrc.shaderPlugins,
-				string.format("MatName: \"%s\"(%s)", matName, "Deferred")
+				stringFormat("MatName: \"%s\"(%s)", matName, "Deferred")
 			)
 
 			if luaShader then
@@ -267,7 +295,7 @@ local function _CompileMaterialShaders(rendering)
 					if matSrc.deferredShaderObj then
 						matSrc.deferredShaderObj:Finalize()
 					else
-						gl.DeleteShader(matSrc.deferredShader)
+						glDeleteShader(matSrc.deferredShader)
 					end
 				end
 				matSrc.deferredShaderObj = luaShader
@@ -289,14 +317,14 @@ local function _CompileMaterialShaders(rendering)
 				matSrc.shadowSource,
 				matSrc.shadowDefinitions,
 				matSrc.shaderPlugins,
-				string.format("MatName: \"%s\"(%s)", matName, "Shadow")
+				stringFormat("MatName: \"%s\"(%s)", matName, "Shadow")
 			)
 			if luaShader then
 				if matSrc.shadowShader then
 					if matSrc.shadowShaderObj then
 						matSrc.shadowShaderObj:Finalize()
 					else
-						gl.DeleteShader(matSrc.shadowShader)
+						glDeleteShader(matSrc.shadowShader)
 					end
 				end
 				matSrc.shadowShaderObj = luaShader
@@ -318,7 +346,7 @@ local function _CompileMaterialShaders(rendering)
 end
 
 local function _ProcessOptions(optName, _, optValues, playerID)
-	if (playerID ~= Spring.GetMyPlayerID()) then
+	if (playerID ~= spGetMyPlayerID()) then
 		return
 	end
 
@@ -383,13 +411,13 @@ local function GetObjectMaterial(rendering, objectDefID)
 			if not rendering.loadedTextures[tex.tex] then
 				local prefix = tex.tex:sub(1, 1)
 				if not validTexturePrefixes[prefix] then
-					gl.Texture(tex.tex)
+					glTexture(tex.tex)
 					rendering.loadedTextures[tex.tex] = true
 				end
 			end
 		end
 	end)
-	gl.DeleteList(texdl)
+	glDeleteList(texdl)
 
 
 	local luaMat = rendering.spGetMaterial("opaque", {
@@ -445,13 +473,13 @@ local function GetObjectShadowMaterial(rendering, objectDefID)
 			if not rendering.loadedTextures[tex.tex] then
 				local prefix = tex.tex:sub(1, 1)
 				if validTexturePrefixes[prefix] then
-					gl.Texture(tex.tex)
+					glTexture(tex.tex)
 					rendering.loadedTextures[tex.tex] = true
 				end
 			end
 		end
 	end)
-	gl.DeleteList(texdl)
+	glDeleteList(texdl)
 
 	-- needs TEX2 to perform alpha tests
 	-- cannot do it in shader because of some weird bug with AMD
@@ -461,14 +489,14 @@ local function GetObjectShadowMaterial(rendering, objectDefID)
 
 	if not rendering.shadowsPostDL then
 		rendering.shadowsPostDL = gl.CreateList(function()
-			gl.Texture(0, false)
+			glTexture(0, false)
 		end)
 	end
 
 	if shadowAlphaTex then
 		if not rendering.shadowsPreDLs[shadowAlphaTex] then
 			rendering.shadowsPreDLs[shadowAlphaTex] = gl.CreateList(function()
-				gl.Texture(0, shadowAlphaTex)
+				glTexture(0, shadowAlphaTex)
 			end)
 		end
 	end
@@ -496,9 +524,9 @@ end
 --------------------------------------------------------------------------------
 
 local function _ResetUnit(unitID)
-	local unitDefID = Spring.GetUnitDefID(unitID)
+	local unitDefID = spGetUnitDefID(unitID)
 	gadget:RenderUnitDestroyed(unitID, unitDefID)
-	if not select(3, Spring.GetUnitIsStunned(unitID)) then --// inbuild?
+	if not select(3, spGetUnitIsStunned(unitID)) then --// inbuild?
 		gadget:UnitFinished(unitID, unitDefID)
 	end
 end
@@ -516,7 +544,7 @@ local function _LoadMaterialConfigFiles(path)
 	GG.CUS.featureMaterialDefs = featureMaterialDefs
 
 	local files = VFS.DirList(path)
-	table.sort(files)
+	tableSort(files)
 
 	for i = 1, #files do
 		local matNames, matObjects = VFS.Include(files[i])
@@ -582,12 +610,12 @@ end
 
 
 local function BindMaterials()
-	local units = Spring.GetAllUnits()
+	local units = spGetAllUnits()
 	for _, unitID in pairs(units) do
 		_ResetUnit(unitID)
 	end
 
-	local features = Spring.GetAllFeatures()
+	local features = spGetAllFeatures()
 	for _, featureID in pairs(features) do
 		_ResetFeature(featureID)
 	end
@@ -603,8 +631,8 @@ local function ToggleAdvShading()
 end
 
 local function GetShaderOverride(objectID, objectDefID)
-	if Spring.ValidUnitID(objectID) then
-		return Spring.GetUnitRulesParam(objectID, "comm_texture")
+	if spValidUnitID(objectID) then
+		return spGetUnitRulesParam(objectID, "comm_texture")
 	end
 	return false
 end
@@ -707,16 +735,16 @@ local function _CleanupEverything(rendering)
 	for tex, _ in pairs(rendering.loadedTextures) do
 		local prefix = tex:sub(1, 1)
 		if not validTexturePrefixes[prefix] then
-			gl.DeleteTexture(tex)
+			glDeleteTexture(tex)
 		end
 	end
 
 	for _, dl in pairs(rendering.shadowsPreDLs) do
-		gl.DeleteList(dl)
+		glDeleteList(dl)
 	end
 
 	if rendering.shadowsPostDL then
-		gl.DeleteList(rendering.shadowsPostDL)
+		glDeleteList(rendering.shadowsPostDL)
 	end
 
 -- crashes system
@@ -833,8 +861,8 @@ local CHECK_FREQ = 30
 function gadget:GameFrame(gf)
 	local gfMod = gf % CHECK_FREQ
 	if gfMod == 0 then
-		local advShadingNow = Spring.HaveAdvShading()
-		local shadowsNow = Spring.HaveShadows()
+		local advShadingNow = spHaveAdvShading()
+		local shadowsNow = spHaveShadows()
 
 		if (advShading ~= advShadingNow) then
 			advShading = advShadingNow
@@ -843,7 +871,7 @@ function gadget:GameFrame(gf)
 
 		if (shadows ~= shadowsNow) then
 			shadows = shadowsNow
-			_ProcessOptions("shadowmapping", nil, shadows, Spring.GetMyPlayerID())
+			_ProcessOptions("shadowmapping", nil, shadows, spGetMyPlayerID())
 		end
 	elseif gfMod == 15 then --TODO change 15 to something less busy
 		_GameFrameSlow(gf)
@@ -854,8 +882,8 @@ end
 local slowTime = Spring.GetTimer()
 local fastTime = Spring.GetTimer()
 function gadget:Update()
-	local _, _, paused = Spring.GetGameSpeed()
-	local frame = Spring.GetGameFrame()
+	local _, _, paused = spGetGameSpeed()
+	local frame = spGetGameFrame()
 	paused = paused or frame < 1
 	if not paused then
 		slowTime = false
@@ -863,15 +891,15 @@ function gadget:Update()
 		return
 	end
 
-	local currentTime = Spring.GetTimer()
+	local currentTime = spGetTimer()
 	slowTime = slowTime or currentTime
 	fastTime = fastTime or currentTime
 
-	if Spring.DiffTimers(currentTime, fastTime) > 0.0333 then
+	if spDiffTimers(currentTime, fastTime) > 0.0333 then
 		_GameFrame(frame)
 		fastTime = currentTime
 	end
-	if Spring.DiffTimers(currentTime, slowTime) > 1 then
+	if spDiffTimers(currentTime, slowTime) > 1 then
 		_GameFrameSlow(frame)
 		slowTime = currentTime
 	end
@@ -886,7 +914,7 @@ function gadget:UnitFinished(unitID, unitDefID)
 end
 
 function gadget:FeatureCreated(featureID)
-	idToDefID[-featureID] = Spring.GetFeatureDefID(featureID)
+	idToDefID[-featureID] = spGetFeatureDefID(featureID)
 	ObjectFinished(featureRendering, featureID, idToDefID[-featureID])
 end
 
@@ -950,19 +978,19 @@ end
 -----------------------------------------------------------------
 
 local function ReloadCUS(optName, _, _, playerID)
-	if (playerID ~= Spring.GetMyPlayerID()) then
+	if (playerID ~= spGetMyPlayerID()) then
 		return
 	end
-	Spring.Echo("Reloading CUS")
+	spEcho("Reloading CUS")
 	gadget:Shutdown()
 	gadget:Initialize()
 end
 
 local function DisableCUS(optName, _, _, playerID)
-	if (playerID ~= Spring.GetMyPlayerID()) then
+	if (playerID ~= spGetMyPlayerID()) then
 		return
 	end
-	Spring.Echo("Removing CUS")
+	spEcho("Removing CUS")
 	gadget:Shutdown()
 end
 
@@ -975,7 +1003,7 @@ end
 
 function gadget:Initialize()
 	if BAR_COMPAT then
-		Spring.Echo("Removing CUS due to 105+")
+		spEcho("Removing CUS due to 105+")
 		gadgetHandler:RemoveGadget()
 		return
 	end
@@ -988,15 +1016,15 @@ function gadget:Initialize()
 	_ProcessMaterials(unitRendering,    unitMaterialDefs)
 	_ProcessMaterials(featureRendering, featureMaterialDefs)
 
-	advShading = Spring.HaveAdvShading()
+	advShading = spHaveAdvShading()
 
-	shadows = Spring.HaveShadows()
+	shadows = spHaveShadows()
 
 	sunChanged = true --always on on load/reload
 	optionsChanged = true --just in case
 
-	local normalmapping = Spring.GetConfigInt("NormalMapping", 1) > 0
-	local treewind = Spring.GetConfigInt("TreeWind", 1) > 0
+	local normalmapping = spGetConfigInt("NormalMapping", 1) > 0
+	local treewind = spGetConfigInt("TreeWind", 1) > 0
 
 	local commonOptions = {
 		shadowmapping     = shadows,
@@ -1017,7 +1045,7 @@ function gadget:Initialize()
 				end
 
 				for optName, optValue in pairs(commonOptions) do
-					_ProcessOptions(optName, nil, optValue, Spring.GetMyPlayerID())
+					_ProcessOptions(optName, nil, optValue, spGetMyPlayerID())
 				end
 			end
 		end

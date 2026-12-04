@@ -84,8 +84,18 @@ if (gadgetHandler:IsSyncedCode()) then
     if not GG.DisguiseCivilianFor then GG.DisguiseCivilianFor = {} end
     if not GG.Propgandaservers then GG.Propgandaservers = {} end
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbs = math.abs
+    local mathCeil = math.ceil
+    local mathRandom = math.random
+    local spAreTeamsAllied = Spring.AreTeamsAllied
+    local spEcho = Spring.Echo
+    local spGetTeamList = Spring.GetTeamList
+    local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
+    local tableSort = table.sort
+
     function gadget:Initialize()
-        for _, team in ipairs(Spring.GetTeamList()) do
+        for _, team in ipairs(spGetTeamList()) do
             GG.Propgandaservers[team] = GG.Propgandaservers[team] or 0
         end
         collector:Initialize()
@@ -104,13 +114,13 @@ if (gadgetHandler:IsSyncedCode()) then
     end
 
     local function awardOpponents(attackerTeam, amount, unitID, destroyedHouseDefID)
-        local teams = Spring.GetTeamList()
-        table.sort(teams)
+        local teams = spGetTeamList()
+        tableSort(teams)
         for _, team in ipairs(teams) do
             if team ~= gaiaTeamID and team ~= attackerTeam
-                and not Spring.AreTeamsAllied(attackerTeam, team) then
+                and not spAreTeamsAllied(attackerTeam, team) then
                 local factor = 1 + (GG.Propgandaservers[team] or 0) * GameConfig.economy.propaganda.serverMultiplier
-                local reward = math.ceil(amount * factor)
+                local reward = mathCeil(amount * factor)
                 -- Payout is unconditional, including when the offender has no
                 -- money or buildings. Collection is a separate liability.
                 spAddTeamResource(team, "metal", reward)
@@ -144,7 +154,7 @@ if (gadgetHandler:IsSyncedCode()) then
             local maxhp = def.health or def.maxDamage
             if maxhp then
                 local factor = 1 + (GG.Propgandaservers[teamID] or 0) * GameConfig.economy.propaganda.serverMultiplier
-                local reward = math.ceil(math.abs(maxhp * factor))
+                local reward = mathCeil(mathAbs(maxhp * factor))
                 spAddTeamResource(attackerTeamID, "metal", reward)
                 addInSecond(attackerTeamID, attackerID or unitID, "metal", reward)
             end
@@ -179,7 +189,7 @@ if (gadgetHandler:IsSyncedCode()) then
         houseIDDistance = {}
         threeClosestHouses = {}
         if not cache[houseDestroyedID] then
-            foreach(Spring.GetTeamUnitsByDefs( teamID, houseDefID), 
+            foreach(spGetTeamUnitsByDefs( teamID, houseDefID),
                 function(id)
                     houseIDDistance[id] = distanceUnitToUnit(id, houseDestroyedID)
                     
@@ -205,8 +215,8 @@ if (gadgetHandler:IsSyncedCode()) then
             end
         end
         if minimalCandidate and doesUnitExistAlive(minimalCandidate) then
-            x,y,z = Spring.GetUnitPosition(minimalCandidate)
-            GG.UnitsToSpawn:PushCreateUnit("civilianagent", x, y, z,  math.random(1, 4), teamID)
+            x,y,z = spGetUnitPosition(minimalCandidate)
+            GG.UnitsToSpawn:PushCreateUnit("civilianagent", x, y, z,  mathRandom(1, 4), teamID)
         end
     end
 
@@ -260,7 +270,7 @@ if (gadgetHandler:IsSyncedCode()) then
            --     Spring.Echo("Displaying accumulated in Location for team "..team)
                 for uid, data in pairs(teamData) do
                     if data then
-                            Spring.Echo("Displaying accumulated in Location for dead:"..uid)
+                            spEcho("Displaying accumulated in Location for dead:"..uid)
                             assert(data.damage)
                             assertNum(data.location.x)
                             assertNum(data.location.y)
@@ -295,11 +305,17 @@ else -- UNSYNCED
     local colGreen ={ r= 171/255, g=  236/255, b= 183/255, a= 255/255}
     local colGray ={r = 175/255, g= 175/255, b= 175/255, a = 128/255}
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathAbsCached = math.abs
+    local mathFloor = math.floor
+    local spEchoCached = Spring.Echo
+    local stringFormat = string.format
+
     local function GetMoneyMessage(number)
         -- Discard fractional magnitude only in the floating label. The synced
         -- damage, account balances and aggregated transfer keep full precision.
-        local magnitude = math.floor(math.abs(number))
-        local amount = string.format("%.0f", magnitude)
+        local magnitude = mathFloor(mathAbsCached(number))
+        local amount = stringFormat("%.0f", magnitude)
         if number < 0 and magnitude > 0 then amount = "-" .. amount end
         local text =""
         if number < 0 then
@@ -342,7 +358,7 @@ else -- UNSYNCED
     end
 
     local function DisplayAtLocation(callname, uid, x,y,z, team, damage, r, g, b, a)
-        Spring.Echo("Display at Location Widget called")
+        spEchoCached("Display at Location Widget called")
         local storedData ={}
         storedData.team = team
         storedData.message = GetMoneyMessage(damage)
@@ -357,7 +373,7 @@ else -- UNSYNCED
     end
 
     function gadget:Initialize()
-        Spring.Echo(GetInfo().name .. " Initialization started")
+        spEchoCached(GetInfo().name .. " Initialization started")
         -- This associate the messages with the functions
         gadgetHandler:AddSyncAction("DisplaytAtUnit", DisplaytAtUnit)
         gadgetHandler:AddSyncAction("DisplayAtLocation", DisplayAtLocation)

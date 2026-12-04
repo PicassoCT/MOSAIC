@@ -49,8 +49,11 @@ if (gadgetHandler:IsSyncedCode()) then
   end
 
   startFrame = Spring.GetGameFrame()+1
+  -- Cache API functions used by callbacks in this scope.
+  local spGetGameFrame = Spring.GetGameFrame
+
   function gadget:Initialize()
-    startFrame = Spring.GetGameFrame()+1
+    startFrame = spGetGameFrame()+1
   end
 
   function gadget:UnitCreated(unitID,unitDefID)
@@ -136,18 +139,28 @@ local DecloakEffect    = {
 }
 
 
+-- Cache API functions used by callbacks in this scope.
+local glDeleteList = gl and gl.DeleteList
+local spGetGameFrameCached = Spring.GetGameFrame
+local spGetLocalAllyTeamID = Spring.GetLocalAllyTeamID
+local spGetLocalPlayerID = Spring.GetLocalPlayerID
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitBasePosition = Spring.GetUnitBasePosition
+local spGetUnitIsCloakedCached = Spring.GetUnitIsCloaked
+
 local function UnitDamaged(_,unitID,unitDefID,teamID)
-  local allyTeamID = Spring.GetUnitAllyTeam(unitID)
+  local allyTeamID = spGetUnitAllyTeam(unitID)
 
   local LocalAllyTeamID
-  local _, specFullView = Spring.GetSpectatingState()
+  local _, specFullView = spGetSpectatingState()
   if (specFullView) then
     LocalAllyTeamID = allyTeamID
   else
-    LocalAllyTeamID = Spring.GetLocalAllyTeamID()
+    LocalAllyTeamID = spGetLocalAllyTeamID()
   end
 
-  if (Spring.GetUnitIsCloaked(unitID))and(allyTeamID~=LocalAllyTeamID) then
+  if (spGetUnitIsCloakedCached(unitID))and(allyTeamID~=LocalAllyTeamID) then
 
     if (particleIDs[unitID]) then
       for _,fxID in ipairs(particleIDs[unitID]) do
@@ -169,14 +182,14 @@ local function UnitCloaked(_,unitID,unitDefID,teamID)
     return
   end
 
-  local allyTeamID = Spring.GetUnitAllyTeam(unitID)
+  local allyTeamID = spGetUnitAllyTeam(unitID)
 
   local LocalAllyTeamID
-  local _, specFullView = Spring.GetSpectatingState()
+  local _, specFullView = spGetSpectatingState()
   if (specFullView) then
     LocalAllyTeamID = allyTeamID
   else
-    LocalAllyTeamID = Spring.GetLocalAllyTeamID()
+    LocalAllyTeamID = spGetLocalAllyTeamID()
   end
 
   if (particleIDs[unitID]) then
@@ -195,7 +208,7 @@ local function UnitCloaked(_,unitID,unitDefID,teamID)
       else
         fx.options.unit      = unitID
         fx.options.unitDefID = unitDefID
-        fx.options.pos       = {Spring.GetUnitBasePosition(unitID)}
+        fx.options.pos       = {spGetUnitBasePosition(unitID)}
         fx.options.team      = teamID
       end
       tinsert( particleIDs[unitID],Lups.AddParticles(fx.class,fx.options) )
@@ -211,14 +224,14 @@ local function UnitDecloaked(_,unitID,unitDefID,teamID)
     return
   end
 
-  local allyTeamID = Spring.GetUnitAllyTeam(unitID)
+  local allyTeamID = spGetUnitAllyTeam(unitID)
 
   local LocalAllyTeamID
-  local _, specFullView = Spring.GetSpectatingState()
+  local _, specFullView = spGetSpectatingState()
   if (specFullView) then
     LocalAllyTeamID = allyTeamID
   else
-    LocalAllyTeamID = Spring.GetLocalAllyTeamID()
+    LocalAllyTeamID = spGetLocalAllyTeamID()
   end
 
   if (particleIDs[unitID]) then
@@ -237,7 +250,7 @@ local function UnitDecloaked(_,unitID,unitDefID,teamID)
       else
         fx.options.unit      = unitID
         fx.options.unitDefID = unitDefID
-        fx.options.pos       = {Spring.GetUnitBasePosition(unitID)}
+        fx.options.pos       = {spGetUnitBasePosition(unitID)}
         fx.options.team      = teamID
       end
       tinsert( particleIDs[unitID],Lups.AddParticles(fx.class,fx.options) )
@@ -283,7 +296,7 @@ end
 --------------------------------------------------------------------------------
 
 local function LupsLuaUI(_,playerID,enabled)
-  if (playerID==Spring.GetLocalPlayerID()) then
+  if (playerID==spGetLocalPlayerID()) then
     lups_luaui = enabled
   end
 end
@@ -292,7 +305,7 @@ end
 --------------------------------------------------------------------------------
 
 function gadget:Update()
-  if (Spring.GetGameFrame()<1) then 
+  if (spGetGameFrameCached()<1) then
     return
   end
 
@@ -342,7 +355,7 @@ function gadget:Shutdown()
     particleIDs = {}
   end
 
-  gl.DeleteList(nilDispList)
+  glDeleteList(nilDispList)
 end
 
 --------------------------------------------------------------------------------

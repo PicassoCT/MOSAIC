@@ -16,10 +16,13 @@ local sourceDefID = UnitDefNames.icon_cameradeception.id
 local ecmDefID = UnitDefNames.icon_emc.id
 local teamParam = "camera_deception_team"
 local suppressedParam = "camera_deception_suppressed"
+-- Cache API functions used by callbacks in this scope.
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+
 local function cameraProfile(id, defID)
     local profile = cameraProfiles[defID]
     if profile and not profile.eye then
-        local pieces = Spring.GetUnitPieceMap(id)
+        local pieces = spGetUnitPieceMap(id)
         profile.eye = pieces and pieces.Eye
     end
     return profile
@@ -37,18 +40,30 @@ if gadgetHandler:IsSyncedCode() then
         end
     end
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathMax = math.max
+    local spAreTeamsAllied = Spring.AreTeamsAllied
+    local spGetAllUnits = Spring.GetAllUnits
+    local spGetUnitDefID = Spring.GetUnitDefID
+    local spGetUnitIsStunned = Spring.GetUnitIsStunned
+    local spGetUnitPosition = Spring.GetUnitPosition
+    local spGetUnitRulesParam = Spring.GetUnitRulesParam
+    local spGetUnitTeam = Spring.GetUnitTeam
+    local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+    local spSetUnitRulesParam = Spring.SetUnitRulesParam
+
     local function operational(id)
-        local stunned, _, inBuild = Spring.GetUnitIsStunned(id)
+        local stunned, _, inBuild = spGetUnitIsStunned(id)
         return not stunned and not inBuild
     end
 
     local function setFeed(id, team, suppressed)
         local old = affected[id]
         if not old or old.team ~= team then
-            Spring.SetUnitRulesParam(id, teamParam, team, allied)
+            spSetUnitRulesParam(id, teamParam, team, allied)
         end
         if not old or old.suppressed ~= suppressed then
-            Spring.SetUnitRulesParam(id, suppressedParam, suppressed and 1 or 0, allied)
+            spSetUnitRulesParam(id, suppressedParam, suppressed and 1 or 0, allied)
         end
         if old then
             old.team, old.suppressed = team, suppressed
@@ -60,8 +75,8 @@ if gadgetHandler:IsSyncedCode() then
     local function clearFeed(id)
         if not affected[id] then return end
         affected[id] = nil
-        Spring.SetUnitRulesParam(id, teamParam, -1, allied)
-        Spring.SetUnitRulesParam(id, suppressedParam, 0, allied)
+        spSetUnitRulesParam(id, teamParam, -1, allied)
+        spSetUnitRulesParam(id, suppressedParam, 0, allied)
     end
 
     function gadget:UnitCreated(id, defID)
@@ -83,13 +98,13 @@ if gadgetHandler:IsSyncedCode() then
     end
 
     function gadget:Initialize()
-        for _, id in ipairs(Spring.GetAllUnits()) do
-            self:UnitCreated(id, Spring.GetUnitDefID(id))
+        for _, id in ipairs(spGetAllUnits()) do
+            self:UnitCreated(id, spGetUnitDefID(id))
             if cameras[id] then
-                local team = Spring.GetUnitRulesParam(id, teamParam)
+                local team = spGetUnitRulesParam(id, teamParam)
                 if team and team >= 0 then
                     affected[id] = {team = team,
-                        suppressed = Spring.GetUnitRulesParam(id, suppressedParam) == 1}
+                        suppressed = spGetUnitRulesParam(id, suppressedParam) == 1}
                 end
             end
         end
@@ -101,11 +116,11 @@ if gadgetHandler:IsSyncedCode() then
         -- Engine spatial index, bounded radius; never scan every unit per source.
         for sourceID in pairs(sources) do
             if operational(sourceID) then
-                local x, _, z = Spring.GetUnitPosition(sourceID)
-                local team = Spring.GetUnitTeam(sourceID)
-                for _, id in ipairs(Spring.GetUnitsInCylinder(x, z, config.broadcastRange)) do
+                local x, _, z = spGetUnitPosition(sourceID)
+                local team = spGetUnitTeam(sourceID)
+                for _, id in ipairs(spGetUnitsInCylinder(x, z, config.broadcastRange)) do
                     if cameras[id] and operational(id)
-                        and not Spring.AreTeamsAllied(team, Spring.GetUnitTeam(id)) then
+                        and not spAreTeamsAllied(team, spGetUnitTeam(id)) then
                         -- Stable winner when multiple carriers reach a camera together.
                         if not candidates[id] or sourceID < candidates[id].source then
                             candidates[id] = {source = sourceID, team = team}
@@ -122,18 +137,18 @@ if gadgetHandler:IsSyncedCode() then
         end
         for id, candidate in pairs(candidates) do
             local team = candidate.team
-            local x, y, z = Spring.GetUnitPosition(id)
+            local x, y, z = spGetUnitPosition(id)
             local range = cameras[id].range
             local fx, fz = config.Direction(id, cameras[id].eye)
             local cleanse, suppressed = false, false
             -- One local query covers both ECM and physical verification.
-            local nearby = Spring.GetUnitsInCylinder(x, z, math.max(range, config.countermeasureRange))
+            local nearby = spGetUnitsInCylinder(x, z, mathMax(range, config.countermeasureRange))
             for _, otherID in ipairs(nearby) do
                 if otherID ~= id then
-                    local otherTeam = Spring.GetUnitTeam(otherID)
-                    if otherTeam ~= gaiaTeam and not Spring.AreTeamsAllied(team, otherTeam) then
-                        local defID = Spring.GetUnitDefID(otherID)
-                        local ox, oy, oz = Spring.GetUnitPosition(otherID)
+                    local otherTeam = spGetUnitTeam(otherID)
+                    if otherTeam ~= gaiaTeam and not spAreTeamsAllied(team, otherTeam) then
+                        local defID = spGetUnitDefID(otherID)
+                        local ox, oy, oz = spGetUnitPosition(otherID)
                         local dx, dz = ox - x, oz - z
                         if defID == ecmDefID and operational(otherID)
                             and dx * dx + dz * dz <= config.countermeasureRange^2 then
@@ -153,15 +168,39 @@ if gadgetHandler:IsSyncedCode() then
 else
     local cameras, active = {}, {}
     local contactDefID = UnitDefNames.ground_walker_mg.id
+    -- Cache API functions used by callbacks in this scope.
+    local glColor = gl and gl.Color
+    local glDepthTest = gl and gl.DepthTest
+    local glPopMatrix = gl and gl.PopMatrix
+    local glPushMatrix = gl and gl.PushMatrix
+    local glRotate = gl and gl.Rotate
+    local glTranslate = gl and gl.Translate
+    local glUnitShape = gl and gl.UnitShape
+    local mathAtan2 = math.atan2
+    local mathDeg = math.deg
+    local spAreTeamsAlliedCached = Spring.AreTeamsAllied
+    local spGetAllUnitsCached = Spring.GetAllUnits
+    local spGetFrameTimeOffset = Spring.GetFrameTimeOffset
+    local spGetGameFrame = Spring.GetGameFrame
+    local spGetGroundHeight = Spring.GetGroundHeight
+    local spGetMyTeamID = Spring.GetMyTeamID
+    local spGetSpectatingState = Spring.GetSpectatingState
+    local spGetUnitDefIDCached = Spring.GetUnitDefID
+    local spGetUnitPositionCached = Spring.GetUnitPosition
+    local spGetUnitRulesParamCached = Spring.GetUnitRulesParam
+    local spGetUnitTeamCached = Spring.GetUnitTeam
+    local spIsPosInLos = Spring.IsPosInLos
+    local spIsSphereInView = Spring.IsSphereInView
+
     local function addCamera(_, id)
-        cameras[id] = cameraProfile(id, Spring.GetUnitDefID(id))
+        cameras[id] = cameraProfile(id, spGetUnitDefIDCached(id))
     end
     local function removeCamera(_, id) cameras[id], active[id] = nil, nil end
 
     function gadget:Initialize()
         gadgetHandler:AddSyncAction("camera_deception_add", addCamera)
         gadgetHandler:AddSyncAction("camera_deception_remove", removeCamera)
-        for _, id in ipairs(Spring.GetAllUnits()) do
+        for _, id in ipairs(spGetAllUnitsCached()) do
             addCamera(nil, id)
         end
     end
@@ -174,47 +213,47 @@ else
     function gadget:GameFrame(frame)
         if frame % config.updateFrames ~= 0 then return end
         for id in pairs(cameras) do
-            local team = Spring.GetUnitRulesParam(id, teamParam)
-            if team and team >= 0 and Spring.GetUnitRulesParam(id, suppressedParam) == 0 then
+            local team = spGetUnitRulesParamCached(id, teamParam)
+            if team and team >= 0 and spGetUnitRulesParamCached(id, suppressedParam) == 0 then
                 active[id] = team
             else active[id] = nil end
         end
     end
 
     function gadget:DrawWorld()
-        local frame = Spring.GetGameFrame() + Spring.GetFrameTimeOffset()
-        local _, fullView = Spring.GetSpectatingState()
-        local myTeam = Spring.GetMyTeamID()
-        gl.DepthTest(true)
-        gl.Color(1, 1, 1, 1)
+        local frame = spGetGameFrame() + spGetFrameTimeOffset()
+        local _, fullView = spGetSpectatingState()
+        local myTeam = spGetMyTeamID()
+        glDepthTest(true)
+        glColor(1, 1, 1, 1)
         for id, team in pairs(active) do
-            local cameraTeam = Spring.GetUnitTeam(id)
+            local cameraTeam = spGetUnitTeamCached(id)
             -- Recheck ownership live: cached contacts must not leak after a team switch.
-            if cameraTeam and (fullView or Spring.AreTeamsAllied(myTeam, cameraTeam))
-                and not Spring.AreTeamsAllied(team, cameraTeam)
-                and Spring.GetUnitRulesParam(id, teamParam) == team
-                and Spring.GetUnitRulesParam(id, suppressedParam) == 0 then
-                local x, y, z = Spring.GetUnitPosition(id)
+            if cameraTeam and (fullView or spAreTeamsAlliedCached(myTeam, cameraTeam))
+                and not spAreTeamsAlliedCached(team, cameraTeam)
+                and spGetUnitRulesParamCached(id, teamParam) == team
+                and spGetUnitRulesParamCached(id, suppressedParam) == 0 then
+                local x, y, z = spGetUnitPositionCached(id)
                 local range = cameras[id].range
-                if x and Spring.IsSphereInView(x, y, z, range) then
+                if x and spIsSphereInView(x, y, z, range) then
                     local fx, fz = config.Direction(id, cameras[id].eye)
                     for index = 1, config.contactCount do
                         local dx, dz = config.Contact(id, index, frame, range, fx, fz)
                         local px, pz = x + dx, z + dz
                         if px >= 0 and pz >= 0 and px <= Game.mapSizeX and pz <= Game.mapSizeZ then
-                            local py = Spring.GetGroundHeight(px, pz)
-                            if Spring.IsPosInLos(px, py, pz) then
-                                gl.PushMatrix()
-                                gl.Translate(px, py, pz)
-                                gl.Rotate(math.deg(math.atan2(fx, fz)), 0, 1, 0)
-                                gl.UnitShape(contactDefID, team, false, false, false)
-                                gl.PopMatrix()
+                            local py = spGetGroundHeight(px, pz)
+                            if spIsPosInLos(px, py, pz) then
+                                glPushMatrix()
+                                glTranslate(px, py, pz)
+                                glRotate(mathDeg(mathAtan2(fx, fz)), 0, 1, 0)
+                                glUnitShape(contactDefID, team, false, false, false)
+                                glPopMatrix()
                             end
                         end
                     end
                 end
             end
         end
-        gl.DepthTest(false)
+        glDepthTest(false)
     end
 end

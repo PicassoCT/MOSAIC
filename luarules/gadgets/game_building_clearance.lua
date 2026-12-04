@@ -30,8 +30,20 @@ local started, frozen = false, false
 local savedPlacementComplete, deadlineFrame, planningTimedOut
 local PLANNING_TIMEOUT_FRAMES = 60 * ((Game and Game.gameSpeed) or 30)
 local markDirty
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathMax = math.max
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGameRulesParam = Spring.GetGameRulesParam
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spSetGameRulesParam = Spring.SetGameRulesParam
+local spValidUnitID = Spring.ValidUnitID
+
 local function finite(value)
-    return type(value) == "number" and value == value and math.abs(value) < math.huge
+    return type(value) == "number" and value == value and mathAbs(value) < math.huge
 end
 
 local function stopInitialization()
@@ -45,14 +57,14 @@ end
 local function finish()
     if not started or remaining ~= 0 or frozen then return end
     GG.IcarusSkylineHeight, GG.IcarusSkylineReady = maximum, true
-    Spring.SetGameRulesParam(HEIGHT_RULE, maximum, {public=true})
-    Spring.SetGameRulesParam(READY_RULE, 1, {public=true})
+    spSetGameRulesParam(HEIGHT_RULE, maximum, {public=true})
+    spSetGameRulesParam(READY_RULE, 1, {public=true})
     stopInitialization()
 end
 
 local function resolve(unitID, roof)
     if not snapshot[unitID] or resolved[unitID] then return end
-    if finite(roof) then maximum = math.max(maximum, roof) end
+    if finite(roof) then maximum = mathMax(maximum, roof) end
     resolved[unitID], queued[unitID] = true, nil
     remaining = remaining - 1
 end
@@ -71,8 +83,8 @@ local function takeSnapshot(frame)
     deadlineFrame = frame + PLANNING_TIMEOUT_FRAMES
     -- Exactly one world query, after generated or map-authored city placement
     -- completes. Later construction/destruction cannot change the frozen result.
-    for _, unitID in ipairs(Spring.GetAllUnits()) do
-        local defID = Spring.GetUnitDefID(unitID)
+    for _, unitID in ipairs(spGetAllUnits()) do
+        local defID = spGetUnitDefID(unitID)
         if buildingTypes[defID] then
             snapshot[unitID] = defID
             remaining = remaining + 1
@@ -82,8 +94,8 @@ local function takeSnapshot(frame)
 end
 
 local function measure(unitID)
-    if not Spring.ValidUnitID(unitID) or Spring.GetUnitIsDead(unitID)
-        or Spring.GetUnitDefID(unitID) ~= snapshot[unitID] then
+    if not spValidUnitID(unitID) or spGetUnitIsDead(unitID)
+        or spGetUnitDefID(unitID) ~= snapshot[unitID] then
         resolve(unitID)
         return
     end
@@ -108,7 +120,7 @@ local function measure(unitID)
             roof = bounds.CollisionRoof(Spring, unitID)
             local reason = providerFailed and "selection provider failed"
                 or (unready and "planning timed out" or "selected roof unavailable")
-            Spring.Echo("Building Flight Clearance: "..reason.." for unit "
+            spEcho("Building Flight Clearance: "..reason.." for unit "
                 ..unitID.."; using its physical collision envelope")
         end
     else
@@ -118,14 +130,14 @@ local function measure(unitID)
 end
 
 function gadget:Initialize()
-    local saved = Spring.GetGameRulesParam(HEIGHT_RULE)
-    if Spring.GetGameRulesParam(READY_RULE) == 1 and finite(saved) then
+    local saved = spGetGameRulesParam(HEIGHT_RULE)
+    if spGetGameRulesParam(READY_RULE) == 1 and finite(saved) then
         GG.IcarusSkylineHeight, GG.IcarusSkylineReady = saved, true
         stopInitialization()
         return
     end
     GG.IcarusSkylineHeight, GG.IcarusSkylineReady = 0, false
-    savedPlacementComplete = Spring.GetGameRulesParam("mosaic_city_spawn_complete") == 1
+    savedPlacementComplete = spGetGameRulesParam("mosaic_city_spawn_complete") == 1
     GG.MarkBuildingClearanceDirty = markDirty
 end
 
@@ -141,7 +153,7 @@ function gadget:GameFrame(frame)
     if frozen then return end
     if not started then
         if not GG.CitySpawnComplete and not (GG.CitySpawnComplete == nil and savedPlacementComplete) then return end
-        takeSnapshot(frame or Spring.GetGameFrame())
+        takeSnapshot(frame or spGetGameFrame())
     end
     if not planningTimedOut and frame and frame >= deadlineFrame then
         -- A failed unit script must not block every Icarus forever. Visit the

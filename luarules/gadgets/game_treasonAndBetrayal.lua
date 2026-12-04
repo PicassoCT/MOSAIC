@@ -21,23 +21,59 @@ for def in pairs(operatives) do if not walkingDef or def < walkingDef then walki
 local internalOrder = false
 local public = {public = true}
 local PRIVATE = {private = true}
+-- Cache API functions used by callbacks in this scope.
+local mathAbs = math.abs
+local mathCos = math.cos
+local mathMax = math.max
+local mathMin = math.min
+local mathSin = math.sin
+local mathSqrt = math.sqrt
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spGetAllUnits = Spring.GetAllUnits
+local spGetAllyTeamList = Spring.GetAllyTeamList
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetTeamUnits = Spring.GetTeamUnits
+local spGetUnitCollisionVolumeData = Spring.GetUnitCollisionVolumeData
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitLosMask = Spring.SetUnitLosMask
+local spSetUnitLosState = Spring.SetUnitLosState
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spSetUnitStealth = Spring.SetUnitStealth
+local spSetUnitTooltip = Spring.SetUnitTooltip
+local spTestMoveOrder = Spring.TestMoveOrder
+local spValidUnitID = Spring.ValidUnitID
+local tableSort = table.sort
+
 local function alive(id)
-    return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id)
+    return id and spValidUnitID(id) and not spGetUnitIsDead(id)
 end
-local function allied(a, b) return a and b and Spring.AreTeamsAllied(a, b) end
+local function allied(a, b) return a and b and spAreTeamsAllied(a, b) end
 local function sortedKeys(t)
     local keys = {}; for id in pairs(t) do keys[#keys + 1] = id end
-    table.sort(keys); return keys
+    tableSort(keys); return keys
 end
-local function distance(x,z,xx,zz) return math.sqrt((x-xx)^2+(z-zz)^2) end
+local function distance(x,z,xx,zz) return mathSqrt((x-xx)^2+(z-zz)^2) end
 local function order(id, cmd, params)
     internalOrder = true
-    Spring.GiveOrderToUnit(id, cmd, params or {}, {})
+    spGiveOrderToUnit(id, cmd, params or {}, {})
     internalOrder = false
 end
-local function label(id, text) Spring.SetUnitTooltip(id, text) end
+local function label(id, text) spSetUnitTooltip(id, text) end
 local function snapshot(id, team)
-    local x,y,z = Spring.GetUnitPosition(id)
+    local x,y,z = spGetUnitPosition(id)
     local links = {}
     local parent = getParentOfUnit(team, id)
     if alive(parent) then links[parent] = true end
@@ -50,12 +86,12 @@ local function reveal(record, x,y,z)
     if record.disclosed then return end
     record.disclosed = true
     local loc = {teamID = record.team, x = x, y = y, z = z, radius = 40, revealedUnits = {},
-        endFrame = Spring.GetGameFrame() + ((GG.GameConfig and GG.GameConfig.espionage.raids and
+        endFrame = spGetGameFrame() + ((GG.GameConfig and GG.GameConfig.espionage.raids and
             GG.GameConfig.espionage.raids.revealedGraphLifetimeFrames) or cfg.revealFrames)}
     for id, isParent in pairs(record.links) do
         if alive(id) then
-            local ux,uy,uz = Spring.GetUnitPosition(id)
-            local defID = Spring.GetUnitDefID(id)
+            local ux,uy,uz = spGetUnitPosition(id)
+            local defID = spGetUnitDefID(id)
             loc.revealedUnits[id] = {pos = {x=ux,y=uy,z=uz}, defID = defID,
                 boolIsParent = isParent, name = UnitDefs[defID].humanName or UnitDefs[defID].name}
         end
@@ -64,32 +100,32 @@ local function reveal(record, x,y,z)
     GG.RevealedLocations[#GG.RevealedLocations+1] = loc
 end
 local function expose(id)
-    Spring.SetUnitCloak(id, false)
-    Spring.SetUnitStealth(id, false)
-    Spring.SetUnitAlwaysVisible(id, true)
+    spSetUnitCloak(id, false)
+    spSetUnitStealth(id, false)
+    spSetUnitAlwaysVisible(id, true)
     -- AlwaysVisible only affects drawing; LOS state also permits selection/targeting.
-    for _, allyTeam in ipairs(Spring.GetAllyTeamList()) do
-        Spring.SetUnitLosMask(id, allyTeam, 15)
-        Spring.SetUnitLosState(id, allyTeam, 15)
+    for _, allyTeam in ipairs(spGetAllyTeamList()) do
+        spSetUnitLosMask(id, allyTeam, 15)
+        spSetUnitLosState(id, allyTeam, 15)
     end
 end
 local function eligible(id, oldTeam, receivingTeam)
     if not alive(id) or runners[id] then return false end
-    if Spring.GetUnitTransporter(id) then return false end
-    local team, def = Spring.GetUnitTeam(id), Spring.GetUnitDefID(id)
+    if spGetUnitTransporter(id) then return false end
+    local team, def = spGetUnitTeam(id), spGetUnitDefID(id)
     if team == gaia or allied(team, oldTeam) or (receivingTeam and not allied(team, receivingTeam)) then return false end
     if not operatives[def] and not safehouses[def] then return false end
-    local hp,_,stun,_,built = Spring.GetUnitHealth(id)
+    local hp,_,stun,_,built = spGetUnitHealth(id)
     return hp and hp > 0 and (built or 1) >= 1 and (stun or 0) < hp
 end
 local function chooseRecipient(oldTeam, x,z, targetDistance, receivingTeam)
     local best, bestScore
     for _, id in ipairs(sortedKeys(contacts)) do
         if eligible(id, oldTeam, receivingTeam) then
-            local ux,_,uz = Spring.GetUnitPosition(id)
+            local ux,_,uz = spGetUnitPosition(id)
             -- Prefer a field rendezvous; do not force the route to a secret base.
-            local score = math.abs(distance(x,z,ux,uz)-targetDistance)
-            if safehouses[Spring.GetUnitDefID(id)] then score = score + 300 end
+            local score = mathAbs(distance(x,z,ux,uz)-targetDistance)
+            if safehouses[spGetUnitDefID(id)] then score = score + 300 end
             if not bestScore or score < bestScore or (score == bestScore and id < best) then
                 best, bestScore = id, score
             end
@@ -100,41 +136,41 @@ end
 local function groundPoint(x,z,defID)
     local margin = 64
     if x < margin or z < margin or x > Game.mapSizeX-margin or z > Game.mapSizeZ-margin then return end
-    local y = Spring.GetGroundHeight(x,z)
+    local y = spGetGroundHeight(x,z)
     if y < 0 then return end
-    if defID and not Spring.TestMoveOrder(defID,x,y,z,0,0,0,true,true,true) then return end
+    if defID and not spTestMoveOrder(defID,x,y,z,0,0,0,true,true,true) then return end
     return x,y,z
 end
 local function dropPoint(record)
     local recipient = chooseRecipient(record.team, record.x, record.z, cfg.minRunDistance)
     local x,z = Game.mapSizeX/2, Game.mapSizeZ/2
     if recipient then
-        local rx,_,rz = Spring.GetUnitPosition(recipient)
+        local rx,_,rz = spGetUnitPosition(recipient)
         x,z = (record.x+rx)/2, (record.z+rz)/2
     end
     -- Fixed bounded search; no all-operative pair scan or random-house dependency.
     for ring=1,4 do
         for sector=0,11 do
             local angle = sector*math.pi/6
-            local px,py,pz = groundPoint(x+math.cos(angle)*ring*160,z+math.sin(angle)*ring*160,walkingDef)
+            local px,py,pz = groundPoint(x+mathCos(angle)*ring*160,z+mathSin(angle)*ring*160,walkingDef)
             if px and distance(px,pz,record.x,record.z) >= 300 then return px,py,pz end
         end
     end
-    return math.max(64,math.min(Game.mapSizeX-64,x)), math.max(0,Spring.GetGroundHeight(x,z)),
-        math.max(64,math.min(Game.mapSizeZ-64,z))
+    return mathMax(64,mathMin(Game.mapSizeX-64,x)), mathMax(0,spGetGroundHeight(x,z)),
+        mathMax(64,mathMin(Game.mapSizeZ-64,z))
 end
 local function createDrop(record)
     if record.disclosed or record.dropID then return end
     local x,y,z = dropPoint(record)
-    local id = Spring.CreateUnit("deaddropicon", x,y,z,0,gaia)
+    local id = spCreateUnit("deaddropicon", x,y,z,0,gaia)
     if not id then
         -- Unit cap/spawn failure must never silently delete compromised evidence.
         reveal(record,x,y,z)
         return
     end
     record.dropID = id
-    drops[id] = {record=record, expires=Spring.GetGameFrame()+cfg.dropLifetimeFrames}
-    Spring.SetUnitRulesParam(id,"betrayal_drop",1,public)
+    drops[id] = {record=record, expires=spGetGameFrame()+cfg.dropLifetimeFrames}
+    spSetUnitRulesParam(id,"betrayal_drop",1,public)
     label(id,"Dead drop: operative contact reveals secrets; former allies can recover and suppress it")
     expose(id)
 end
@@ -142,15 +178,15 @@ local function escapeObstacles(source)
     local obstacles = {}
     -- One snapshot per escape, not a scan per candidate or every simulation frame.
     -- Include both sides, third parties and unarmed charges; do not depend on LOS.
-    for _, id in ipairs(Spring.GetAllUnits()) do
+    for _, id in ipairs(spGetAllUnits()) do
         if id ~= source and alive(id) then
-            local defID = Spring.GetUnitDefID(id)
+            local defID = spGetUnitDefID(id)
             local range = UnitDefs[defID].maxWeaponRange or 0
-            local clearance = Spring.GetUnitTeam(id) ~= gaia and cfg.escapeUnitClearance or 0
-            if contacts[id] then clearance = math.max(clearance,cfg.escapeContactClearance) end
-            if range > 0 then clearance = math.max(clearance,range+cfg.escapeWeaponBuffer) end
+            local clearance = spGetUnitTeam(id) ~= gaia and cfg.escapeUnitClearance or 0
+            if contacts[id] then clearance = mathMax(clearance,cfg.escapeContactClearance) end
+            if range > 0 then clearance = mathMax(clearance,range+cfg.escapeWeaponBuffer) end
             if clearance > 0 then
-                local x,_,z = Spring.GetUnitPosition(id)
+                local x,_,z = spGetUnitPosition(id)
                 obstacles[#obstacles+1] = {x=x,z=z,clearance=clearance}
             end
         end
@@ -164,31 +200,31 @@ local function clearExit(x,z,obstacles)
     return true
 end
 local function escapePoint(id, fallbackRecipient, targetDistance, oldTeam, receivingTeam)
-    local x,y,z = Spring.GetUnitPosition(id)
-    local defID = Spring.GetUnitDefID(id)
+    local x,y,z = spGetUnitPosition(id)
+    local defID = spGetUnitDefID(id)
     local obstacles = escapeObstacles(id)
-    local nearby = Spring.GetUnitsInCylinder(x,z,cfg.escapeSearchRadius)
-    table.sort(nearby)
+    local nearby = spGetUnitsInCylinder(x,z,cfg.escapeSearchRadius)
+    tableSort(nearby)
     local best, bestRecipient, bestHouse, score
     -- The house and rendezvous are chosen together. Emergence is at a walkable
     -- edge of a real civilian building, never inside its blocking volume.
     for _, house in ipairs(nearby) do
-        local houseDef = Spring.GetUnitDefID(house)
+        local houseDef = spGetUnitDefID(house)
         local occupant = GG.houseHasSafeHouseTable and GG.houseHasSafeHouseTable[house]
         if houses[houseDef] and UnitDefs[houseDef].name ~= "house_ruin" and alive(house)
-            and Spring.GetUnitTeam(house) == gaia and not alive(occupant) then
-            local hp,_,_,_,built = Spring.GetUnitHealth(house)
+            and spGetUnitTeam(house) == gaia and not alive(occupant) then
+            local hp,_,_,_,built = spGetUnitHealth(house)
             if hp and hp > 0 and (built or 1) >= 1 then
-                local hx,_,hz = Spring.GetUnitPosition(house)
-                local sx,sy,sz,ox,oy,oz = Spring.GetUnitCollisionVolumeData(house)
-                local radius = math.sqrt((sx or 0)^2+(sz or 0)^2)/2
-                    + math.sqrt((ox or 0)^2+(oz or 0)^2)
+                local hx,_,hz = spGetUnitPosition(house)
+                local sx,sy,sz,ox,oy,oz = spGetUnitCollisionVolumeData(house)
+                local radius = mathSqrt((sx or 0)^2+(sz or 0)^2)/2
+                    + mathSqrt((ox or 0)^2+(oz or 0)^2)
                 for ring=0,1 do
                     local exitRadius = radius+cfg.escapeExitMargin+ring*96
                     for sector=0,15 do
                         local a = sector*math.pi/8
-                        local px,py,pz = groundPoint(hx+math.cos(a)*exitRadius,
-                            hz+math.sin(a)*exitRadius,defID)
+                        local px,py,pz = groundPoint(hx+mathCos(a)*exitRadius,
+                            hz+mathSin(a)*exitRadius,defID)
                         if px then
                             local displacement = distance(x,z,px,pz)
                             if displacement >= cfg.minEscapeDistance and displacement <= cfg.escapeSearchRadius
@@ -212,12 +248,12 @@ local function escapePoint(id, fallbackRecipient, targetDistance, oldTeam, recei
     return best or {x,y,z}, bestRecipient or fallbackRecipient, bestHouse
 end
 local function finishRunner(id, runner)
-    local x,y,z = Spring.GetUnitPosition(id)
+    local x,y,z = spGetUnitPosition(id)
     reveal(runner.record,x,y,z)
     if alive(runner.contact) then registerChild(runner.team,runner.contact,id) end
     runners[id] = nil
-    Spring.SetUnitRulesParam(id,"betrayal_runner",0,public)
-    Spring.SetUnitRulesParam(id,"betrayal_delivered",1,public)
+    spSetUnitRulesParam(id,"betrayal_runner",0,public)
+    spSetUnitRulesParam(id,"betrayal_delivered",1,public)
     label(id,"Defector: intelligence delivered; permanently exposed")
     order(id,CMD.STOP)
     order(id,CMD.FIRE_STATE,{1})
@@ -225,31 +261,31 @@ local function finishRunner(id, runner)
 end
 local function defect(id, record)
     if not alive(id) or defectors[id] then return end
-    local defID = Spring.GetUnitDefID(id)
+    local defID = spGetUnitDefID(id)
     local speed = UnitDefs[defID].speed or 60
-    local targetDistance = math.max(cfg.minRunDistance,math.min(cfg.maxRunDistance,speed*cfg.targetRunSeconds))
+    local targetDistance = mathMax(cfg.minRunDistance,mathMin(cfg.maxRunDistance,speed*cfg.targetRunSeconds))
     local recipient = chooseRecipient(record.team,record.x,record.z,targetDistance,record.receiverTeam)
     if not recipient then
         -- No enemy contact exists. Keep the witness exposed and retry without inventing one.
         pending[id] = record
-        Spring.SetUnitRulesParam(id,"betrayal_pending",1,public)
+        spSetUnitRulesParam(id,"betrayal_pending",1,public)
         label(id,"DEFECTOR: exposed and awaiting an opposing contact")
         expose(id)
         return
     end
     local pos, escapeRecipient, escapeHouse = escapePoint(id,recipient,targetDistance,record.team,record.receiverTeam)
     recipient = escapeRecipient
-    local team = Spring.GetUnitTeam(recipient)
+    local team = spGetUnitTeam(recipient)
     -- Recreate cached-team scripts while migrating carried inventory safely.
     replacing = true
     local newID = replaceUnit(id,team,{position=pos,preserveGraph=false,beforeDestroy=function(newID)
         defectors[newID] = true
-        runners[newID] = {record=record,team=team,recipient=recipient,escapeHouse=escapeHouse,started=Spring.GetGameFrame(),
-            lastProgress=Spring.GetGameFrame(),lastX=pos[1],lastZ=pos[3]}
-        Spring.SetUnitRulesParam(newID,"betrayal_defector",1,public)
-        Spring.SetUnitRulesParam(newID,"betrayal_runner",1,public)
-        Spring.SetUnitRulesParam(newID,"betrayal_origin_team",record.team,public)
-        Spring.SetUnitRulesParam(newID,"betrayal_recipient",recipient,PRIVATE)
+        runners[newID] = {record=record,team=team,recipient=recipient,escapeHouse=escapeHouse,started=spGetGameFrame(),
+            lastProgress=spGetGameFrame(),lastX=pos[1],lastZ=pos[3]}
+        spSetUnitRulesParam(newID,"betrayal_defector",1,public)
+        spSetUnitRulesParam(newID,"betrayal_runner",1,public)
+        spSetUnitRulesParam(newID,"betrayal_origin_team",record.team,public)
+        spSetUnitRulesParam(newID,"betrayal_recipient",recipient,PRIVATE)
         expose(newID)
         label(newID,"DEFECTOR: reach a friendly operative or safehouse to deliver intelligence. Cannot cloak.")
         pending[id],executions[id] = nil,nil
@@ -258,7 +294,7 @@ local function defect(id, record)
     if not newID then
         createDrop(record)
         pending[id]=record
-        Spring.SetUnitRulesParam(id,"betrayal_pending",1,public)
+        spSetUnitRulesParam(id,"betrayal_pending",1,public)
         label(id,"DEFECTOR: exposed and awaiting an opposing contact")
         expose(id)
         return
@@ -266,7 +302,7 @@ local function defect(id, record)
     removeUnit(record.team,id)
     order(newID,CMD.FIRE_STATE,{0})
     order(newID,CMD.MOVE_STATE,{0})
-    local tx,ty,tz = Spring.GetUnitPosition(recipient)
+    local tx,ty,tz = spGetUnitPosition(recipient)
     order(newID,CMD.MOVE,{tx,ty,tz})
 end
 function gadget:UnitCreated(id,def,team,builder)
@@ -277,8 +313,8 @@ function gadget:UnitCreated(id,def,team,builder)
         roots[team]=id;registerParent(team,id);return
     end
     -- Stable fallback for script-spawned units. The graph stays parent/direct children.
-    for _, other in ipairs(Spring.GetTeamUnits(team)) do
-        local d = Spring.GetUnitDefID(other)
+    for _, other in ipairs(spGetTeamUnits(team)) do
+        local d = spGetUnitDefID(other)
         if other~=id and ((operatives[def] and safehouses[d]) or (safehouses[def] and operatives[d])) then
             registerChild(team,other,id);return
         end
@@ -287,14 +323,14 @@ function gadget:UnitCreated(id,def,team,builder)
 end
 local function deliberateHit(id,team,attacker,attackerTeam)
     if not attacker or attacker==id or attackerTeam~=team then return false end
-    local cmd,_,_,target = Spring.GetUnitCurrentCommand(attacker)
+    local cmd,_,_,target = spGetUnitCurrentCommand(attacker)
     return cmd==CMD.ATTACK and target==id
 end
 function gadget:UnitPreDamaged(id,def,team,damage,paralyzer,weapon,projectile,attacker,attackerDef,attackerTeam)
     if drops[id] then return 0 end
     -- Protect only the handoff to the next simulation frame. The first hit is
     -- fully applied, including lethal damage; the chase has no damage immunity.
-    if escapeReady[id] and Spring.GetGameFrame() <= escapeReady[id] then return 0,0 end
+    if escapeReady[id] and spGetGameFrame() <= escapeReady[id] then return 0,0 end
     if damage<=0 or paralyzer or replacing then return damage end
     if deliberateHit(id,team,attacker,attackerTeam) and interrogatable[def] and not defectors[id] then
         pending[id] = pending[id] or snapshot(id,team)
@@ -302,7 +338,7 @@ function gadget:UnitPreDamaged(id,def,team,damage,paralyzer,weapon,projectile,at
     -- A safehouse can die through its containing neutral house's death script.
     local safe = GG.houseHasSafeHouseTable and GG.houseHasSafeHouseTable[id]
     if safe and alive(safe) and deliberateHit(id,attackerTeam,attacker,attackerTeam)
-        and Spring.GetUnitTeam(safe)==attackerTeam then
+        and spGetUnitTeam(safe)==attackerTeam then
         pending[safe] = pending[safe] or snapshot(safe,attackerTeam)
     end
     return damage
@@ -312,11 +348,11 @@ function gadget:UnitDamaged(id,def,team,damage,paralyzer)
     if record and operatives[def] and not record.escapeScheduled and not paralyzer and alive(id) then
         -- Another damage handler may have absorbed the hit after our snapshot.
         if damage <= 0 then pending[id]=nil;return end
-        local hp = Spring.GetUnitHealth(id)
+        local hp = spGetUnitHealth(id)
         if hp and hp > 0 then
             record.escapeScheduled = true
-            escapeReady[id] = Spring.GetGameFrame()+1
-            Spring.SetUnitRulesParam(id,"betrayal_pending",1,public)
+            escapeReady[id] = spGetGameFrame()+1
+            spSetUnitRulesParam(id,"betrayal_pending",1,public)
             expose(id)
         end
     end
@@ -333,12 +369,12 @@ function gadget:AllowCommand(id,def,team,cmd,params)
     if cmd~=CMD.SELFD or team==gaia or not interrogatable[def] then return true end
     if executions[id] then
         executions[id]=nil
-        Spring.SetUnitRulesParam(id,"betrayal_execution_frame",0,public)
+        spSetUnitRulesParam(id,"betrayal_execution_frame",0,public)
         label(id,UnitDefs[def].humanName or UnitDefs[def].name)
     else
-        local finish = Spring.GetGameFrame()+cfg.selfDestructFrames
+        local finish = spGetGameFrame()+cfg.selfDestructFrames
         executions[id] = {frame=finish,record=snapshot(id,team)}
-        Spring.SetUnitRulesParam(id,"betrayal_execution_frame",finish,public)
+        spSetUnitRulesParam(id,"betrayal_execution_frame",finish,public)
         label(id,"Termination ordered: betrayal in 5 seconds. Ctrl+D again cancels.")
     end
     return false
@@ -374,15 +410,15 @@ function gadget:GameFrame(frame)
         if frame>=execution.frame then
             executions[id]=nil
             if alive(id) then
-                execution.record=snapshot(id,Spring.GetUnitTeam(id))
-                Spring.SetUnitRulesParam(id,"betrayal_execution_frame",0,public)
-                if operatives[Spring.GetUnitDefID(id)] then
+                execution.record=snapshot(id,spGetUnitTeam(id))
+                spSetUnitRulesParam(id,"betrayal_execution_frame",0,public)
+                if operatives[spGetUnitDefID(id)] then
                     execution.record.escapeScheduled=true
                     pending[id]=execution.record
                     escapeReady[id]=frame
                 else
                     createDrop(execution.record)
-                    replacing=true;Spring.DestroyUnit(id,true,false);replacing=false
+                    replacing=true;spDestroyUnit(id,true,false);replacing=false
                     removeUnit(execution.record.team,id)
                 end
             end
@@ -399,7 +435,7 @@ function gadget:GameFrame(frame)
     if frame % cfg.updateFrames ~= 0 then return end
     for _, id in ipairs(sortedKeys(pending)) do
         if pending[id].escapeScheduled and not attempted[id] and not escapeReady[id]
-            and alive(id) and operatives[Spring.GetUnitDefID(id)] then
+            and alive(id) and operatives[spGetUnitDefID(id)] then
             defect(id,pending[id])
         end
     end
@@ -407,9 +443,9 @@ function gadget:GameFrame(frame)
         local r=runners[id]
         if alive(id) then
             expose(id)
-            local x,y,z=Spring.GetUnitPosition(id)
+            local x,y,z=spGetUnitPosition(id)
             local contact
-            for _, other in ipairs(Spring.GetUnitsInCylinder(x,z,cfg.deliveryRadius)) do
+            for _, other in ipairs(spGetUnitsInCylinder(x,z,cfg.deliveryRadius)) do
                 if other~=id and eligible(other,r.record.team,r.team) then contact=other;break end
             end
             if contact then
@@ -423,7 +459,7 @@ function gadget:GameFrame(frame)
                     r.recipient=chooseRecipient(r.record.team,x,z,cfg.minRunDistance,r.team)
                 end
                 if r.recipient then
-                    local tx,ty,tz=Spring.GetUnitPosition(r.recipient)
+                    local tx,ty,tz=spGetUnitPosition(r.recipient)
                     order(id,CMD.MOVE,{tx,ty,tz})
                 end
                 if distance(x,z,r.lastX,r.lastZ)>32 then
@@ -439,34 +475,34 @@ function gadget:GameFrame(frame)
     for _, id in ipairs(sortedKeys(drops)) do
         local d=drops[id]
         if alive(id) then
-            local x,y,z=Spring.GetUnitPosition(id)
-            for _, other in ipairs(Spring.GetUnitsInCylinder(x,z,cfg.deliveryRadius)) do
-                if alive(other) and operatives[Spring.GetUnitDefID(other)] and not runners[other]
-                    and not Spring.GetUnitTransporter(other) and Spring.GetUnitTeam(other)~=gaia then
-                    if not allied(Spring.GetUnitTeam(other),d.record.team) then reveal(d.record,x,y,z) end
-                    drops[id]=nil;Spring.DestroyUnit(id,false,true);break
+            local x,y,z=spGetUnitPosition(id)
+            for _, other in ipairs(spGetUnitsInCylinder(x,z,cfg.deliveryRadius)) do
+                if alive(other) and operatives[spGetUnitDefID(other)] and not runners[other]
+                    and not spGetUnitTransporter(other) and spGetUnitTeam(other)~=gaia then
+                    if not allied(spGetUnitTeam(other),d.record.team) then reveal(d.record,x,y,z) end
+                    drops[id]=nil;spDestroyUnit(id,false,true);break
                 end
             end
-            if drops[id] and frame>=d.expires then drops[id]=nil;Spring.DestroyUnit(id,false,true) end
+            if drops[id] and frame>=d.expires then drops[id]=nil;spDestroyUnit(id,false,true) end
         else drops[id]=nil end
     end
 end
 function gadget:Initialize()
     initalizeInheritanceManagement()
     GG.OperativesDiscovered=GG.OperativesDiscovered or {}
-    for _,id in ipairs(Spring.GetAllUnits()) do
-        local def=Spring.GetUnitDefID(id)
+    for _,id in ipairs(spGetAllUnits()) do
+        local def=spGetUnitDefID(id)
         if operatives[def] or safehouses[def] then contacts[id]=true end
     end
     -- Public lifecycle tables also let other synced systems avoid commandeering runners.
     GG.BetrayalRunners,GG.BetrayalDefectors=runners,defectors
     GG.StartBetrayalRunner = function(id, receiverTeam)
-        if not alive(id) or not operatives[Spring.GetUnitDefID(id)] or defectors[id] or pending[id] then return false end
-        local record=snapshot(id,Spring.GetUnitTeam(id))
+        if not alive(id) or not operatives[spGetUnitDefID(id)] or defectors[id] or pending[id] then return false end
+        local record=snapshot(id,spGetUnitTeam(id))
         record.receiverTeam=receiverTeam
         record.escapeScheduled=true
-        pending[id]=record;escapeReady[id]=Spring.GetGameFrame()+1
-        Spring.SetUnitRulesParam(id,"betrayal_pending",1,public)
+        pending[id]=record;escapeReady[id]=spGetGameFrame()+1
+        spSetUnitRulesParam(id,"betrayal_pending",1,public)
         expose(id)
         return true
     end

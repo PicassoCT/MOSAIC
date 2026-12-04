@@ -14,16 +14,21 @@ if (gadgetHandler:IsSyncedCode()) then
 
     everyNthFrame = math.floor(0.5*60*30)
 
+    -- Cache API functions used by callbacks in this scope.
+    local spAddTeamResource = Spring.AddTeamResource
+    local spGetTeamInfo = Spring.GetTeamInfo
+    local spGetTeamList = Spring.GetTeamList
+
     function gadget:GameFrame(frame)
 
         if frame % everyNthFrame == 0 then
-            list= Spring.GetTeamList()
+            list= spGetTeamList()
             for i=1, #list do
                 id = list[i]
-                 nteamID, leader, isDead, isAiTeam, side, allyTeam, incomeMultiplier, customTeamKeys =  Spring.GetTeamInfo(id)
+                 nteamID, leader, isDead, isAiTeam, side, allyTeam, incomeMultiplier, customTeamKeys =  spGetTeamInfo(id)
                     if not isDead and isAiTeam then
-                        Spring.AddTeamResource (id,"metal", 350)
-                        Spring.AddTeamResource (id,"energy",350)
+                        spAddTeamResource (id,"metal", 350)
+                        spAddTeamResource (id,"energy",350)
                     end
             end
         end    

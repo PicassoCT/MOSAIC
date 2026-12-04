@@ -119,10 +119,33 @@ local civilianLife = newCivilianLife({gameConfig=GameConfig, walkers=civilianWal
 GG.CivilianLife = civilianLife
 local lastDangerReport = {}
 
+-- Cache API functions used by callbacks in this scope.
+local mathCeil = math.ceil
+local mathCos = math.cos
+local mathFloor = math.floor
+local mathMax = math.max
+local mathMin = math.min
+local mathRandom = math.random
+local mathSin = math.sin
+local mathSqrt = math.sqrt
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitRadius = Spring.GetUnitRadius
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spSetGameRulesParam = Spring.SetGameRulesParam
+local spSetUnitPosition = Spring.SetUnitPosition
+local spSetUnitTooltip = Spring.SetUnitTooltip
+local spTestMoveOrder = Spring.TestMoveOrder
+local spUnitAttach = Spring.UnitAttach
+local spValidUnitID = Spring.ValidUnitID
+local tableSort = table.sort
+
 local function isCivilianPassenger(id)
     if GG.HumanShield and GG.HumanShield.IsHostage(id) then return true end
-    return type(id) == "number" and id == id and Spring.ValidUnitID(id)
-        and Spring.GetUnitTransporter(id) ~= nil
+    return type(id) == "number" and id == id and spValidUnitID(id)
+        and spGetUnitTransporter(id) ~= nil
 end
 
 local function isHostageWitness(id)
@@ -188,18 +211,18 @@ function makePasserBysLook(unitID)
         end, 
         function(id)
         if not GG.CivilianTable[id] or spGetUnitTeam(id) ~= gaiaTeamID then return end
-        if math.random(0, 100) > GameConfig.civilians.curiosity.disasterInterestPercent then
-            offx, offz = math.random(25, 50) * randSign(),
-                         math.random(25, 50) * randSign()
+        if mathRandom(0, 100) > GameConfig.civilians.curiosity.disasterInterestPercent then
+            offx, offz = mathRandom(25, 50) * randSign(),
+                         mathRandom(25, 50) * randSign()
             Command(id, "go", {x = ux + offx, y = uy, z = uz + offz}, {})
             -- TODO Set Behaviour filming
-            filmingDurationMs = math.random(5000,15000)
+            filmingDurationMs = mathRandom(5000,15000)
             startInternalBehaviourOfState(id, "startFilmLocation", ux,uy,uz, filmingDurationMs)
-        elseif math.random(0, 100) > GameConfig.civilians.curiosity.disasterWailingPercent then
-            offx, offz = math.random(0, 10) * randSign(),
-                         math.random(0, 10) * randSign()
+        elseif mathRandom(0, 100) > GameConfig.civilians.curiosity.disasterWailingPercent then
+            offx, offz = mathRandom(0, 10) * randSign(),
+                         mathRandom(0, 10) * randSign()
             Command(id, "go", {x = ux + offx, y = uy, z = uz + offz}, {})
-            wailDurationMs = math.random(5000,25000)
+            wailDurationMs = mathRandom(5000,25000)
             startInternalBehaviourOfState(id, "startWailing",wailDurationMs)
        end
     end)
@@ -270,11 +293,11 @@ function gadget:UnitFromFactory(unitID, unitDefID, teamID, factoryID)
     local fx, _, fz = spGetUnitPosition(factoryID)
     if not fx then return end
     local house, nearest
-    for _, id in ipairs(Spring.GetUnitsInCylinder(fx, fz, 180, gaiaTeamID) or {}) do
+    for _, id in ipairs(spGetUnitsInCylinder(fx, fz, 180, gaiaTeamID) or {}) do
         if allCivilianHouses[spGetUnitDefID(id)] then
             local hx, _, hz = spGetUnitPosition(id)
             local distance = hx and (fx - hx)^2 + (fz - hz)^2
-            if distance and distance < (Spring.GetUnitRadius(id) or 90)^2
+            if distance and distance < (spGetUnitRadius(id) or 90)^2
                 and (not nearest or distance < nearest) then
                 house, nearest = id, distance
             end
@@ -282,7 +305,7 @@ function gadget:UnitFromFactory(unitID, unitDefID, teamID, factoryID)
     end
     if not house then return end
     local curb = trafficPoint(house, unitDefID)
-    if curb then Spring.SetUnitPosition(unitID, curb.x, curb.y, curb.z) end
+    if curb then spSetUnitPosition(unitID, curb.x, curb.y, curb.z) end
 end
 
 
@@ -310,7 +333,7 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
                             weaponID, projectileID, attackerID, attackerDefID,
                             attackerTeam)
     if damage and damage > 0 and (MobileCivilianDefIds[unitDefID] or trafficVehicleTypes[unitDefID] or houseTypeTable[unitDefID]) then
-        local frame = Spring.GetGameFrame()
+        local frame = spGetGameFrame()
         trafficActivities:Cancel(unitID, frame + 30 * 30)
         if frame >= (lastDangerReport[unitID] or 0) then
             lastDangerReport[unitID] = frame + 30
@@ -320,7 +343,7 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
 
         if not OpimizationFleeing[unitID] then OpimizationFleeing[unitID] = 0 end
 
-        if attackerID and OpimizationFleeing[unitID] <= Spring.GetGameFrame() then
+        if attackerID and OpimizationFleeing[unitID] <= spGetGameFrame() then
             --Spring.Echo(attackerID .. " attacked civilian "..unitID)
             T = foreach(getInCircle(unitID,  GameConfig.civilians.panic.radius, gaiaTeamID),
                 function(id)
@@ -334,16 +357,16 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
                 function (id)
                      if not OpimizationFleeing[id] then OpimizationFleeing[id] = 0 end
 
-                     if OpimizationFleeing[id] <= Spring.GetGameFrame() then
+                     if OpimizationFleeing[id] <= spGetGameFrame() then
                         startInternalBehaviourOfState(id, "startFleeing", attackerID)
-                        OpimizationFleeing[id] = Spring.GetGameFrame() + math.random(15,35)
+                        OpimizationFleeing[id] = spGetGameFrame() + mathRandom(15,35)
                      end
                 end
                 )
 
             if trafficVehicleTypes[unitDefID] then
                 startInternalBehaviourOfState(unitID, "startFleeing", attackerID)
-                OpimizationFleeing[unitID] = Spring.GetGameFrame() + math.random(15,35)
+                OpimizationFleeing[unitID] = spGetGameFrame() + mathRandom(15,35)
              end       
         end
     end
@@ -368,10 +391,10 @@ local FAIR_POPULATION_GRID = 4
 
 local function getPopulationSector(x, z)
     if not x or not z then return nil end
-    local sx = math.min(FAIR_POPULATION_GRID,
-        math.max(1, math.floor((x / Game.mapSizeX) * FAIR_POPULATION_GRID) + 1))
-    local sz = math.min(FAIR_POPULATION_GRID,
-        math.max(1, math.floor((z / Game.mapSizeZ) * FAIR_POPULATION_GRID) + 1))
+    local sx = mathMin(FAIR_POPULATION_GRID,
+        mathMax(1, mathFloor((x / Game.mapSizeX) * FAIR_POPULATION_GRID) + 1))
+    local sz = mathMin(FAIR_POPULATION_GRID,
+        mathMax(1, mathFloor((z / Game.mapSizeZ) * FAIR_POPULATION_GRID) + 1))
     return (sz - 1) * FAIR_POPULATION_GRID + sx
 end
 
@@ -388,7 +411,7 @@ local function buildFairSpawnSectors()
             end
         end
     end
-    for _, nodes in pairs(sectors) do table.sort(nodes) end
+    for _, nodes in pairs(sectors) do tableSort(nodes) end
     return sectors
 end
 
@@ -422,10 +445,10 @@ local function getFairSpawnNode(sectors, occupancy)
     end
 
     if #candidateSectors == 0 then return nil end
-    table.sort(candidateSectors)
-    local sector = candidateSectors[math.random(1, #candidateSectors)]
+    tableSort(candidateSectors)
+    local sector = candidateSectors[mathRandom(1, #candidateSectors)]
     local nodes = sectors[sector]
-    local startNode = nodes[math.random(1, #nodes)]
+    local startNode = nodes[mathRandom(1, #nodes)]
 
     if not doesUnitExistAlive(startNode) then return nil end
     local x, y, z = spGetUnitPosition(startNode)
@@ -441,12 +464,12 @@ end
 -- footprint. Prefer the side facing the next node when several curbs work.
 local function houseExtent(id)
     local def = UnitDefs[spGetUnitDefID(id)] or {}
-    local footprint = math.max(def.footprintX or 0, def.footprintZ or 0) * 8 * math.sqrt(2)
-    return math.max(Spring.GetUnitRadius(id) or 0, footprint)
+    local footprint = mathMax(def.footprintX or 0, def.footprintZ or 0) * 8 * mathSqrt(2)
+    return mathMax(spGetUnitRadius(id) or 0, footprint)
 end
 
 local function outsideHouses(x, z)
-    for _, id in ipairs(Spring.GetUnitsInCylinder(x, z, 180, gaiaTeamID) or {}) do
+    for _, id in ipairs(spGetUnitsInCylinder(x, z, 180, gaiaTeamID) or {}) do
         if allCivilianHouses[spGetUnitDefID(id)] then
             local hx, _, hz = spGetUnitPosition(id)
             if hx and (x-hx)^2+(z-hz)^2 <= houseExtent(id)^2 then return false end
@@ -465,10 +488,10 @@ trafficPoint = function(buildingID, vehicleDefID, towardID)
         local best, score
         for i = 0, 7 do
             local angle = i * math.pi / 4
-            local px, pz = x + math.cos(angle) * radius, z + math.sin(angle) * radius
+            local px, pz = x + mathCos(angle) * radius, z + mathSin(angle) * radius
             if px > 16 and pz > 16 and px < Game.mapSizeX - 16 and pz < Game.mapSizeZ - 16 then
                 local py = spGetGroundHeight(px, pz)
-                if py >= 0 and Spring.TestMoveOrder(vehicleDefID, px, py, pz)
+                if py >= 0 and spTestMoveOrder(vehicleDefID, px, py, pz)
                     and outsideHouses(px, pz) then
                     local cost = tx and ((px - tx)^2 + (pz - tz)^2) or i
                     if not score or cost < score then best, score = {x = px, y = py, z = pz}, cost end
@@ -528,7 +551,7 @@ function checkReSpawnPopulation()
     for id, data in pairs(toDeleteTable) do GG.CivilianTable[id] = nil end
 
     if counter < getNumberOfUnitsAtTime(GameConfig.city.population.persons) then
-        local stepSpawn = math.min(GameConfig.city.population.persons - counter,
+        local stepSpawn = mathMin(GameConfig.city.population.persons - counter,
                                    GameConfig.performance.civilianBatchSize)
         -- --echo(counter.. " of "..GameConfig.city.population.persons .." persons spawned")
         -- Equalize actual pedestrian headcount across occupied map sectors.
@@ -548,7 +571,7 @@ function checkReSpawnPopulation()
                     local side = vehicle % 2 == 0 and 1 or -1
                     local px, pz = vx + side * 48, vz + 24
                     local py = spGetGroundHeight(px,pz)
-                    if py >= 0 and Spring.TestMoveOrder(civilianType,px,py,pz) then x,z=px,pz
+                    if py >= 0 and spTestMoveOrder(civilianType,px,py,pz) then x,z=px,pz
                     else vehicle=nil end
                 end
                 id = spawnAMobileCivilianUnit(civilianType, x, z, startNode, goalNode)
@@ -566,15 +589,15 @@ end
 function attachPayload(payLoadID, id)
     if payLoadID then
         --echo("checkReSpawnTraffic2.65")
-       Spring.SetUnitAlwaysVisible(payLoadID, true)
-       pieceMap = Spring.GetUnitPieceMap(id)
+       spSetUnitAlwaysVisible(payLoadID, true)
+       pieceMap = spGetUnitPieceMap(id)
 
        --assert(type(pieceMap["attachPoint"]) == "number", "Truck has no attachpoint")
-       Spring.UnitAttach(id, payLoadID, pieceMap["attachPoint"])
+       spUnitAttach(id, payLoadID, pieceMap["attachPoint"])
 
        return payLoadID
     else
-        Spring.Echo("Not a valid payload")
+        spEcho("Not a valid payload")
     end
 end
 
@@ -628,7 +651,7 @@ function checkReSpawnTraffic()
     for id, data in pairs(toDeleteTable) do GG.CivilianTable[id] = nil end
       ----echo("checkReSpawnTraffic2.1")
     if counter < getNumberOfUnitsAtTime(GameConfig.city.population.vehicles) then
-        local stepSpawn = math.min(GameConfig.performance.civilianBatchSize,
+        local stepSpawn = mathMin(GameConfig.performance.civilianBatchSize,
                                    GameConfig.city.population.vehicles - counter)
         ----echo("checkReSpawnTraffic2.2")
         -- --echo(counter.. " of "..GameConfig.city.population.vehicles .." vehicles spawned")
@@ -637,7 +660,7 @@ function checkReSpawnTraffic()
             x, _, z, startNode = getRandomSpawnNode()
             if startNode then
                 ----echo("checkReSpawnTraffic2.4")
-                goalNode = RouteTabel[startNode][math.random(1, #RouteTabel[startNode])]
+                goalNode = RouteTabel[startNode][mathRandom(1, #RouteTabel[startNode])]
                 --assertTable(TruckTypeTable)
                 TruckType = randDict(TruckTypeTable)
                 --echo("checkReSpawnTraffic2.5")
@@ -665,7 +688,7 @@ function getNumberOfUnitsAtTime(value)
     piValue= math.pi * pTime
     mixValue = 0
     if piValue > math.pi*0.25 and  piValue < 0.8* math.pi then
-        mixValue = math.sin(piValue)
+        mixValue = mathSin(piValue)
     end
     blendedFactor = mix(1, GameConfig.civilians.population.nightReductionFactor, mixValue)
     --		--echo("Time:"..h..":"..m.." %:"..pTime.."->"..blendedFactor)
@@ -677,11 +700,11 @@ function buildRouteSquareFromTwoUnits(unitOne, unitTwo, uType)
 
     x1, y1, z1 = spGetUnitPosition(unitOne)
     if doesUnitExistAlive(unitOne) == false then
-        x1,y1,z1 = Game.mapSizeX/100 * math.random(10,90), 0, Game.mapSizeZ/100 * math.random(10,90)
+        x1,y1,z1 = Game.mapSizeX/100 * mathRandom(10,90), 0, Game.mapSizeZ/100 * mathRandom(10,90)
     end
 
     x2, y2, z2 = spGetUnitPosition(unitTwo)
-    if not x2 then     x2,y2,z2 = x1 + math.random(100,256)*randSign(), y1, z1 + math.random(100,256)*randSign() end
+    if not x2 then     x2,y2,z2 = x1 + mathRandom(100,256)*randSign(), y1, z1 + mathRandom(100,256)*randSign() end
 
     if trafficVehicleTypes[uType] then
         local start = trafficPoint(unitOne, uType, unitTwo)
@@ -777,7 +800,7 @@ end
 function getCultureDependentDiretion(culture)
     if culture == "arabic" then return 0 end
     
-    return math.max(1, math.floor(math.random(1, 3)))
+    return mathMax(1, mathFloor(mathRandom(1, 3)))
  end
 
 function spawnUnit(defID, x, z, paradeCarrier)
@@ -824,11 +847,11 @@ end
 function setUpRefugeeWayPoints()
     if not GG.CivilianEscapePointTable then GG.CivilianEscapePointTable = {} end
     for i = 1,4 do 
-        GG.CivilianEscapePointTable[i] = math.random(1,1000)/1000  
+        GG.CivilianEscapePointTable[i] = mathRandom(1,1000)/1000
     end
 end
 
-local startFrame = Spring.GetGameFrame() + 30*5
+local startFrame = spGetGameFrame() + 30*5
 function gadget:Initialize()
     GG.StartCivilianBehaviour = startInternalBehaviourOfState
     -- Initialize global tables
@@ -839,8 +862,8 @@ function gadget:Initialize()
     GG.AerosolAffectedCivilians = {}
     GG.UnitArrivedAtTarget = {}
     GG.TravelFunctionRegistry= {}
-    Spring.SetGameRulesParam ( "culture",GameConfig.game.culture )
-    startFrame = Spring.GetGameFrame() + 30*5
+    spSetGameRulesParam ( "culture",GameConfig.game.culture )
+    startFrame = spGetGameFrame() + 30*5
     setUpRefugeeWayPoints()
     GG.CivilianLife = civilianLife
     GG.CivilianTraffic = {
@@ -857,7 +880,7 @@ function gadget:Initialize()
             return data and giveWaypointsToUnit(id, data.defID, data.startID) or false
         end,
     }
-    local units = Spring.GetAllUnits(); table.sort(units)
+    local units = spGetAllUnits(); tableSort(units)
     for _, id in ipairs(units) do
         civilianLife:UnitCreated(id,spGetUnitDefID(id))
         if spGetUnitTeam(id)==gaiaTeamID then trafficActivities:Register(id,spGetUnitDefID(id)) end
@@ -879,7 +902,7 @@ function travelInitialization(evtID, frame, persPack, startFrame, myID)
     boolDone = false
 
     if not myID then
-        Spring.Echo("Civilian function has no myID")
+        spEcho("Civilian function has no myID")
         return true, nil, persPack
     end
 
@@ -932,7 +955,7 @@ function travelInitialization(evtID, frame, persPack, startFrame, myID)
         not persPack.boolAnarchy  then
         startInternalBehaviourOfState(myID, "startAnarchyBehaviour")
         persPack.boolAnarchy = true
-        return true, frame + math.random(30 * 5, 30 * 25), persPack, x,y,z, hp
+        return true, frame + mathRandom(30 * 5, 30 * 25), persPack, x,y,z, hp
     end
     -- </External GameState Handling>
 
@@ -944,7 +967,7 @@ function travelInitialization(evtID, frame, persPack, startFrame, myID)
             return true, frame + 15, persPack, x,y,z, hp
         end
         persPack.firstTime = true 
-        persPack.goalIndex = math.min(persPack.goalIndex + 1, #persPack.goalList)
+        persPack.goalIndex = mathMin(persPack.goalIndex + 1, #persPack.goalList)
         persPack = moveToLocation(myID, persPack, {} , true)
     end
     
@@ -961,7 +984,7 @@ function getEscapePoint(index)
     if index == 2 then return Game.mapSizeX,  GG.CivilianEscapePointTable[index] * Game.mapSizeZ end
     if index == 3 then return GG.CivilianEscapePointTable[index] *Game.mapSizeX, 25 end
     if index == 4 then return GG.CivilianEscapePointTable[index] *Game.mapSizeX, Game.mapSizeZ end
-    Spring.Echo("Unknown EscapePoint")
+    spEcho("Unknown EscapePoint")
 end
 
 function isGoalWarzone(persPack)
@@ -975,7 +998,7 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
      if maRa() == true and isGoalWarzone(persPack) and not persPack.boolRefugee then 
         if refugeeableTruckType[spGetUnitDefID(myID)] then
             persPack.boolRefugee = true 
-            Spring.SetUnitTooltip(myID, "Refugee from ".. getCountryByCulture(GameConfig.game.culture ,getDetermenisticMapHash(Game) + math.random(0,1)*randSign()))
+            spSetUnitTooltip(myID, "Refugee from ".. getCountryByCulture(GameConfig.game.culture ,getDetermenisticMapHash(Game) + mathRandom(0,1)*randSign()))
             payloadID = loadTruck(myID, "truckpayloadrefugee")
          
             if payloadID then
@@ -992,7 +1015,7 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
                     if id then
                         map = getPieceMap(payloadID)
                         key,value= randDict(map)
-                        Spring.UnitAttach ( payloadID, id,  value ) 
+                        spUnitAttach ( payloadID, id,  value )
                     end
                 end
             end
@@ -1003,7 +1026,7 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
     if persPack.boolRefugee == true then
     
         --Find known CivilianEscapePointTable (StartPoints) 
-        if not persPack.CivilianEscapeIndex then persPack.CivilianEscapeIndex = math.random(1,4) end
+        if not persPack.CivilianEscapeIndex then persPack.CivilianEscapeIndex = mathRandom(1,4) end
         if GG.RefugeeExitGuards and GG.GlobalGameState ~= GameConfig.game.states.normal then
             GG.RefugeeExitGuards.Register(myID, persPack.CivilianEscapeIndex)
         end
@@ -1016,7 +1039,7 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
             return true, nil, persPack
         else
             Command(myID, "go", {x = ex,y = ey,z = ez }, {})
-          return true, frame + math.random(15,45), persPack
+          return true, frame + mathRandom(15,45), persPack
         end
      end
 
@@ -1049,8 +1072,8 @@ function getUnitNearestTalkableAlly(id)
         end
     end
 
-    table.sort(resultUnits)
-    if #resultUnits > 0 then return resultUnits[math.random(1,#resultUnits)] end
+    tableSort(resultUnits)
+    if #resultUnits > 0 then return resultUnits[mathRandom(1,#resultUnits)] end
     return nil
 end
 
@@ -1079,7 +1102,7 @@ function sozialize(evtID, frame, persPack, startFrame, myID)
                 persPack.boolStartAChat = false
                 persPack.boolDeactivateStuckDetection = false
                 persPack = moveToLocation(myID, persPack, {}, true)
-            return true, frame + math.random(15,30), persPack
+            return true, frame + mathRandom(15,30), persPack
         end
     end
 
@@ -1100,9 +1123,9 @@ function sozialize(evtID, frame, persPack, startFrame, myID)
              px, py, pz = spGetUnitPosition(partnerID)
             Command(myID, "go", {x = px, y = py, z = pz}, {})
             Command(partnerID, "go", {
-                            x = px + math.random(-20, 20),
+                            x = px + mathRandom(-20, 20),
                             y = py,
-                            z = pz + math.random(-20, 20)
+                            z = pz + mathRandom(-20, 20)
                         }, {})
 
             return true, frame + 30 , persPack        
@@ -1113,9 +1136,9 @@ function sozialize(evtID, frame, persPack, startFrame, myID)
             Command(partnerID, "stop")
             -- Readiness controls when to chat, not how long the conversation lasts.
             -- Bias toward shorter chats without ever going below the minimum.
-            local timeChattingInFrames = GameConfig.civilians.conversation.minDurationFrames + math.floor(
+            local timeChattingInFrames = GameConfig.civilians.conversation.minDurationFrames + mathFloor(
                 (GameConfig.civilians.conversation.maxDurationFrames - GameConfig.civilians.conversation.minDurationFrames) *
-                math.random() * math.random() + 0.5)
+                mathRandom() * mathRandom() + 0.5)
             local timeChattingInMs = frameToMs(timeChattingInFrames)
             startInternalBehaviourOfState(myID, "startChatting", timeChattingInMs, partnerID)
             startInternalBehaviourOfState(partnerID, "startChatting", timeChattingInMs, myID)
@@ -1191,11 +1214,11 @@ function stuckDetection(evtID, frame, persPack, startFrame, myID, x, y, z)
         metaStuckDetection[myID] = metaStuckDetection[myID] +1
 
         if persPack.goalIndex <=  #persPack.goalList and metaStuckDetection[myID] < 3 then
-            persPack.goalIndex = math.min(persPack.goalIndex + 1, #persPack.goalList)
+            persPack.goalIndex = mathMin(persPack.goalIndex + 1, #persPack.goalList)
             persPack = moveToLocation(myID, persPack, {})
             persPack.stuckCounter = 0
             --Spring.Echo(myID.." :Help me stepbro im stuck and will goto a different place at " .. locationstring(myID))
-            return true, frame + math.random(15,35), persPack
+            return true, frame + mathRandom(15,35), persPack
         else --reassign new route
             --Spring.Echo(myID.." :Help me stepbro im fucked at " .. locationstring(myID))
             if civilianLife:IsProtected(myID) then
@@ -1204,7 +1227,7 @@ function stuckDetection(evtID, frame, persPack, startFrame, myID, x, y, z)
                 persPack=moveToLocation(myID,persPack,{},true)
                 return true,frame+90,persPack
             end
-            Spring.DestroyUnit(myID, false, true)
+            spDestroyUnit(myID, false, true)
             metaStuckDetection[myID] = nil
             return true, nil, persPack
         end
@@ -1220,9 +1243,9 @@ function moveToLocation(myID, persPack, param, boolOverrideStuckCounter)
         local params = param or {}
 
         Command(myID, "go", {
-            x = math.ceil(persPack.goalList[persPack.goalIndex].x),
-            y = math.ceil(persPack.goalList[persPack.goalIndex].y),
-            z = math.ceil(persPack.goalList[persPack.goalIndex].z)
+            x = mathCeil(persPack.goalList[persPack.goalIndex].x),
+            y = mathCeil(persPack.goalList[persPack.goalIndex].y),
+            z = mathCeil(persPack.goalList[persPack.goalIndex].z)
         }, params)
     end
     return persPack
@@ -1272,7 +1295,7 @@ function unitInternalLogic(evtID, frame, persPack, startFrame, myID)
         behaviour = internalState.behaviour or behaviour
     end
 
-    local currentFrame = Spring.GetGameFrame()
+    local currentFrame = spGetGameFrame()
     if state == GameConfig.civilians.activityStates.started then
         local stateStartFrame = CivilianInternalDebugStateStartTabel[myID]
         if not stateStartFrame then
@@ -1308,9 +1331,9 @@ function unitInternalLogic(evtID, frame, persPack, startFrame, myID)
         local goal = persPack.goalList and persPack.goalList[persPack.goalIndex]
         if goal and not civilianLife:ResumeGroup(myID) then
             Command(myID, "go", {
-                x = math.ceil(goal.x),
-                y = math.ceil(goal.y),
-                z = math.ceil(goal.z)
+                x = mathCeil(goal.x),
+                y = mathCeil(goal.y),
+                z = mathCeil(goal.z)
             }, {})
         end
 
@@ -1397,7 +1420,7 @@ function travellFunction(evtID, frame, persPack, startFrame)
         if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
     end
 
-    retFrame = frame + math.random(60, 90)
+    retFrame = frame + mathRandom(60, 90)
     return retFrame, packStep(persPack, retFrame, frame)
 end
 
@@ -1423,7 +1446,7 @@ function getTargetNodeInWalkingDistance(startNodeID, defaultTargetNode)
     if nrOfTargetsInRange == 0 then return defaultTargetNode end
     if nrOfTargetsInRange == 1 then return listInRange[1] end
     if nrOfTargetsInRange > 1 then 
-        index = math.random(1,#listInRange)
+        index = mathRandom(1,#listInRange)
         return listInRange[index] 
     end
 
@@ -1459,7 +1482,7 @@ function giveWaypointsToUnit(uID, uType, startNodeID)
     if walking then
         targetNodeID=civilianLife:SelectTarget(uID,startNodeID,validCandidates)
     else
-        targetNodeID=validCandidates[math.random(1,#validCandidates)]
+        targetNodeID=validCandidates[mathRandom(1,#validCandidates)]
     end
     if type(targetNodeID)~="number" or not doesUnitExistAlive(targetNodeID)
         or not spGetUnitPosition(targetNodeID) then return false end
@@ -1476,7 +1499,7 @@ function giveWaypointsToUnit(uID, uType, startNodeID)
         trafficRegistration = registration,
         goalIndex = 1,
         goalList = route
-    }, spGetGameFrame() + math.max(1, uID % 100))
+    }, spGetGameFrame() + mathMax(1, uID % 100))
     return true
 end
 
@@ -1512,7 +1535,7 @@ function issueArrivedUnitsCommands()
 end
 
 function decimateArrivedCivilians(nrToDecimate, typeTable)
-    nrToDecimate = math.floor(nrToDecimate)
+    nrToDecimate = mathFloor(nrToDecimate)
     -- --echo("Decimation called"..nrToDecimate)
     if nrToDecimate <= 0 then return end
     --assertTable(GG.UnitArrivedAtTarget)
@@ -1557,7 +1580,7 @@ function gadget:GameFrame(frame)
         issueArrivedUnitsCommands()   
     end
 
-    OpimizationFleeing.accumulatedCivilianDamage = math.max(0, OpimizationFleeing.accumulatedCivilianDamage  - 1)
+    OpimizationFleeing.accumulatedCivilianDamage = mathMax(0, OpimizationFleeing.accumulatedCivilianDamage  - 1)
 end
 
 

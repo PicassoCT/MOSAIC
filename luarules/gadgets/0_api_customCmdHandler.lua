@@ -45,9 +45,12 @@ end
 GG.CustomCommands.GetCmdID = GetCmdID
 
 if (gadgetHandler:IsSyncedCode()) then
+  -- Cache API functions used by callbacks in this scope.
+  local spSetGameRulesParam = Spring.SetGameRulesParam
+
   function gadget:Initialize()
     for name, cmdID in pairs(customCommands.IDs) do
-      Spring.SetGameRulesParam(name, cmdID)
+      spSetGameRulesParam(name, cmdID)
     end
   end
 end

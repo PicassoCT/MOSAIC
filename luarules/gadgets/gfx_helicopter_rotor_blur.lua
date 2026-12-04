@@ -26,17 +26,57 @@ local segments = 64
 -- Soft hub and outer edge; each annulus shares vertices without overlapping layers.
 local rings = {{0, 0}, {.12, .09}, {.30, .16}, {.65, .13}, {.90, .08}, {1, 0}}
 
+-- Cache API functions used by callbacks in this scope.
+local glAlphaTest = gl and gl.AlphaTest
+local glBeginEnd = gl and gl.BeginEnd
+local glBlending = gl and gl.Blending
+local glCallList = gl and gl.CallList
+local glColor = gl and gl.Color
+local glCulling = gl and gl.Culling
+local glDeleteList = gl and gl.DeleteList
+local glDepthMask = gl and gl.DepthMask
+local glDepthTest = gl and gl.DepthTest
+local glLighting = gl and gl.Lighting
+local glPopAttrib = gl and gl.PopAttrib
+local glPopMatrix = gl and gl.PopMatrix
+local glPushAttrib = gl and gl.PushAttrib
+local glPushMatrix = gl and gl.PushMatrix
+local glRotate = gl and gl.Rotate
+local glScale = gl and gl.Scale
+local glShadeModel = gl and gl.ShadeModel
+local glTexture = gl and gl.Texture
+local glTranslate = gl and gl.Translate
+local glUnitMultMatrix = gl and gl.UnitMultMatrix
+local glUnitPieceMultMatrix = gl and gl.UnitPieceMultMatrix
+local glUseShader = gl and gl.UseShader
+local glVertex = gl and gl.Vertex
+local mathCos = math.cos
+local mathSin = math.sin
+local spGetFrameTimeOffset = Spring.GetFrameTimeOffset
+local spGetGameFrame = Spring.GetGameFrame
+local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitNoDraw = Spring.GetUnitNoDraw
+local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetVisibleUnits = Spring.GetVisibleUnits
+
 local function discVertex(radius, opacity, angle)
-    local streak = .80 + .20 * math.cos(4 * angle - radius * .6)
-    gl.Color(.20, .22, .23, opacity * streak)
-    gl.Vertex(radius * math.cos(angle), radius * math.sin(angle), 0)
+    local streak = .80 + .20 * mathCos(4 * angle - radius * .6)
+    glColor(.20, .22, .23, opacity * streak)
+    glVertex(radius * mathCos(angle), radius * mathSin(angle), 0)
 end
 
 function gadget:Initialize()
     -- A shared fixed-function mesh avoids shader/texture dependencies and per-frame geometry.
     discList = gl.CreateList(function()
         for i = 1, #rings - 1 do
-            gl.BeginEnd(GL.TRIANGLE_STRIP, function()
+            glBeginEnd(GL.TRIANGLE_STRIP, function()
                 for segment = 0, segments do
                     local angle = segment * math.pi * 2 / segments
                     discVertex(rings[i][1], rings[i][2], angle)
@@ -49,12 +89,12 @@ end
 
 local function getPieces(unitID, profile)
     if piecesByUnit[unitID] then return piecesByUnit[unitID] end
-    local map = Spring.GetUnitPieceMap(unitID)
+    local map = spGetUnitPieceMap(unitID)
     if not map then return end
     local pieces = {}
     for _, name in ipairs(profile) do
         local piece = map[name]
-        local info = piece and Spring.GetUnitPieceInfo(unitID, piece)
+        local info = piece and spGetUnitPieceInfo(unitID, piece)
         if not info or not info.min or not info.max then return end
         local center, half = {}, {}
         for axis = 1, 3 do
@@ -75,15 +115,15 @@ end
 function gadget:DrawWorld()
     if not discList then return end
     local candidates = {}
-    local _, fullView = Spring.GetSpectatingState()
-    local allyTeam = Spring.GetMyAllyTeamID()
-    for _, unitID in ipairs(Spring.GetVisibleUnits(-1, nil, false) or {}) do
-        local profile = profilesByDef[Spring.GetUnitDefID(unitID)]
-        if profile and not Spring.GetUnitIsDead(unitID)
-            and not Spring.GetUnitNoDraw(unitID) and not Spring.GetUnitIsCloaked(unitID)
-            and Spring.GetUnitRulesParam(unitID, "helicopter_rotor_blur") == 1 then
+    local _, fullView = spGetSpectatingState()
+    local allyTeam = spGetMyAllyTeamID()
+    for _, unitID in ipairs(spGetVisibleUnits(-1, nil, false) or {}) do
+        local profile = profilesByDef[spGetUnitDefID(unitID)]
+        if profile and not spGetUnitIsDead(unitID)
+            and not spGetUnitNoDraw(unitID) and not spGetUnitIsCloaked(unitID)
+            and spGetUnitRulesParam(unitID, "helicopter_rotor_blur") == 1 then
             -- Unsynced gadgets may have full read access; radar alone must not reveal rotors.
-            local los = fullView or Spring.GetUnitLosState(unitID, allyTeam)
+            local los = fullView or spGetUnitLosState(unitID, allyTeam)
             if fullView or (los and los.los) then
                 local pieces = getPieces(unitID, profile)
                 if pieces then candidates[#candidates + 1] = {id = unitID, pieces = pieces} end
@@ -92,41 +132,41 @@ function gadget:DrawWorld()
     end
     if #candidates == 0 then return end
 
-    gl.PushAttrib(GL.ALL_ATTRIB_BITS)
-    gl.UseShader(0)
-    gl.Texture(false)
-    gl.Lighting(false)
-    gl.AlphaTest(false)
-    gl.ShadeModel(GL.SMOOTH)
-    gl.DepthTest(GL.LEQUAL)
-    gl.DepthMask(false)
-    gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-    gl.Culling(false)
-    local frame = Spring.GetGameFrame() + (Spring.GetFrameTimeOffset() or 0)
+    glPushAttrib(GL.ALL_ATTRIB_BITS)
+    glUseShader(0)
+    glTexture(false)
+    glLighting(false)
+    glAlphaTest(false)
+    glShadeModel(GL.SMOOTH)
+    glDepthTest(GL.LEQUAL)
+    glDepthMask(false)
+    glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+    glCulling(false)
+    local frame = spGetGameFrame() + (spGetFrameTimeOffset() or 0)
     local angle = frame * 660 / (Game.gameSpeed or 30)
     for _, entry in ipairs(candidates) do
-        gl.PushMatrix()
-        gl.UnitMultMatrix(entry.id)
+        glPushMatrix()
+        glUnitMultMatrix(entry.id)
         for _, disc in ipairs(entry.pieces) do
-            gl.PushMatrix()
-            gl.UnitPieceMultMatrix(entry.id, disc.piece)
-            gl.Translate(unpack(disc.center))
+            glPushMatrix()
+            glUnitPieceMultMatrix(entry.id, disc.piece)
+            glTranslate(unpack(disc.center))
             if disc.normal == 1 then
-                gl.Rotate(90, 0, 1, 0)
-                gl.Scale(disc.half[3], disc.half[2], 1)
+                glRotate(90, 0, 1, 0)
+                glScale(disc.half[3], disc.half[2], 1)
             elseif disc.normal == 2 then
-                gl.Rotate(90, 1, 0, 0)
-                gl.Scale(disc.half[1], disc.half[3], 1)
+                glRotate(90, 1, 0, 0)
+                glScale(disc.half[1], disc.half[3], 1)
             else
-                gl.Scale(disc.half[1], disc.half[2], 1)
+                glScale(disc.half[1], disc.half[2], 1)
             end
-            gl.Rotate(angle + entry.id * 17, 0, 0, 1)
-            gl.CallList(discList)
-            gl.PopMatrix()
+            glRotate(angle + entry.id * 17, 0, 0, 1)
+            glCallList(discList)
+            glPopMatrix()
         end
-        gl.PopMatrix()
+        glPopMatrix()
     end
-    gl.PopAttrib()
+    glPopAttrib()
 end
 
 function gadget:UnitDestroyed(unitID)
@@ -134,6 +174,6 @@ function gadget:UnitDestroyed(unitID)
 end
 
 function gadget:Shutdown()
-    if discList then gl.DeleteList(discList); discList = nil end
+    if discList then glDeleteList(discList); discList = nil end
     piecesByUnit = {}
 end

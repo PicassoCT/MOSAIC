@@ -142,6 +142,16 @@ end
 
 local loadstring = loadstring
 local pcall = pcall
+-- Cache API functions used by callbacks in this scope.
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitCurrentBuildPower = Spring.GetUnitCurrentBuildPower
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitNanoPieces = Spring.GetUnitNanoPieces
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitTeam = Spring.GetUnitTeam
+
 local function ParseLuaStrFunc(strfunc)
   local luaCode = [[
     return function(count,inversed)
@@ -157,7 +167,7 @@ local function ParseLuaStrFunc(strfunc)
   if (success) then
     return ret
   else
-    Spring.Echo("LUPS(NanoSpray): parsing error in user function: \n" .. ret)
+    spEcho("LUPS(NanoSpray): parsing error in user function: \n" .. ret)
     return function() return 0 end
   end
 end
@@ -272,7 +282,7 @@ function gadget:GameFrame(frame)
 	for i=1,#builders do
 		local unitID = builders[i]
 		if ((unitID + frame) % 30 < 1) then --// only update once per second
-			local strength = (Spring.GetUnitCurrentBuildPower(unitID) or 0)*(Spring.GetUnitRulesParam(unitID, "totalEconomyChange") or 1)	-- * 16
+			local strength = (spGetUnitCurrentBuildPower(unitID) or 0)*(spGetUnitRulesParam(unitID, "totalEconomyChange") or 1)	-- * 16
 			if (strength > 0) then
 				local type, target, isFeature = Spring.Utilities.GetUnitNanoTarget(unitID)
 
@@ -305,12 +315,12 @@ function gadget:GameFrame(frame)
 					]]--
 
 					local cmdTag = GetCmdTag(unitID)
-					local teamID = Spring.GetUnitTeam(unitID)
-					local allyID = Spring.GetUnitAllyTeam(unitID)
-					local unitDefID = Spring.GetUnitDefID(unitID)
+					local teamID = spGetUnitTeam(unitID)
+					local allyID = spGetUnitAllyTeam(unitID)
+					local unitDefID = spGetUnitDefID(unitID)
 					local faction = GetFaction(unitDefID)
 					local teamColor = {spGetTeamColor(teamID)}
-					local nanoPieces = Spring.GetUnitNanoPieces(unitID) or {}
+					local nanoPieces = spGetUnitNanoPieces(unitID) or {}
 
 					for j=1,#nanoPieces do
 						local nanoPieceID = nanoPieces[j]
@@ -434,8 +444,8 @@ function gadget:UnitDestroyed(uid, udid)
 end
 
 function gadget:Initialize()
-	for _,unitID in ipairs(Spring.GetAllUnits()) do
-		local unitDefID = Spring.GetUnitDefID(unitID)
+	for _,unitID in ipairs(spGetAllUnits()) do
+		local unitDefID = spGetUnitDefID(unitID)
 		gadget:UnitFinished(unitID, unitDefID)
 	end
 end

@@ -18,8 +18,15 @@ local UPDATE_FRAMES = 6 -- 0.2 seconds at the simulation's 30 Hz
 local MAX_IMPACTS = 8
 local fxInterval, dustLeft = -1, 0
 local blockDestroyableHouseTypes = getBlockDestroyableHouseTypes(UnitDefs)
+-- Cache API functions used by callbacks in this scope.
+local mathFloor = math.floor
+local mathMin = math.min
+local spGetGameFrameCached = Spring.GetGameFrame
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local tableSort = table.sort
+
 local function allowEffect(kind)
-    local interval = math.floor(Spring.GetGameFrame() / UPDATE_FRAMES)
+    local interval = mathFloor(spGetGameFrameCached() / UPDATE_FRAMES)
     if interval ~= fxInterval then
         fxInterval, dustLeft = interval, 16
     end
@@ -74,19 +81,19 @@ function gadget:UnitDamaged(id, defID, team, damage, paralyzer, weaponID, projec
         bucket = {damage = 0, piece = hitPiece, x = x, y = y, z = z}
         hits[#hits + 1] = bucket
     end
-    bucket.damage = bucket.damage + math.min(damage, maxHP * damageHealthFraction - hp)
+    bucket.damage = bucket.damage + mathMin(damage, maxHP * damageHealthFraction - hp)
 end
 
 function gadget:GameFrame(frame)
     if frame % UPDATE_FRAMES ~= 0 or not next(active) then return end
     local ids = {}
     for id in pairs(active) do ids[#ids + 1] = id end
-    table.sort(ids)
+    tableSort(ids)
     for _, id in ipairs(ids) do
         local hits = active[id]
         active[id] = nil
         local env = Spring.UnitScript.GetScriptEnv(id)
-        if env and env.BuildingBlockDamaged and not Spring.GetUnitIsDead(id) then
+        if env and env.BuildingBlockDamaged and not spGetUnitIsDead(id) then
             local waiting = Spring.UnitScript.CallAsUnit(id, env.BuildingBlockDamaged, hits, frame)
             if waiting then active[id] = {} end
         end

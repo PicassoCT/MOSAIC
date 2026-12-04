@@ -24,22 +24,28 @@ if GG.FeaturesToKill == nil then
     GG.FeaturesToKill = {PushKillFeature = PushKillFeature}
 end
 
+-- Cache API functions used by callbacks in this scope.
+local spCreateFeature = Spring.CreateFeature
+local spDestroyFeature = Spring.DestroyFeature
+local spEcho = Spring.Echo
+local spGetTeamInfo = Spring.GetTeamInfo
+
 function gadget:GameFrame(frame)
     if (frame % 10 == 0) then
         if GG.FeaturesToSpawn and GG.FeaturesToSpawn[1] then
             local cur = GG.FeaturesToSpawn
             GG.FeaturesToSpawn = {PushCreateFeature = PushCreateFeature}
-            Spring.Echo("Spawn Features")
+            spEcho("Spawn Features")
             for i = 1, #cur, 1 do
                 --	Spring.Echo(unpack(cur[i]))
                 assert(cur[i][4], "Z missing in PushCreateFeature " .. cur[i][1])
                 assert(cur[i][5],
                        "teamID missing in PushCreateFeature " .. cur[i][1])
                 teamID, leader, isDead, isAiTeam, side, allyTeam, customTeamKeys, incomeMultiplier =
-                    Spring.GetTeamInfo(cur[i][6])
+                    spGetTeamInfo(cur[i][6])
 
                 if teamID and isDead == false then
-                    Spring.CreateFeature(unpack(cur[i]))
+                    spCreateFeature(unpack(cur[i]))
                 end
             end
         end
@@ -47,9 +53,9 @@ function gadget:GameFrame(frame)
         if GG.FeaturesToKill and GG.FeaturesToKill[1] then
             local cur = GG.FeaturesToKill
             GG.FeaturesToKill = {PushKillFeature = PushKillFeature}
-            Spring.Echo("Destroy Feature")
+            spEcho("Destroy Feature")
             for i = 1, #cur, 1 do
-                Spring.DestroyFeature(unpack(cur[i]))
+                spDestroyFeature(unpack(cur[i]))
             end
         end
     end

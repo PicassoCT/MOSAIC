@@ -112,15 +112,30 @@ if gadgetHandler:IsSyncedCode() then
     end
 
     -- check if a player is to be considered as a 'newbie', in terms of startpoint placements
+    -- Cache API functions used by callbacks in this scope.
+    local mathCos = math.cos
+    local mathRandom = math.random
+    local mathSin = math.sin
+    local spAddTeamResource = Spring.AddTeamResource
+    local spEcho = Spring.Echo
+    local spGetGaiaTeamID = Spring.GetGaiaTeamID
+    local spGetPlayerList = Spring.GetPlayerList
+    local spGetTeamList = Spring.GetTeamList
+    local spMarkerAddPoint = Spring.MarkerAddPoint
+    local spSendMessageToPlayer = Spring.SendMessageToPlayer
+    local spSetGameRulesParam = Spring.SetGameRulesParam
+    local spSetTeamResource = Spring.SetTeamResource
+    local stringFind = string.find
+
     function isPlayerNewbie(pID)
         local name, _, isSpec, tID, _, _, _, _, pRank =
-            Spring.GetPlayerInfo(pID, false)
+            spGetPlayerInfo(pID, false)
         playerRank = tonumber(pRank) or 0
-        local customtable = select(11, Spring.GetPlayerInfo(pID)) or {} -- player custom table
+        local customtable = select(11, spGetPlayerInfo(pID)) or {} -- player custom table
         local tsMu = tostring(customtable.skill) or ""
         local tsSigma = tonumber(customtable.skilluncertainty) or 3
         local isNewbie
-        if pRank == 0 and (string.find(tsMu, ")") or tsSigma >= 3) then -- rank 0 and not enough ts data
+        if pRank == 0 and (stringFind(tsMu, ")") or tsSigma >= 3) then -- rank 0 and not enough ts data
             isNewbie = true
         else
             isNewbie = false
@@ -131,11 +146,11 @@ if gadgetHandler:IsSyncedCode() then
     -- a team is a newbie team if it contains at least one newbie player
     function isNewbie(teamID)
         if not NewbiePlacer then return false end
-        local playerList = Spring.GetPlayerList(teamID) or {}
+        local playerList = spGetPlayerList(teamID) or {}
         local isNewbie = false
         for _, playerID in pairs(playerList) do
             if playerID then
-                if not select(3, Spring.GetPlayerInfo(playerID, false)) then
+                if not select(3, spGetPlayerInfo(playerID, false)) then
                     isNewbie = isNewbie or isPlayerNewbie(playerID)
                 end
             end
@@ -165,8 +180,8 @@ if gadgetHandler:IsSyncedCode() then
 
         if enabled then
 
-            local gaiaTeamID = Spring.GetGaiaTeamID()
-            local teamList = Spring.GetTeamList()
+            local gaiaTeamID = spGetGaiaTeamID()
+            local teamList = spGetTeamList()
             for i = 1, #teamList do
                 local teamID = teamList[i]
                 if teamID ~= gaiaTeamID then
@@ -194,7 +209,7 @@ if gadgetHandler:IsSyncedCode() then
 
                     -- record that this allyteam will spawn something
                     local _, _, _, _, _, allyTeamID =
-                        Spring.GetTeamInfo(teamID, false)
+                        spGetTeamInfo(teamID, false)
                     allyTeams[allyTeamID] = allyTeamID
                 end
             end
@@ -226,9 +241,9 @@ if gadgetHandler:IsSyncedCode() then
             else
                 initState = 0 -- players will be allowed to place startpoints
             end
-            local playerList = Spring.GetPlayerList()
+            local playerList = spGetPlayerList()
             for _, playerID in pairs(playerList) do
-                Spring.SetGameRulesParam("player_" .. playerID .. "_readyState",
+                spSetGameRulesParam("player_" .. playerID .. "_readyState",
                                          initState)
             end
         end
@@ -269,27 +284,27 @@ if gadgetHandler:IsSyncedCode() then
         --  4: player has placed a startpoint but is not yet ready
 
         -- communicate readyState to all
-        Spring.SetGameRulesParam("player_" .. playerID .. "_readyState",
+        spSetGameRulesParam("player_" .. playerID .. "_readyState",
                                  readyState)
 
     	-- for debugging
-    	local name,_,_,tID = Spring.GetPlayerInfo(playerID,false)
+        local name,_,_,tID = spGetPlayerInfo(playerID,false)
         if name then
-    	Spring.Echo(name,tID,x,z,readyState, (startPointTable[tID]~=nil))
-    	Spring.MarkerAddPoint(x,y,z,name .. " " .. readyState)
+        spEcho(name,tID,x,z,readyState, (startPointTable[tID]~=nil))
+        spMarkerAddPoint(x,y,z,name .. " " .. readyState)
 	    end
 
         if Game.startPosType ~= 2 then return true end -- accept blindly unless we are in choose-in-game mode
         if useFFAStartPoints then return true end
 
         local _, _, _, teamID, allyTeamID =
-            Spring.GetPlayerInfo(playerID, false)
+            spGetPlayerInfo(playerID, false)
         if not teamID or not allyTeamID then return false end -- fail
 
         -- NewbiePlacer
         if NewbiePlacer then
             if not foreachedNewbies then return false end
-            if readyState == 0 and Spring.GetTeamRulesParam(teamID, 'isNewbie') ==
+            if readyState == 0 and spGetTeamRulesParam(teamID, 'isNewbie') ==
                 1 then return false end
         end
 
@@ -310,10 +325,10 @@ if gadgetHandler:IsSyncedCode() then
             local tooClose = ((x - sx) ^ 2 + (z - sz) ^ 2 <= closeSpawnDist ^ 2)
             local sameTeam = (teamID == otherTeamID)
             local sameAllyTeam = (allyTeamID ==
-                                     select(6, Spring.GetTeamInfo(otherTeamID,
+                                     select(6, spGetTeamInfo(otherTeamID,
                                                                   false)))
             if (sx > 0) and tooClose and sameAllyTeam and not sameTeam then
-                Spring.SendMessageToPlayer(playerID,
+                spSendMessageToPlayer(playerID,
                                            "You cannot place your start position too close to another player")
                 return false
             end
@@ -330,7 +345,7 @@ if gadgetHandler:IsSyncedCode() then
             startPointTable[teamID] = {x, z}
             if readyState ~= 1 then
                 -- game is not starting (therefore, player cannot yet have pressed ready)
-                Spring.SetGameRulesParam("player_" .. playerID .. "_readyState",
+                spSetGameRulesParam("player_" .. playerID .. "_readyState",
                                          4)
                 SendToUnsynced("StartPointChosen", playerID)
             end
@@ -344,7 +359,7 @@ if gadgetHandler:IsSyncedCode() then
     ----------------------------------------------------------------
 
     function gadget:GameStart()
-        Spring.Echo("Starting game MOSAIC Version " ..
+        spEcho("Starting game MOSAIC Version " ..
                         GameConfig.game.version)
         -- ffa mode spawning
         if useFFAStartPoints and ffaStartPoints and ffaStartPoints[nAllyTeams] and
@@ -383,7 +398,7 @@ if gadgetHandler:IsSyncedCode() then
         local perm = {}
         for i = 1, nSpawns do perm[i] = i end
         for i = 1, nSpawns - 1 do
-            local j = math.random(i, nSpawns)
+            local j = mathRandom(i, nSpawns)
             local temp = perm[i]
             perm[i] = perm[j]
             perm[j] = temp
@@ -405,10 +420,10 @@ if gadgetHandler:IsSyncedCode() then
         local z = startPos.z
 
         -- get team start pos; randomly move slightly to make it look nicer and (w.h.p.) avoid coms in same place in team ffa
-        local r = math.random(50, 120)
-        local theta = math.random(100) / 100 * 2 * math.pi
-        local cx = x + r * math.cos(theta)
-        local cz = z + r * math.sin(theta)
+        local r = mathRandom(50, 120)
+        local theta = mathRandom(100) / 100 * 2 * math.pi
+        local cx = x + r * mathCos(theta)
+        local cz = z + r * mathSin(theta)
         if not IsSteep(cx, cz) then -- IsSteep comes from lib_startpoint_guesser, returns true if pos is too steep for com to walk on
             x = cx
             z = cz
@@ -447,8 +462,8 @@ if gadgetHandler:IsSyncedCode() then
         local startUnit = spGetTeamRulesParam(teamID, startUnitParamName)
 
         -- overwrite startUnit with random faction for newbies 
-        if Spring.GetTeamRulesParam(teamID, 'isNewbie') == 1 then
-            if math.random() > 0.5 then
+        if spGetTeamRulesParam(teamID, 'isNewbie') == 1 then
+            if mathRandom() > 0.5 then
                 startUnit = protagonStartUnitDefID
             else
                 startUnit = antagonStartUnitDefID
@@ -473,16 +488,16 @@ if gadgetHandler:IsSyncedCode() then
         -- remove the pre-existing storage
         -- must be done after the start unit is spawned,
         -- otherwise the starting resources are lost!
-        Spring.SetTeamResource(teamID, "ms", GameConfig.economy.storage.money)
-        Spring.SetTeamResource(teamID, "m", 0)
-        Spring.AddTeamResource(teamID, "m", GameConfig.economy.starting.money)
+        spSetTeamResource(teamID, "ms", GameConfig.economy.storage.money)
+        spSetTeamResource(teamID, "m", 0)
+        spAddTeamResource(teamID, "m", GameConfig.economy.starting.money)
 
         -- remove the pre-existing storage
         -- must be done after the start unit is spawned,
         -- otherwise the starting resources are lost!
-        Spring.SetTeamResource(teamID, "es", GameConfig.economy.storage.supply)
-        Spring.SetTeamResource(teamID, "e", 0)
-        Spring.AddTeamResource(teamID, "e", GameConfig.economy.starting.supply)
+        spSetTeamResource(teamID, "es", GameConfig.economy.storage.supply)
+        spSetTeamResource(teamID, "e", 0)
+        spAddTeamResource(teamID, "e", GameConfig.economy.starting.supply)
 
     end
 
@@ -529,15 +544,43 @@ else
     local readyW = 100
     local bgMargin = 2.5
 
+    -- Cache API functions used by callbacks in this scope.
+    local glBeginEnd = gl and gl.BeginEnd
+    local glCallList = gl and gl.CallList
+    local glColor = gl and gl.Color
+    local glDeleteFont = gl and gl.DeleteFont
+    local glDeleteList = gl and gl.DeleteList
+    local glLoadFont = gl and gl.LoadFont
+    local glPopMatrix = gl and gl.PopMatrix
+    local glPushMatrix = gl and gl.PushMatrix
+    local glRect = gl and gl.Rect
+    local glScale = gl and gl.Scale
+    local glTexCoord = gl and gl.TexCoord
+    local glTexture = gl and gl.Texture
+    local glTranslate = gl and gl.Translate
+    local glVertex = gl and gl.Vertex
+    local mathFloor = math.floor
+    local spEchoCached = Spring.Echo
+    local spGetAIInfo = Spring.GetAIInfo
+    local spGetGameFrame = Spring.GetGameFrame
+    local spGetLastUpdateSeconds = Spring.GetLastUpdateSeconds
+    local spGetMouseState = Spring.GetMouseState
+    local spGetPlayerTraffic = Spring.GetPlayerTraffic
+    local spGetTeamInfoCached = Spring.GetTeamInfo
+    local spGetTeamListCached = Spring.GetTeamList
+    local spGetTeamLuaAI = Spring.GetTeamLuaAI
+    local spGetViewGeometry = Spring.GetViewGeometry
+    local spSendCommands = Spring.SendCommands
+
     function gadget:ViewResize(viewSizeX, viewSizeY)
-        vsx, vsy = Spring.GetViewGeometry()
+        vsx, vsy = spGetViewGeometry()
         readyX = vsx * 0.8
         readyY = vsy * 0.8
         local newFontfileScale = (0.5 + (vsx * vsy / 5700000))
         if (fontfileScale ~= newFontfileScale) then
             fontfileScale = newFontfileScale
-            gl.DeleteFont(font)
-            font = gl.LoadFont(fontfile, fontfileSize * fontfileScale,
+            glDeleteFont(font)
+            font = glLoadFont(fontfile, fontfileSize * fontfileScale,
                                fontfileOutlineSize * fontfileScale,
                                fontfileOutlineStrength)
         end
@@ -546,69 +589,69 @@ else
     local pStates = {} -- local copy of playerStates table
 
     local function DrawRectRound(px, py, sx, sy, cs, tl, tr, br, bl)
-        gl.TexCoord(0.8, 0.8)
-        gl.Vertex(px + cs, py, 0)
-        gl.Vertex(sx - cs, py, 0)
-        gl.Vertex(sx - cs, sy, 0)
-        gl.Vertex(px + cs, sy, 0)
+        glTexCoord(0.8, 0.8)
+        glVertex(px + cs, py, 0)
+        glVertex(sx - cs, py, 0)
+        glVertex(sx - cs, sy, 0)
+        glVertex(px + cs, sy, 0)
 
-        gl.Vertex(px, py + cs, 0)
-        gl.Vertex(px + cs, py + cs, 0)
-        gl.Vertex(px + cs, sy - cs, 0)
-        gl.Vertex(px, sy - cs, 0)
+        glVertex(px, py + cs, 0)
+        glVertex(px + cs, py + cs, 0)
+        glVertex(px + cs, sy - cs, 0)
+        glVertex(px, sy - cs, 0)
 
-        gl.Vertex(sx, py + cs, 0)
-        gl.Vertex(sx - cs, py + cs, 0)
-        gl.Vertex(sx - cs, sy - cs, 0)
-        gl.Vertex(sx, sy - cs, 0)
+        glVertex(sx, py + cs, 0)
+        glVertex(sx - cs, py + cs, 0)
+        glVertex(sx - cs, sy - cs, 0)
+        glVertex(sx, sy - cs, 0)
 
         local offset = 0.07 -- texture offset, because else gaps could show
         local o = offset
         -- bottom left
         -- if ((py <= 0 or px <= 0)  or (bl ~= nil and bl == 0)) and bl ~= 2   then o = 0.5 else o = offset end
-        gl.TexCoord(o, o)
-        gl.Vertex(px, py, 0)
-        gl.TexCoord(o, 1 - o)
-        gl.Vertex(px + cs, py, 0)
-        gl.TexCoord(1 - o, 1 - o)
-        gl.Vertex(px + cs, py + cs, 0)
-        gl.TexCoord(1 - o, o)
-        gl.Vertex(px, py + cs, 0)
+        glTexCoord(o, o)
+        glVertex(px, py, 0)
+        glTexCoord(o, 1 - o)
+        glVertex(px + cs, py, 0)
+        glTexCoord(1 - o, 1 - o)
+        glVertex(px + cs, py + cs, 0)
+        glTexCoord(1 - o, o)
+        glVertex(px, py + cs, 0)
         -- bottom right
         -- if ((py <= 0 or sx >= vsx) or (br ~= nil and br == 0)) and br ~= 2   then o = 0.5 else o = offset end
-        gl.TexCoord(o, o)
-        gl.Vertex(sx, py, 0)
-        gl.TexCoord(o, 1 - o)
-        gl.Vertex(sx - cs, py, 0)
-        gl.TexCoord(1 - o, 1 - o)
-        gl.Vertex(sx - cs, py + cs, 0)
-        gl.TexCoord(1 - o, o)
-        gl.Vertex(sx, py + cs, 0)
+        glTexCoord(o, o)
+        glVertex(sx, py, 0)
+        glTexCoord(o, 1 - o)
+        glVertex(sx - cs, py, 0)
+        glTexCoord(1 - o, 1 - o)
+        glVertex(sx - cs, py + cs, 0)
+        glTexCoord(1 - o, o)
+        glVertex(sx, py + cs, 0)
         -- top left
         -- if ((sy >= vsy or px <= 0) or (tl ~= nil and tl == 0)) and tl ~= 2   then o = 0.5 else o = offset end
-        gl.TexCoord(o, o)
-        gl.Vertex(px, sy, 0)
-        gl.TexCoord(o, 1 - o)
-        gl.Vertex(px + cs, sy, 0)
-        gl.TexCoord(1 - o, 1 - o)
-        gl.Vertex(px + cs, sy - cs, 0)
-        gl.TexCoord(1 - o, o)
-        gl.Vertex(px, sy - cs, 0)
+        glTexCoord(o, o)
+        glVertex(px, sy, 0)
+        glTexCoord(o, 1 - o)
+        glVertex(px + cs, sy, 0)
+        glTexCoord(1 - o, 1 - o)
+        glVertex(px + cs, sy - cs, 0)
+        glTexCoord(1 - o, o)
+        glVertex(px, sy - cs, 0)
         -- top right
         -- if ((sy >= vsy or sx >= vsx)  or (tr ~= nil and tr == 0)) and tr ~= 2   then o = 0.5 else o = offset end
-        gl.TexCoord(o, o)
-        gl.Vertex(sx, sy, 0)
-        gl.TexCoord(o, 1 - o)
-        gl.Vertex(sx - cs, sy, 0)
-        gl.TexCoord(1 - o, 1 - o)
-        gl.Vertex(sx - cs, sy - cs, 0)
-        gl.TexCoord(1 - o, o)
-        gl.Vertex(sx, sy - cs, 0)
+        glTexCoord(o, o)
+        glVertex(sx, sy, 0)
+        glTexCoord(o, 1 - o)
+        glVertex(sx - cs, sy, 0)
+        glTexCoord(1 - o, 1 - o)
+        glVertex(sx - cs, sy - cs, 0)
+        glTexCoord(1 - o, o)
+        glVertex(sx, sy - cs, 0)
     end
     function RectRound(px, py, sx, sy, cs, tl, tr, br, bl) -- (coordinates work differently than the RectRound func in other widgets)
-        gl.Texture(bgcorner)
-        gl.BeginEnd(GL.QUADS, DrawRectRound, px, py, sx, sy, cs, tl, tr, br, bl)
-        gl.Texture(false)
+        glTexture(bgcorner)
+        glBeginEnd(GL.QUADS, DrawRectRound, px, py, sx, sy, cs, tl, tr, br, bl)
+        glTexture(false)
     end
 
     function StartPointChosen(_, playerID)
@@ -623,7 +666,7 @@ else
     function gadget:GameSetup(state, ready, playerStates)
         -- check when the 3.2.1 countdown starts
         if gameStarting == nil and
-            ((Spring.GetPlayerTraffic(SYSTEM_ID, NETMSG_STARTPLAYING) or 0) > 0) then -- ugly but effective (can also detect by parsing state string)
+            ((spGetPlayerTraffic(SYSTEM_ID, NETMSG_STARTPLAYING) or 0) > 0) then -- ugly but effective (can also detect by parsing state string)
             gameStarting = true
         end
 
@@ -678,13 +721,13 @@ else
         sx, sy = correctMouseForScaling(sx, sy)
         if sx > readyX - bgMargin and sx < readyX + readyW + bgMargin and sy >
             readyY - bgMargin and sy < readyY + readyH + bgMargin and
-            Spring.GetGameFrame() <= 0 and Game.startPosType == 2 and
+            spGetGameFrame() <= 0 and Game.startPosType == 2 and
             gameStarting == nil and not spec then
             if startPointChosen then
                 readied = true
                 return true
             else
-                Spring.Echo("Please choose a start point!")
+                spEchoCached("Please choose a start point!")
             end
         end
 
@@ -700,27 +743,27 @@ else
         -- create ready button
         readyButton = gl.CreateList(function()
             -- draws background rectangle
-            gl.Color(0, 0, 0, 0.75)
+            glColor(0, 0, 0, 0.75)
             RectRound(-((readyW / 2) + bgMargin), -((readyH / 2) + bgMargin),
                       ((readyW / 2) + bgMargin), ((readyH / 2) + bgMargin), 6)
-            gl.Color(1, 1, 1, 0.11)
+            glColor(1, 1, 1, 0.11)
             RectRound(-readyW / 2, -readyH / 2, readyW / 2, readyH / 2, 4)
-            gl.Color(1, 1, 1, 1)
+            glColor(1, 1, 1, 1)
         end)
         -- create ready button
         readyButtonHover = gl.CreateList(
                                function()
                 -- draws background rectangle
-                gl.Color(0.15, 0.12, 0, 0.75)
+                glColor(0.15, 0.12, 0, 0.75)
                 RectRound(-((readyW / 2) + bgMargin),
                           -((readyH / 2) + bgMargin), ((readyW / 2) + bgMargin),
                           ((readyH / 2) + bgMargin), 6)
                 RectRound(readyX - bgMargin, readyY - bgMargin,
                           readyX + readyW + bgMargin,
                           readyY + readyH + bgMargin, 5)
-                gl.Color(1, 0.8, 0.3, 0.28)
+                glColor(1, 0.8, 0.3, 0.28)
                 RectRound(-readyW / 2, -readyH / 2, readyW / 2, readyH / 2, 4)
-                gl.Color(1, 1, 1, 1)
+                glColor(1, 1, 1, 1)
             end)
     end
 
@@ -739,12 +782,12 @@ else
     function gadget:DrawScreen()
         -- only support AI's:  NullAI, DAI and KAIK
         if enabled then
-            local teams = Spring.GetTeamList()
+            local teams = spGetTeamListCached()
             for i = 1, #teams do
-                if select(4, Spring.GetTeamInfo(teams[i], false)) then -- is AI?
-                    local aiName = Spring.GetTeamLuaAI(teams[i])
+                if select(4, spGetTeamInfoCached(teams[i], false)) then -- is AI?
+                    local aiName = spGetTeamLuaAI(teams[i])
                     if aiName == "" then
-                        aiName = select(4, Spring.GetAIInfo(teams[i]))
+                        aiName = select(4, spGetAIInfo(teams[i]))
                     end
                     if aiName and aiName ~= '' and
                         not supportedAIs[aiName] then
@@ -762,9 +805,9 @@ else
 
             uiScale = (0.75 + (vsx * vsy / 7500000)) * customScale
 
-            gl.PushMatrix()
-            gl.Translate(readyX + (readyW / 2), readyY + (readyH / 2), 0)
-            gl.Scale(uiScale, uiScale, 1)
+            glPushMatrix()
+            glTranslate(readyX + (readyW / 2), readyY + (readyH / 2), 0)
+            glScale(uiScale, uiScale, 1)
 
             if not readied and readyButton and Game.startPosType == 2 and
                 gameStarting == nil and not spec and not isReplay then
@@ -782,15 +825,15 @@ else
                 end
 
                 -- draw ready button and text
-                local x, y = Spring.GetMouseState()
+                local x, y = spGetMouseState()
                 x, y = correctMouseForScaling(x, y)
                 if x > readyX - bgMargin and x < readyX + readyW + bgMargin and
                     y > readyY - bgMargin and y < readyY + readyH + bgMargin then
-                    gl.CallList(readyButtonHover)
+                    glCallList(readyButtonHover)
                     colorString = "\255\255\222\0"
                 else
-                    gl.CallList(readyButton)
-                    timer2 = timer2 + Spring.GetLastUpdateSeconds()
+                    glCallList(readyButton)
+                    timer2 = timer2 + spGetLastUpdateSeconds()
                     if timer2 % 0.75 <= 0.375 then
                         colorString = "\255\233\215\20"
                     else
@@ -801,38 +844,38 @@ else
                 font:Print(colorString .. "Ready", -((readyW / 2) - 12.5),
                            -((readyH / 2) - 9.5), 25, "o")
                 font:End()
-                gl.Color(1, 1, 1, 1)
+                glColor(1, 1, 1, 1)
             end
 
             if gameStarting and not isReplay then
-                timer = timer + Spring.GetLastUpdateSeconds()
+                timer = timer + spGetLastUpdateSeconds()
                 if timer % 0.75 <= 0.375 then
                     colorString = "\255\233\233\20"
                 else
                     colorString = "\255\255\255\255"
                 end
                 local text = colorString .. "Game starting in " ..
-                                 math.max(1, 3 - math.floor(timer)) ..
+                                 math.max(1, 3 - mathFloor(timer)) ..
                                  " seconds..."
                 font:Begin()
                 font:Print(text, vsx * 0.5 - font:GetTextWidth(text) / 2 * 17,
                            vsy * 0.75, 17, "o")
                 font:End()
             end
-            gl.PopMatrix()
+            glPopMatrix()
 
             -- remove if after gamestart
-            if Spring.GetGameFrame() > 0 then
+            if spGetGameFrame() > 0 then
                 gadgetHandler:RemoveGadget(self)
                 return
             end
         else
 
-            timer3 = timer3 - Spring.GetLastUpdateSeconds()
+            timer3 = timer3 - spGetLastUpdateSeconds()
             if timer3 < 0 then timer3 = 0 end
 
-            gl.Color(0, 0, 0, 0.7)
-            gl.Rect(0, 0, vsx, vsy)
+            glColor(0, 0, 0, 0.7)
+            glRect(0, 0, vsx, vsy)
             font:Begin()
             if unsupportedAI then
                 font:Print(
@@ -851,14 +894,14 @@ else
                 Script.LuaUI.GuishaderInsertRect(0, 0, vsx, vsy,
                                                  'unsupportedquit')
             end
-            if timer3 <= 0 then Spring.SendCommands("QuitForce") end
+            if timer3 <= 0 then spSendCommands("QuitForce") end
         end
     end
 
     function gadget:Shutdown()
-        gl.DeleteList(readyButton)
-        gl.DeleteList(readyButtonHover)
-        gl.DeleteFont(font)
+        glDeleteList(readyButton)
+        glDeleteList(readyButtonHover)
+        glDeleteFont(font)
 
         if Script.LuaUI("GuishaderRemoveRect") then
             Script.LuaUI.GuishaderRemoveRect('ready')

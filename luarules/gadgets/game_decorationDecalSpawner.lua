@@ -28,6 +28,14 @@ if (gadgetHandler:IsSyncedCode()) then
 
     local SpawnedUnits = {}
 
+    -- Cache API functions used by callbacks in this scope.
+    local mathRandom = math.random
+    local spGetGameFrame = Spring.GetGameFrame
+    local spGetUnitDefID = Spring.GetUnitDefID
+    local spGetUnitPosition = Spring.GetUnitPosition
+    local spGetUnitTeam = Spring.GetUnitTeam
+    local tableInsert = table.insert
+
     function frameDelayedAction(frame)
         if SpawnedUnits[frame] then
 
@@ -44,12 +52,12 @@ if (gadgetHandler:IsSyncedCode()) then
 
                 if baseType and defIDDecalNameMap[baseType] and teamID == gaiaTeamID then
 
-                    x, y, z = Spring.GetUnitPosition(unitID)
+                    x, y, z = spGetUnitPosition(unitID)
 
                     T = getAllNearUnit(unitID, 725)
                     T = foreach(T, function(id)
-                        defID = Spring.GetUnitDefID(id)
-                        if Spring.GetUnitTeam(id) == gaiaTeamID and
+                        defID = spGetUnitDefID(id)
+                        if spGetUnitTeam(id) == gaiaTeamID and
                             houseTypeTable[defID] or objectiveTypeTable[defID] then
                             return id
                         end
@@ -57,15 +65,15 @@ if (gadgetHandler:IsSyncedCode()) then
 
                     ID = 0
                     if T and count(T) > 2 then
-                        nrElement = math.random(1, #defIDDecalNameMap[baseType].urban)
+                        nrElement = mathRandom(1, #defIDDecalNameMap[baseType].urban)
                         ID = defIDDecalNameMap[baseType].urban[nrElement]
                     else
-                        nrElement = math.random(1, #defIDDecalNameMap[baseType].rural)
+                        nrElement = mathRandom(1, #defIDDecalNameMap[baseType].rural)
                         ID = defIDDecalNameMap[baseType].rural[nrElement]
                     end
 
                     if  isNotNearOcean(x,z, 200) then
-                        GG.UnitsToSpawn:PushCreateUnit(ID, x, y, z, math.random(1, 4), gaiaTeamID)
+                        GG.UnitsToSpawn:PushCreateUnit(ID, x, y, z, mathRandom(1, 4), gaiaTeamID)
                     end
                 end
             end
@@ -79,9 +87,9 @@ if (gadgetHandler:IsSyncedCode()) then
     end
 
     function gadget:UnitCreated(unitID, unitDefID, teamID)
-        frame = Spring.GetGameFrame() + 1
+        frame = spGetGameFrame() + 1
         if not SpawnedUnits[frame] then SpawnedUnits[frame] = {} end
         set = {id = unitID, defID = unitDefID, teamID = teamID}
-        table.insert(SpawnedUnits[frame], set)
+        tableInsert(SpawnedUnits[frame], set)
     end
 end

@@ -31,10 +31,19 @@ end
 
 function gadget:Explosion_GetWantedWeaponDef() return wanted end
 
+-- Cache API functions used by callbacks in this scope.
+local mathCos = math.cos
+local mathRandom = math.random
+local mathSin = math.sin
+local spGetGaiaTeamID = Spring.GetGaiaTeamID
+local spGetProjectileTeamID = Spring.GetProjectileTeamID
+local spGetUnitTeam = Spring.GetUnitTeam
+local spSpawnProjectile = Spring.SpawnProjectile
+
 function gadget:ProjectileCreated(id, ownerID, weaponID)
     if fragmentWeapons[weaponID] then
         -- Keep allegiance even if the launcher dies or changes team in flight.
-        projectileTeams[id] = Spring.GetProjectileTeamID(id)
+        projectileTeams[id] = spGetProjectileTeamID(id)
     end
 end
 
@@ -46,23 +55,23 @@ function gadget:Explosion(weaponID, x, y, z, ownerID, projectileID)
     local fragment = fragmentWeapons[weaponID]
     if not fragment then return end
     local team = projectileID and projectileTeams[projectileID]
-    if team == nil and projectileID then team = Spring.GetProjectileTeamID(projectileID) end
-    if team == nil and ownerID and ownerID >= 0 then team = Spring.GetUnitTeam(ownerID) end
-    team = team or Spring.GetGaiaTeamID()
+    if team == nil and projectileID then team = spGetProjectileTeamID(projectileID) end
+    if team == nil and ownerID and ownerID >= 0 then team = spGetUnitTeam(ownerID) end
+    team = team or spGetGaiaTeamID()
 
     -- Speeds and gravity passed to SpawnProjectile are in units per frame.
     -- A jittered radial fan makes each burst different without leaving large
     -- accidental gaps. Low fragments sweep outward; higher ones visibly arc.
-    local phase = math.random() * 2 * math.pi
+    local phase = mathRandom() * 2 * math.pi
     for i = 1, count do
-        local angle = phase + (i - 1 + math.random() * 0.7) * 2 * math.pi / count
-        local elevation = 0.12 + math.random() * 0.55
-        local speed = (120 + math.random() * 60) / fps
-        local horizontal = math.cos(elevation) * speed
-        Spring.SpawnProjectile(fragment, {
+        local angle = phase + (i - 1 + mathRandom() * 0.7) * 2 * math.pi / count
+        local elevation = 0.12 + mathRandom() * 0.55
+        local speed = (120 + mathRandom() * 60) / fps
+        local horizontal = mathCos(elevation) * speed
+        spSpawnProjectile(fragment, {
             pos = {x, y + 2, z},
-            speed = {math.cos(angle) * horizontal, math.sin(elevation) * speed,
-                math.sin(angle) * horizontal},
+            speed = {mathCos(angle) * horizontal, mathSin(elevation) * speed,
+                mathSin(angle) * horizontal},
             owner = ownerID or -1,
             team = team,
             ttl = fps,

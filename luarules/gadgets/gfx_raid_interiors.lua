@@ -9,8 +9,14 @@ end
 local rule = 'raid_interior_hidden'
 if gadgetHandler:IsSyncedCode() then
     local hidden = {}
+    -- Cache API functions used by callbacks in this scope.
+    local spGetUnitIsBuilding = Spring.GetUnitIsBuilding
+    local spGetUnitIsDead = Spring.GetUnitIsDead
+    local spSetUnitRulesParam = Spring.SetUnitRulesParam
+    local spValidUnitID = Spring.ValidUnitID
+
     local function alive(id)
-        return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id)
+        return id and spValidUnitID(id) and not spGetUnitIsDead(id)
     end
     local function update()
         local wanted = {}
@@ -19,21 +25,21 @@ if gadgetHandler:IsSyncedCode() then
                 local interior = (GG.houseHasSafeHouseTable or {})[house]
                 if alive(interior) then
                     wanted[interior] = true
-                    local product = Spring.GetUnitIsBuilding(interior)
+                    local product = spGetUnitIsBuilding(interior)
                     if alive(product) then wanted[product] = true end
                 end
             end
         end
         for id in pairs(hidden) do
             if not wanted[id] then
-                if alive(id) then Spring.SetUnitRulesParam(id, rule, 0, {inlos=true}) end
+                if alive(id) then spSetUnitRulesParam(id, rule, 0, {inlos=true}) end
                 hidden[id] = nil
             end
         end
         for id in pairs(wanted) do
             if not hidden[id] then
                 -- Do not expose a hidden enemy occupant's ID through a public map.
-                Spring.SetUnitRulesParam(id, rule, 1, {inlos=true})
+                spSetUnitRulesParam(id, rule, 1, {inlos=true})
                 hidden[id] = true
             end
         end
@@ -43,40 +49,52 @@ if gadgetHandler:IsSyncedCode() then
     function gadget:Initialize() update() end
     function gadget:Shutdown()
         for id in pairs(hidden) do
-            if alive(id) then Spring.SetUnitRulesParam(id, rule, 0, {inlos=true}) end
+            if alive(id) then spSetUnitRulesParam(id, rule, 0, {inlos=true}) end
         end
     end
 else
     local hidden = {}
+    -- Cache API functions used by callbacks in this scope.
+    local spGetAllUnits = Spring.GetAllUnits
+    local spGetGameFrame = Spring.GetGameFrame
+    local spGetUnitNoDraw = Spring.GetUnitNoDraw
+    local spGetUnitNoSelect = Spring.GetUnitNoSelect
+    local spGetUnitRulesParam = Spring.GetUnitRulesParam
+    local spSetUnitNoDraw = Spring.SetUnitNoDraw
+    local spSetUnitNoSelect = Spring.SetUnitNoSelect
+    local spUnitIconGetDraw = Spring.UnitIconGetDraw
+    local spUnitIconSetDraw = Spring.UnitIconSetDraw
+    local spValidUnitIDCached = Spring.ValidUnitID
+
     local function restore(id)
         local previous = hidden[id]
-        if previous and Spring.ValidUnitID(id) then
-            Spring.SetUnitNoDraw(id, previous.noDraw)
-            Spring.UnitIconSetDraw(id, previous.iconDraw)
-            Spring.SetUnitNoSelect(id, previous.noSelect)
+        if previous and spValidUnitIDCached(id) then
+            spSetUnitNoDraw(id, previous.noDraw)
+            spUnitIconSetDraw(id, previous.iconDraw)
+            spSetUnitNoSelect(id, previous.noSelect)
         end
         hidden[id] = nil
     end
     local function update()
-        for _, id in ipairs(Spring.GetAllUnits()) do
-            if Spring.GetUnitRulesParam(id, rule) == 1 then
+        for _, id in ipairs(spGetAllUnits()) do
+            if spGetUnitRulesParam(id, rule) == 1 then
                 if not hidden[id] then
-                    hidden[id] = {noDraw=Spring.GetUnitNoDraw(id), iconDraw=Spring.UnitIconGetDraw(id),
-                        noSelect=Spring.GetUnitNoSelect(id)}
+                    hidden[id] = {noDraw=spGetUnitNoDraw(id), iconDraw=spUnitIconGetDraw(id),
+                        noSelect=spGetUnitNoSelect(id)}
                 end
-                Spring.SetUnitNoDraw(id, true)
-                Spring.UnitIconSetDraw(id, false)
+                spSetUnitNoDraw(id, true)
+                spUnitIconSetDraw(id, false)
                 -- noDraw alone does not remove the unit from screen-ray picking.
-                Spring.SetUnitNoSelect(id, true)
+                spSetUnitNoSelect(id, true)
             end
         end
         for id in pairs(hidden) do
-            if not Spring.ValidUnitID(id) or Spring.GetUnitRulesParam(id, rule) ~= 1 then restore(id) end
+            if not spValidUnitIDCached(id) or spGetUnitRulesParam(id, rule) ~= 1 then restore(id) end
         end
     end
     local lastFrame
     function gadget:Update()
-        local frame = Spring.GetGameFrame()
+        local frame = spGetGameFrame()
         if lastFrame and frame >= lastFrame and frame - lastFrame < 5 then return end
         lastFrame = frame
         update()

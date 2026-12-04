@@ -292,10 +292,21 @@ local function WaitForAnim(threads, waitingForAnim, piece, axis)
 end
 
 -- overwrites engine's WaitForMove
+-- Cache API functions used by callbacks in this scope.
+local spEcho = Spring.Echo
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitPieceList = Spring.GetUnitPieceList
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitPosition = Spring.GetUnitPosition
+local stringFormat = string.format
+local tableConcat = table.concat
+local tableInsert = table.insert
+
 function Spring.UnitScript.WaitForMove(piece, axis)
     if not piece then
         activeUnit = GetActiveUnit()
-        local ud = UnitDefs[Spring.GetUnitDefID(activeUnit.unitID)]
+        local ud = UnitDefs[spGetUnitDefID(activeUnit.unitID)]
         Spring.Log(gadget:GetInfo().name, LOG.ERROR,
                    "Unit " .. ud.name .. " has error in a waitformove ")
 
@@ -322,7 +333,7 @@ function Spring.UnitScript.Sleep(milliseconds)
     if not milliseconds then
         local activeUnit = GetActiveUnit() or
                                error("Active Unit with nil sleep", 2)
-        local ud = UnitDefs[Spring.GetUnitDefID(activeUnit.unitID)]
+        local ud = UnitDefs[spGetUnitDefID(activeUnit.unitID)]
         Spring.Log(gadget:GetInfo().name, LOG.WARNING,
                    "UnitDef: " .. ud.name .. "has a nil  Sleep")
     end
@@ -341,7 +352,7 @@ function Spring.UnitScript.Sleep(milliseconds)
     local activeThread = activeUnit.threads[co_running() or
                              error("[Sleep] not in a thread?", 2)]
     if not activeThread then
-        local ud = UnitDefs[Spring.GetUnitDefID(activeUnit.unitID)]
+        local ud = UnitDefs[spGetUnitDefID(activeUnit.unitID)]
         Spring.Log(gadget:GetInfo().name, LOG.WARNING,
                    "UnitDef: " .. ud.name .. " has a unthreaded Sleep")
     end
@@ -395,8 +406,8 @@ function Spring.UnitScript.SetSignalMask(mask)
     local activeThread = activeUnit.threads[co_running() or
                              error("[SetSignalMask] not in a thread", 2)]
     if (activeThread.signal_mask_set) then
-        local ud = UnitDefs[Spring.GetUnitDefID(activeUnit.unitID)]
-        x, y, z = Spring.GetUnitPosition(activeUnit.unitID)
+        local ud = UnitDefs[spGetUnitDefID(activeUnit.unitID)]
+        x, y, z = spGetUnitPosition(activeUnit.unitID)
         Spring.Log(gadget:GetInfo().name, LOG.WARNING,
                    "Warning: Spring.UnitScript.SetSignalMask called second time for the same thread (possible lack of StartThread?)")
         Spring.Log(gadget:GetInfo().name, LOG.WARNING,
@@ -431,8 +442,8 @@ end
 function Spring.UnitScript.Hide(piece)
     if not piece then
         local activeUnit = GetActiveUnit()
-        local defID = Spring.GetUnitDefID(activeUnit.unitID)
-        Spring.Echo("Invalid PieceNumber in Hide in "..UnitDefs[defID].name .. "got ".. tostring(piece))
+        local defID = spGetUnitDefID(activeUnit.unitID)
+        spEcho("Invalid PieceNumber in Hide in "..UnitDefs[defID].name .. "got ".. tostring(piece))
         return 
     end
 
@@ -460,13 +471,13 @@ function Spring.UnitScript.Hide(piece)
 end
 
 function echoPieceTable(p, unitID)
-    pieceList = Spring.GetUnitPieceList(unitID)
+    pieceList = spGetUnitPieceList(unitID)
     pieceTableString = "{"
     for k,v in pairs(p) do
         pieceTableString = pieceTableString .. pieceList[v].." , "
     end
     pieceTableString = pieceTableString.." }"
-    Spring.Echo(pieceTableString)
+    spEcho(pieceTableString)
 end
 
 
@@ -477,8 +488,8 @@ function Spring.UnitScript.Show(piece)
         typeInfo ~= "function" then
 
        local activeUnit = GetActiveUnit()
-       local defID = Spring.GetUnitDefID(activeUnit.unitID)
-       Spring.Echo("Invalid PieceNumber in show in  "..UnitDefs[defID].name.. " got "..typeInfo)
+       local defID = spGetUnitDefID(activeUnit.unitID)
+       spEcho("Invalid PieceNumber in show in  "..UnitDefs[defID].name.. " got "..typeInfo)
         if typeInfo == "table" then
             echoPieceTable(piece, activeUnit.unitID)
         end
@@ -572,8 +583,8 @@ local function LoadScript(scriptName, filename)
 end
 
 function gadget:Initialize()
-    Spring.Echo(GetInfo().name .. " Initialization started")
-    Spring.Echo(string.format("Loading gadget: %-18s  <%s>", ghInfo.name,
+    spEcho(GetInfo().name .. " Initialization started")
+    spEcho(stringFormat("Loading gadget: %-18s  <%s>", ghInfo.name,
                               ghInfo.basename))
 
     -- This initialization code has following properties:
@@ -609,19 +620,19 @@ function gadget:Initialize()
             local filename = scriptFiles[fn] or scriptFiles[bn] or
                                  scriptFiles[cfn] or scriptFiles[cbn]
             if filename then
-                Spring.Echo("  Loading unit script: " .. filename)
+                spEcho("  Loading unit script: " .. filename)
                 LoadScript(unitDef.scriptName, filename)
             end
         end
     end
 
     -- Fake UnitCreated events for existing units. (for '/luarules reload')
-    local allUnits = Spring.GetAllUnits()
+    local allUnits = spGetAllUnits()
     for i = 1, #allUnits do
         local unitID = allUnits[i]
-        gadget:UnitCreated(unitID, Spring.GetUnitDefID(unitID))
+        gadget:UnitCreated(unitID, spGetUnitDefID(unitID))
     end
-    Spring.Echo(GetInfo().name .. " Initialization ended")
+    spEcho(GetInfo().name .. " Initialization ended")
 end
 
 --------------------------------------------------------------------------------
@@ -739,7 +750,7 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeamID, parentID)
     -- expensive inside unit scripts, but this can be worked around easily
     -- by localizing the necessary globals.
 
-    local pieces = Spring.GetUnitPieceMap(unitID)
+    local pieces = spGetUnitPieceMap(unitID)
     local env = {
         fatherID = parentID,
         unitID = unitID,
@@ -965,17 +976,17 @@ function memory_tracker:track(name, tbl)
         self.tracked_tables[name] = info
     end
 
-    table.insert(info.history, current_size)
+    tableInsert(info.history, current_size)
     if #info.history > self.history_depth then
-        table.remove(info.history, 1)
+        table_remove(info.history, 1)
     end
 
     -- Only act if we have enough history
     if #info.history == self.history_depth then
         if is_constantly_increasing(info.history) then
-            Spring.Echo(string.format("[ALERT] %s is constantly growing!", name))
-            Spring.Echo( string.format("  Previous sizes: %s", table.concat(info.history, " -> ")))
-            Spring.Echo( string.format("  Current total size: %d bytes", current_size))
+            spEcho(stringFormat("[ALERT] %s is constantly growing!", name))
+            spEcho( stringFormat("  Previous sizes: %s", tableConcat(info.history, " -> ")))
+            spEcho( stringFormat("  Current total size: %d bytes", current_size))
 
             -- Try to find the growing part
             local current_key_sizes = sizeof_keys(tbl)
@@ -992,9 +1003,9 @@ function memory_tracker:track(name, tbl)
             end
 
             if biggest_growth then
-                Spring.Echo(string.format("  Most suspicious growth: key '%s' (+%d bytes)", tostring(biggest_growth), biggest_growth_amount))
+                spEcho(stringFormat("  Most suspicious growth: key '%s' (+%d bytes)", tostring(biggest_growth), biggest_growth_amount))
             else
-                Spring.Echo("  No suspicious growth detected at key level.")
+                spEcho("  No suspicious growth detected at key level.")
             end
         end
     end
@@ -1008,9 +1019,9 @@ function memory_tracker:untrack(name)
 end
 
 function memory_tracker:list()
-    Spring.Echo("Currently tracked tables:")
+    spEcho("Currently tracked tables:")
     for name, info in pairs(self.tracked_tables) do
         local latest = info.history[#info.history] or 0
-        Spring.Echo(string.format("  %s -> %d bytes", name, latest))
+        spEcho(stringFormat("  %s -> %d bytes", name, latest))
     end
 end

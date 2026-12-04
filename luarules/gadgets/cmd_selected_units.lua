@@ -25,9 +25,12 @@ if gadgetHandler:IsSyncedCode() then
         for c = 65, 90 do table.insert(charset, string.char(c)) end
         for c = 97, 122 do table.insert(charset, string.char(c)) end
     end
+    -- Cache API functions used by callbacks in this scope.
+    local mathRandom = math.random
+
     local function randomString(length)
         if not length or length <= 0 then return '' end
-        return randomString(length - 1) .. charset[math.random(1, #charset)]
+        return randomString(length - 1) .. charset[mathRandom(1, #charset)]
     end
 
     local validation = randomString(2)

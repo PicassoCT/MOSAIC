@@ -87,19 +87,30 @@ local EnemyDecloakEffect = {
     {class = 'Sound', options = {file = "sounds/cloak.wav", volume = 0.9}}
 }
 
+-- Cache API functions used by callbacks in this scope.
+local spGetAllUnits = Spring.GetAllUnits
+local spGetGameFrame = Spring.GetGameFrame
+local spGetLocalAllyTeamID = Spring.GetLocalAllyTeamID
+local spGetMyPlayerID = Spring.GetMyPlayerID
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitTeam = Spring.GetUnitTeam
+
 function gadget:UnitDamaged(unitID, unitDefID, teamID)
-    if (not Spring.GetUnitIsCloaked(unitID)) then return end
+    if (not spGetUnitIsCloaked(unitID)) then return end
 	
 	if notCloakedLUPSIconTypes[unitDefID] then return end
 
-    local allyTeamID = Spring.GetUnitAllyTeam(unitID)
+    local allyTeamID = spGetUnitAllyTeam(unitID)
 
     local LocalAllyTeamID
-    local _, specFullView = Spring.GetSpectatingState()
+    local _, specFullView = spGetSpectatingState()
     if (specFullView) then
         LocalAllyTeamID = allyTeamID
     else
-        LocalAllyTeamID = Spring.GetLocalAllyTeamID()
+        LocalAllyTeamID = spGetLocalAllyTeamID()
     end
 
     if (allyTeamID == LocalAllyTeamID) then return end
@@ -122,14 +133,14 @@ function gadget:UnitCloaked(unitID, unitDefID, teamID)
     if not Lups then return end
 	if notCloakedLUPSIconTypes[unitDefID] then return end
 
-    local allyTeamID = Spring.GetUnitAllyTeam(unitID)
+    local allyTeamID = spGetUnitAllyTeam(unitID)
 
     local LocalAllyTeamID
-    local _, specFullView = Spring.GetSpectatingState()
+    local _, specFullView = spGetSpectatingState()
     if (specFullView) then
         LocalAllyTeamID = allyTeamID
     else
-        LocalAllyTeamID = Spring.GetLocalAllyTeamID()
+        LocalAllyTeamID = spGetLocalAllyTeamID()
     end
 
     if (particleIDs[unitID]) then
@@ -163,15 +174,15 @@ function gadget:UnitDecloaked(unitID, unitDefID, teamID)
     if not initialized then return end
 	if notCloakedLUPSIconTypes[unitDefID] then return end
 
-    local allyTeamID = Spring.GetUnitAllyTeam(unitID)
+    local allyTeamID = spGetUnitAllyTeam(unitID)
 	
 
     local LocalAllyTeamID
-    local _, specFullView = Spring.GetSpectatingState()
+    local _, specFullView = spGetSpectatingState()
     if (specFullView) then
         LocalAllyTeamID = allyTeamID
     else
-        LocalAllyTeamID = Spring.GetLocalAllyTeamID()
+        LocalAllyTeamID = spGetLocalAllyTeamID()
     end
 
     if (particleIDs[unitID]) then
@@ -203,7 +214,7 @@ function gadget:UnitDecloaked(unitID, unitDefID, teamID)
 end
 
 function gadget:UnitGiven(unitID, unitDefID, teamID, oldTeamID)
-    if (Spring.GetUnitIsCloaked(unitID)) then
+    if (spGetUnitIsCloaked(unitID)) then
         gadget:UnitCloaked(unitID, unitDefID, teamID)
     end
 end
@@ -223,7 +234,7 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 function gadget:PlayerChanged(playerID)
-    if (playerID == Spring.GetMyPlayerID()) then
+    if (playerID == spGetMyPlayerID()) then
         -- // this should reset the cloak fx when becoming a spec
         -- gadget.Update = ReinitializeUnitFX
         gadgetHandler:UpdateCallIn("Update")
@@ -238,13 +249,13 @@ local function ReinitializeUnitFX()
     particleIDs = {}
 
     -- // initialize effects for existing units
-    local allUnits = Spring.GetAllUnits();
+    local allUnits = spGetAllUnits();
     for i = 1, #allUnits do
         local unitID = allUnits[i]
-        if (Spring.GetUnitIsCloaked(unitID)) then
-            local unitDefID = Spring.GetUnitDefID(unitID)
+        if (spGetUnitIsCloaked(unitID)) then
+            local unitDefID = spGetUnitDefID(unitID)
 			if not notCloakedLUPSIconTypes[unitDefID] then
-				local teamID = Spring.GetUnitTeam(unitID)
+				local teamID = spGetUnitTeam(unitID)
 				gadget:UnitCloaked(unitID, unitDefID, teamID)
 			end
         end
@@ -256,7 +267,7 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 function gadget:Update()
-    if (Spring.GetGameFrame() < 1) then return end
+    if (spGetGameFrame() < 1) then return end
 
     Lups = GG['Lups']
 
