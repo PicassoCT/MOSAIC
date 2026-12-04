@@ -775,9 +775,6 @@ function script.Killed(recentDamage, _)
     Spring.SetUnitRulesParam(unitID, 'mosaic_window_revision', -windowGeometryRevision, {inlos=true})
     houseAnimations.stop(false, true)
 	buildingDamage.collapse(LevelPieces, ToShowTable)
-    if GG.ManualRenderedBuildingWithWindowsVisiblePieces then
-        GG.ManualRenderedBuildingWithWindowsVisiblePieces[unitID] = nil
-    end
     return 1
 end
 
@@ -1831,7 +1828,6 @@ function buildAnimation(boolIsReconstruction)
     if not boolHouseHidden then houseAnimations.start() end
     windowGeometryReady = true
     updateWindowGeometryRevision()
-    GG.ManualRenderedBuildingWithWindowsVisiblePieces[unitID] = toShowDict
     if GG.MarkBuildingShadowVolumeDirty then
         GG.MarkBuildingShadowVolumeDirty(unitID)
     end
@@ -1850,7 +1846,6 @@ function buildAnimationSequential()
         SetRadiancePlaceables({pieceId}, true)
         Sleep(timeBudget)
     end
-    GG.ManualRenderedBuildingWithWindowsVisiblePieces[unitID] = toShowDict
 end
 
 
