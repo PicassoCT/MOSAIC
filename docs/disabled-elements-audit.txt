@@ -1,12 +1,24 @@
 DISABLED WIDGET / GADGET AUDIT — 2026-12-04
 Branch: cleanup/unused-code
 
+Removal follow-up — 2026-12-04
+-----------------------------
+At the user's request, the six gadgets with confirmed defects (items 4-9)
+were removed: Unit Limitations, Wildlife Behaviour Gadget, Generic Event,
+LandLord, Unit glass pieces, and Building Windows Rendering. The 13 widgets
+and three other non-debug gadgets remain. No shared libraries, shaders, or
+assets were removed. All six removed gadgets were disabled in source.
+
+The findings below are retained as a historical audit of revision 7c27f1dc.
+Paths and line numbers for removed files refer to that revision. The focused
+diagnostics at the end require a checkout of that revision; they cannot run
+against the removed modules in the current tree.
+
 Scope and interpretation
 ------------------------
-22 non-debug modules report enabled=false in the current game source:
-13 widgets and 9 gadgets. Nine contain concrete faults described below.
+At the audited revision, 22 non-debug modules reported enabled=false:
+13 widgets and 9 gadgets. Nine contained concrete faults described below.
 Being disabled is not itself evidence that a module is broken or unused.
-This inventory does not enable, delete, or repair these modules.
 
 These are source-level disabled settings. I could not establish which were
 switched off through your current widget selector. The saved MOSAIC.lua in
