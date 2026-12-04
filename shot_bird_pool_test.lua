@@ -1,6 +1,8 @@
 -- Execute the production pool and the actual shooting-triggered spawn branch.
 local f=assert(io.open('luarules/gadgets/game_ProjectileImpacts.lua'))
 local source=f:read('*a'):gsub('\r','');f:close()
+-- Preserve the production cache when executing this fragment outside its gadget.
+local cachedDeadCheck=source:match('local spGetUnitIsDead%s*=%s*Spring%.GetUnitIsDead') or ''
 local pool=assert(source:match('(    local MAX_SHOT_BIRD_SWARMS.-)    function gadget:ProjectileCreated'))
 local trigger=assert(source:match('(        if loudLongRangeWeaponTypes%[projWeaponDefID%] and GG.GlobalGameState.-)    coolDownTimerCrowsInFrame'))
 local compile=loadstring or load
@@ -8,6 +10,8 @@ local LIMIT=10
 local live,created,killed={},{},{}
 local nextID,house,frame,failed,coastal=100,1000,0,false,false
 GG={GlobalGameState='normal'};gadget={}
+-- UnitDestroyed also notifies the independent raid subsystem.
+raidExposure={End=function()end}
 loudLongRangeWeaponTypes={[1]=true};GaiaTeamID=0;houseTypeTable={[7]=true}
 civilianBuildingBirdTimer={};coolDownTimerCrowsInFrame=14400
 spGetGameFrame=function()return frame end
@@ -36,7 +40,7 @@ genericCallUnitFunctionPassArgs=function(id,name,args)
 end
 local function reload()
     gadget={}
-    assert(compile(pool..'\nfunction fire(proID,proOwnerID,projWeaponDefID)\n'..trigger))()
+    assert(compile(cachedDeadCheck..'\n'..pool..'\nfunction fire(proID,proOwnerID,projWeaponDefID)\n'..trigger))()
 end
 local function shoot()
     house=house+1;coastal=not coastal;fire(1,2,1)
