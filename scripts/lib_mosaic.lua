@@ -708,6 +708,10 @@ function getGameConfig()
         military = {
             suicideBomber = {
                 waitTimeMs = 4000,
+                sprintRange = 180,
+                sprintSpeedMultiplier = 2,
+                contactRange = 12,
+                panicRadius = 350,
             },
             closeCombat = {
                 healthLossPerSecond = 10,
@@ -1522,7 +1526,7 @@ end
                     "truck_arab6",
                     "truck_arab7",
                     "ground_walker_mg",
-                    "ground_walker_grenade",
+                    "ground_walker_drone",
                     "ground_turret_ssied",
                     "ground_turret_dronegrenade",
                     "ground_turret_mg",
@@ -1559,7 +1563,7 @@ end
                     "ground_turret_mg",       
                     "ground_turret_sniper",       
                     "ground_walker_mg",       
-                    "ground_walker_grenade",       
+                    "ground_walker_drone",
                     "air_copter_antiarmor",       
                     "air_copter_scoutlett",
                 }
@@ -1607,7 +1611,7 @@ end
                     "operativepropagator",
                     "operativeinvestigator",
                     "ground_walker_mg",
-                    "ground_walker_grenade",
+                    "ground_walker_drone",
                     "ground_turret_ssied",
                     "ground_turret_dronegrenade",
                     "ground_turret_mg",

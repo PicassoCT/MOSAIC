@@ -1,6 +1,6 @@
-local ground_walker_grenade = Walker:New{
-	name = "Weevil",
-	description = "Walker <Self Guided Mine Drone>",
+local ground_walker_drone = Walker:New{
+	name = "ground_walker_drone",
+	description = "Walker <Guided Flying Drones>",
 	
 	corpse				= "",
 	maxDamage = 800,
@@ -27,8 +27,8 @@ local ground_walker_grenade = Walker:New{
 	footprintZ = 2,
 	script 			= "groundwalkerscript.lua",
 	objectName 	= "ground_walker_grenade.dae",
-	buildPic = "ground_walker_mg.png",
-	iconType ="ground_walker_mg",
+	buildPic = "ground_walker_drone.png",
+	iconType ="ground_walker_drone",
 	strafeToAttack = true,
 
 	category = "GROUND",
@@ -49,5 +49,5 @@ local ground_walker_grenade = Walker:New{
 }
 
 return lowerkeys({
-	["ground_walker_grenade"]	= ground_walker_grenade:New(),	
+	["ground_walker_drone"]	= ground_walker_drone:New(),
 })

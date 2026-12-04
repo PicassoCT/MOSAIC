@@ -2,7 +2,12 @@ local bagAlignment = include "lib_bag_alignment.lua"
 local queueEventThread = include "lib_event_threads.lua"
 local newParadeParticipation = include "lib_civilian_parade.lua"
 local paradeParticipation
+local newGatheringParticipation = include "lib_civilian_gathering.lua"
+local gatheringParticipation
+local civilianIntercepts = include "lib_civilian_intercepts.lua"
+local SIG_GATHERING = 8192
 local boolDying = false
+local boolBomberCharging = false
 local deathAnimation
 local lastDamageDirX, lastDamageDirZ = 0, 0
 
@@ -16,16 +21,23 @@ include "lib_staticstring.lua"
 
 -- Resolved keyframes are immutable during playback. Reuse the existing
 -- shared-result cache per definition, so crowd size does not multiply banks.
-local animationCacheKey = "civilian-body-keyframes-v2:" .. unitDefID
+local animationCacheKey = "civilian-body-keyframes-v6:" .. unitDefID
 local Animations = GetSharedOneTimeResult(animationCacheKey)
 local PrayerAnimations = include('animations_civilian_prayers.lua')
 local AerosolAnimations = include("animations_civilian_aerosols.lua")
 local ConversationAnimations = include("animations_civilian_conversation.lua")
+local GatheringAnimations = include("animations_civilian_gatherings.lua")
+local IdlePoses = include("lib_civilian_idle_pose.lua")
+local idleCalibration = IdlePoses.calibrate(Spring, unitID)
 if not Animations then
     Animations = include('animations_civilian_female.lua')
     PrayerAnimations.register(Animations)
     AerosolAnimations.register(Animations)
-    ConversationAnimations.register(Animations)
+    ConversationAnimations.register(Animations, IdlePoses.conversationRest(idleCalibration))
+    GatheringAnimations.register(Animations, IdlePoses.conversationRest(idleCalibration))
+    IdlePoses.correctAnimationAxes(Animations, idleCalibration)
+    include('animations_civilian_phone.lua').register(Animations,
+        include('lib_animation_arm_retarget.lua').new(unitID,{torso='UpBody',hands=true}))
 end
 local previousConversationClip = {}
 local signMessages = include('protestSignMessages.lua')
@@ -77,11 +89,12 @@ local Feet2 = piece('Feet2');
 local Head1 = piece('Head1');
 local MilitiaMask = nil
 local civilianMaskVisible = false
+local gatheringMaskVisible = false
 
 -- Preserve the authored outfit/protest/armed mask independently of weather.
 function updateWeatherMask()
     if not MilitiaMask or boolDying then return end
-    if civilianMaskVisible or GG.CivilianWeatherMasks then Show(MilitiaMask)
+    if civilianMaskVisible or gatheringMaskVisible or GG.CivilianWeatherMasks then Show(MilitiaMask)
     else Hide(MilitiaMask) end
 end
 
@@ -100,6 +113,11 @@ local UpArm2 = piece('UpArm2');
 local UpBody = piece('UpBody');
 local UpLeg1 = piece('UpLeg1');
 local UpLeg2 = piece('UpLeg2');
+local idlePieces = {
+    Head1=Head1, UpBody=UpBody, UpArm1=UpArm1, UpArm2=UpArm2,
+    LowArm1=LowArm1, LowArm2=LowArm2,
+    x_axis=x_axis, y_axis=y_axis, z_axis=z_axis,
+}
 local cigarett = piece('cigarett');
 local Handbag = randomMultipleByNameOrDefault("Handbag")
 local SittingBaby = piece('SittingBaby');
@@ -260,6 +278,7 @@ end
 
 function externalInterruptCivilian()
     if bodyConfig.boolInfluenced then return false end
+    if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
     paradeParticipation:Stop(false)
     Signal(SIG_INTERNAL)
     boolStartChatting, boolStartPraying, boolStartFilming, boolStartWailing = false, false, false, false
@@ -339,6 +358,7 @@ function script.Create()
     bodyBuild()
 
     setupAnimation()
+    noTPoses(15, 0) -- Establish a resting pose before the deferred state machines.
 
     setOverrideAnimationState(eAnimState.standing, eAnimState.standing, true, nil, false)
     --StartThread(animationTestLoop)
@@ -684,7 +704,9 @@ accumulatedTimeInSeconds = 0
 function script.HitByWeapon(x, z, weaponDefID, damage)
     if boolDying then return damage end
     lastDamageDirX, lastDamageDirZ = x or 0, z or 0
+    if boolBomberCharging then return damage end
     if bodyConfig.boolInfluenced then return damage end
+    if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
     paradeParticipation:Stop(false)
     clampedDamage = math.max(math.min(damage, 10), 35)
     StartThread(delayedWoundedWalkAfterCover, clampedDamage)
@@ -711,6 +733,7 @@ function setCivilianUnitInternalStateMode(unitID, State, name)
 
     local behaviour = name or "unknown"
     if behaviour ~= "parade" or State ~= GameConfig.civilians.activityStates.started then
+        if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
         paradeParticipation:Stop(false)
     end
     local currentState = GG.CivilianUnitInternalLogicActive[unitID]
@@ -777,6 +800,10 @@ end
 boolStartPeaceFullProtest = false
 socialEngineerID = nil
 function startPeacefullProtest( id)
+    if boolDying or boolStunImpact or bodyConfig.boolInfluenced or boolStartAerosolBehaviour or
+        bodyConfig.boolWounded or bodyConfig.boolCoverWalk or Spring.GetUnitTransporter(unitID) or
+        civilianIntercepts.IsDetained(GG,unitID) or civilianIntercepts.IsStunned(Spring,unitID) or
+        (GG.AerosolAffectedCivilians or {})[unitID] then return false end
     setCivilianUnitInternalStateMode(unitID, GameConfig.civilians.activityStates.started, "protest")
 	socialEngineerID= id
     boolStartPeaceFullProtest = true
@@ -785,32 +812,13 @@ function startPeacefullProtest( id)
 end
 
 function noTPoses(range, speed)
-    val =math.random(-range,range)
-    Turn(UpArm1,x_axis, math.rad(val),speed)
-    val =math.random(-range,range)
-    Turn(UpArm1,z_axis, math.rad(val),speed)
-    val =math.random(-range, 0)    
-    Turn(UpArm1,y_axis, math.rad(val),speed)
-
-    val =math.random(-range,range)  
-    Turn(LowArm1,x_axis, math.rad(val),speed)
-    val =math.random(-range,range)
-    Turn(LowArm1,z_axis, math.rad(val),speed)    
-    val =math.random(-range,0)
-    Turn(LowArm1,y_axis, math.rad(val),speed)
-
-    Turn(UpArm2,x_axis, math.rad(val),speed)
-    val =math.random(-range,range)
-    Turn(UpArm2,z_axis, math.rad(val),speed)  
-
-    val =math.random(0, range)    
-    Turn(UpArm2,y_axis, math.rad(val),speed)
-    val =math.random(-range,range)
-    Turn(LowArm2,x_axis, math.rad(val),speed)
-    val =math.random(-range,range)
-    Turn(LowArm2,z_axis, math.rad(val),speed)
-    val =math.random(0,range)
-    Turn(LowArm2,y_axis, math.rad(val),speed)
+    if boolDying then return end
+    IdlePoses.apply(idlePieces, unitID, speed, function(p, axis, target, rate)
+        if not bagAlignment.owns(p) then
+            bagAlignment.poseCommand(p, axis, target, rate, "turn")
+            Turn(p, axis, target, rate)
+        end
+    end, idleCalibration, bodyConfig.boolLoaded or bodyConfig.boolHandbag or carriesShoppingBag())
 end
 
 function peacefullProtest()
@@ -843,13 +851,71 @@ function peacefullProtest()
 end
 
 function resetUpperBodyNoTPose(boolWait)
-    randSpeed = math.random(20, 30)/10
-    resetT(upperBodyPieces, randSpeed)
+    local randSpeed = math.random(20, 30)/10
     noTPoses(15.0, randSpeed)
     if boolWait then
       WaitForTurns(upperBodyPieces)
     end
 end
+
+local gatheringStonePieces = {Spring.GetUnitPieceMap(unitID).stone1, Spring.GetUnitPieceMap(unitID).stone2}
+local gatheringSign, gatheringPhone = false, false
+local function hideGatheringStones()
+    for i=1,2 do if gatheringStonePieces[i] then Hide(gatheringStonePieces[i]) end end
+end
+local function gatheringFreeHands()
+    return not bodyConfig.boolLoaded and not bodyConfig.boolHandbag and
+        not bodyConfig.boolCarrysBaby and not bodyConfig.boolTrolley and not carriesShoppingBag()
+end
+gatheringParticipation = newGatheringParticipation({
+    signal=SIG_GATHERING, started=GameConfig.civilians.activityStates.started,
+    ended=GameConfig.civilians.activityStates.ended, queue=queueEventThread,
+    releaseKey=GatheringAnimations.releaseKey,
+    eligible=function()
+        return not boolDying and not humanShieldCarrier and not boolBomberCharging and
+            GG.GlobalGameState==GameConfig.game.states.normal and spGetUnitTeam(unitID)==gaiaTeamID and
+            not bodyConfig.boolInfluenced and not bodyConfig.boolArmed and not bodyConfig.boolWounded and
+            not bodyConfig.boolCoverWalk and not boolStunImpact and not boolAiming and damagedCoolDown<=0 and
+            not civilianIntercepts.IsDetained(GG,unitID) and not civilianIntercepts.IsStunned(Spring,unitID) and
+            not Spring.GetUnitTransporter(unitID) and not (GG.DisguiseCivilianFor or {})[unitID] and
+            not (GG.AerosolAffectedCivilians or {})[unitID]
+    end,
+    freeHands=gatheringFreeHands,
+    stoneAvailable=function() return gatheringStonePieces[1] or gatheringStonePieces[2] end,
+    mask=function(visible) gatheringMaskVisible=visible; updateWeatherMask() end,
+    props=function(visible,role)
+        if not visible then
+            hideGatheringStones()
+            if gatheringSign then hideProtestSign(); gatheringSign=false end
+            if gatheringPhone then Hide(cellphone1); gatheringPhone=false end
+        elseif role=="sign" and not gatheringSign then
+            makeProtestSign(8,3,34,62,signMessages[unitID%#signMessages+1],playerName)
+            gatheringSign=true
+        elseif role=="filming" then Show(cellphone1); gatheringPhone=true end
+    end,
+    hideStones=hideGatheringStones,
+    holdStone=function()
+        hideGatheringStones()
+        local variant=unitID%2+1
+        if not gatheringStonePieces[variant] then variant=3-variant end
+        if gatheringStonePieces[variant] then Show(gatheringStonePieces[variant]) end
+        return variant
+    end,
+    release=function(target,variant,token)
+        if GG.CivilianGatherings then GG.CivilianGatherings:ReleaseStone(unitID,token,target,variant) end
+    end,
+    play=function(clip,onFrame) PlayAnimation(clip,lowerBodyPieces,1,onFrame) end,
+    restore=function()
+        resetUpperBodyNoTPose()
+        local animation=boolWalking and getWalkingState() or eAnimState.standing
+        setOverrideAnimationState(animation,animation,true,nil,true)
+    end,
+})
+function startGathering(token,kind,role) return gatheringParticipation:Start(token,kind,role) end
+function arriveGathering(token) return gatheringParticipation:Arrive(token) end
+function stopGathering(token,restore) return gatheringParticipation:Stop(token,restore) end
+function isGatheringActive(token) return gatheringParticipation:IsActive(token) end
+function throwGatheringStone(token,target) return gatheringParticipation:Throw(token,target) end
 
 local prayerAnimationName = PrayerAnimations.name(1)
 
@@ -1070,6 +1136,8 @@ end
 function chatting()
     Signal(SIG_INTERNAL)
     SetSignalMask(SIG_INTERNAL)
+    Signal(SIG_UP) -- Stop an old idle from overwriting the first talking frames.
+    noTPoses(15, 3)
     setOverrideAnimationState(eAnimState.slaved, eAnimState.standing, true, nil, true)
     -- conditionalEcho(boolDebugActive, "Debugging chat civilianscript: active at ".. locationstring(unitID))
     local fx, _, fz = Spring.GetUnitDirection(unitID)
@@ -1110,6 +1178,8 @@ end
 function filmingLocation()
     Signal(SIG_INTERNAL)
     SetSignalMask(SIG_INTERNAL)
+    Signal(SIG_UP) -- Filming owns the arms until it finishes or is interrupted.
+    setOverrideAnimationState(eAnimState.slaved, eAnimState.standing, true, nil, true)
     Show(cellphone1)
     while filmLocation.time > 0 do
         durationMs = frameToMs(PlayAnimation("UPBODY_FILMING", lowerBodyPieces, 1.0))
@@ -1117,7 +1187,11 @@ function filmingLocation()
         setUnitRotationToPoint(unitID, filmLocation.x, filmLocation.y, filmLocation.z)
         Sleep(100)
     end
+    Hide(cellphone1)
     setCivilianUnitInternalStateMode(unitID, GameConfig.civilians.activityStates.ended, "filming")
+    resetUpperBodyNoTPose(true)
+    local state = boolWalking and getWalkingState() or eAnimState.standing
+    setOverrideAnimationState(state,state,true,nil,true)
 end
 
 function throwArmsUp()
@@ -1240,11 +1314,18 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
     animname = ConversationAnimations.select(animname, previousConversationClip[animname])
     previousConversationClip[requestedName] = animname
     local anim = Animations[animname];
-    if not anim then echo("animation named:"..animname .." does not exist"); return end
+    if not anim then
+        echo("animation named:"..animname .." does not exist")
+        if requestedName:sub(1,7) == "UPBODY_" and not isPrayerGestureActive()
+            and not piecesToFilterOutTable[UpArm1] and not piecesToFilterOutTable[UpArm2] then
+            noTPoses(15, 3)
+        end
+        return 0
+    end
     local randoffset
     for i = 1, #anim do
         if boolDying then return 0 end
-        if onFrame then onFrame() end
+        if onFrame then onFrame(i) end
         local commands = anim[i].commands;
         for j = 1, #commands do
             local cmd = commands[j];
@@ -1262,6 +1343,8 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
                 end
 
                 if not bagAlignment.owns(cmd.p) and not piecesToFilterOutTable[cmd.p] and
+                   not (gatheringParticipation and gatheringParticipation:OwnsUpperBody() and upperBodyPieces[cmd.p] and
+                        requestedName ~= gatheringParticipation.animation) and
                    not (isPrayerGestureActive() and upperBodyPieces[cmd.p] and
                         animname ~= prayerAnimationName) then
                     bagAlignment.poseCommand(cmd.p, cmd.a, axisSign[cmd.a] * (cmd.t + randoffset), cmd.s * speedFactor, cmd.c)
@@ -1620,12 +1703,22 @@ end
 
 function playUpperBodyIdleAnimation(onFrame)
     if bodyConfig.boolLoaded == false then
-        selectedIdleFunction =
+        local selectedIdleFunction =
             (unitID % #uppperBodyAnimations[eAnimState.idle]) + 1
+        if uppperBodyAnimations[eAnimState.idle][selectedIdleFunction] == "SLAVED" then
+            noTPoses(15, 2.5)
+        end
         showHideProps(selectedIdleFunction, true)
         PlayAnimation(
             uppperBodyAnimations[eAnimState.idle][selectedIdleFunction], nil, nil, onFrame)
         showHideProps(selectedIdleFunction, false)
+    elseif bodyConfig.boolCarrysBaby or bodyConfig.boolTrolley then
+        PlayAnimation("UPBODY_LOADED", lowerBodyPieces, 1, onFrame)
+    else
+        -- Bags hang from the hands: keep shoulders down while waiting.
+        noTPoses(15, 2.5)
+        Sleep(100)
+        if onFrame then onFrame() end
     end
 end
 
@@ -1644,7 +1737,9 @@ UpperAnimationStateFunctions = {
     end,
     [eAnimState.talking] = function()
         if bodyConfig.boolLoaded == false then
-            PlayAnimation(randT(uppperBodyAnimations[eAnimState.talking]))
+            PlayAnimation(randT(uppperBodyAnimations[eAnimState.talking]), lowerBodyPieces)
+        else
+            playUpperBodyIdleAnimation()
         end
         return eAnimState.talking
     end,
@@ -1668,13 +1763,13 @@ UpperAnimationStateFunctions = {
             return eAnimState.standing
         end
 
-        if bodyConfig.boolLoaded == true then return eAnimState.standing end
-
-        if bodyConfig.boolLoaded == false then
-            Turn(LowArm1, y_axis, math.rad(12), 1)
-            Turn(LowArm2, y_axis, math.rad(-12), 1)
-            WaitForTurns(TablesOfPiecesGroups["LowArm"])
+        if bodyConfig.boolLoaded == true then
+            playUpperBodyIdleAnimation()
+            return eAnimState.standing
         end
+
+        noTPoses(15, 2.5)
+        WaitForTurns(upperBodyPieces)
 
         if boolDecoupled == true then
             if math.random(1, 10) > 5 then
@@ -1686,6 +1781,15 @@ UpperAnimationStateFunctions = {
         return eAnimState.standing
     end,
     [eAnimState.walking] = function()
+        if boolBomberCharging then
+            Turn(LowArm1, x_axis, math.rad(-80), 12)
+            Turn(LowArm2, x_axis, math.rad(-80), 12)
+            local swing = math.sin(Spring.GetGameFrame() * 0.5) * math.rad(55)
+            Turn(UpArm1, x_axis, swing, 12)
+            Turn(UpArm2, x_axis, -swing, 12)
+            Sleep(100)
+            return eAnimState.walking
+        end
         if bodyConfig.boolInfluenced then
             if playAerosolAnimation(true, true) then return eAnimState.walking end
             PlayAnimation("UPBODY_WALK_ZOMBIE", walkMotionExcludeTable)
@@ -1712,15 +1816,7 @@ UpperAnimationStateFunctions = {
                 -- resetT(upperBodyPieces, math.pi,false, true)
                 return eAnimState.walking
             else
-                GameFrame = Spring.GetGameFrame()
-                Turn(UpArm1, z_axis, math.rad(-25), math.pi)
-                Turn(UpArm2, z_axis, math.rad(25), math.pi)
-                Turn(UpArm1, x_axis,
-                     math.rad(25 * math.sin(unitID + GameFrame / 15)),
-                     math.pi * 2)
-                Turn(UpArm2, x_axis,
-                     math.rad(25 * math.cos(unitID + GameFrame / 15)),
-                     math.pi * 2)
+                IdlePoses.walk(idlePieces,unitID,Spring.GetGameFrame(),Turn,idleCalibration)
                 WaitForTurns(upperBodyPieces)
                 return eAnimState.walking
             end
@@ -1817,6 +1913,11 @@ LowerAnimationStateFunctions = {
         return eAnimState.aiming
     end,
     [eAnimState.walking] = function()
+        if boolBomberCharging then
+            PlayAnimation("WALKCYCLE_UNLOADED", upperBodyPieces,
+                GameConfig.military.suicideBomber.sprintSpeedMultiplier)
+            return eAnimState.walking
+        end
         if bodyConfig.boolInfluenced then
             if playAerosolAnimation(false, true) then return eAnimState.walking end
             if maRa() == true then
@@ -1947,7 +2048,7 @@ function animationStateMachineUpper(AnimationTable)
     local animationTable = AnimationTable
 
     while true do
-        while isPrayerGestureActive() do Sleep(33) end
+        while isPrayerGestureActive() or (gatheringParticipation and gatheringParticipation:OwnsUpperBody()) do Sleep(33) end
         assert(UpperAnimationState)
         assert(animationTable[UpperAnimationState],
                "Upper Animationstate not existing " .. UpperAnimationState)
@@ -1967,19 +2068,25 @@ function animationStateMachineUpper(AnimationTable)
     end
 end
 
+local internalUpperBodyBehaviours = {phone=true, talk=true, filming=true}
+local function internalBehaviourOwnsUpperBody()
+    local internal = GG.CivilianUnitInternalLogicActive and GG.CivilianUnitInternalLogicActive[unitID]
+    return type(internal) == "table" and internal.state == GameConfig.civilians.activityStates.started
+        and internalUpperBodyBehaviours[internal.behaviour] == true
+end
+
 function delayedStop()
     Signal(SIG_STOP)
     SetSignalMask(SIG_STOP)
     Sleep(250)
     boolWalking = false
     -- Spring.Echo("Stopping")
-    local internal = GG.CivilianUnitInternalLogicActive and GG.CivilianUnitInternalLogicActive[unitID]
-    local upper = type(internal) == "table" and (internal.behaviour == "phone" or internal.behaviour == "talk")
-        and eAnimState.slaved or eAnimState.standing
+    local upper = internalBehaviourOwnsUpperBody() and eAnimState.slaved or eAnimState.standing
     setOverrideAnimationState(upper, eAnimState.standing, true, nil, true)
 end
 
 function getWalkingState()
+    if boolBomberCharging then return eAnimState.walking end
     if bodyConfig.boolCoverWalk == true then return eAnimState.coverwalk end
     if bodyConfig.boolWounded == true then return eAnimState.wounded end
 
@@ -1991,7 +2098,8 @@ function script.StartMoving()
     Signal(SIG_STOP)
     boolWalking = true
     local walkingState = getWalkingState()
-    setOverrideAnimationState(walkingState, walkingState, true, nil, true)
+    local upper = internalBehaviourOwnsUpperBody() and eAnimState.slaved or walkingState
+    setOverrideAnimationState(upper, walkingState, true, nil, true)
 end
 
 function script.StopMoving() if not boolDying then StartThread(delayedStop) end end
@@ -2158,11 +2266,30 @@ function script.QueryWeapon(weaponID)
     end
 end
 
+function beginBomberCharge(restoring)
+    if not boolIsBomberMan or boolDying or boolBomberCharging then return end
+    boolBomberCharging = true
+    boolCloaked = false
+    SetUnitValue(COB.WANT_CLOAK, 0)
+    SetUnitValue(COB.CLOAKED, 0)
+    Signal(SIG_INTERNAL + SIG_COVER_WALK + SIG_STOP)
+    setSpeedEnv(unitID, SPRINT_SPEED)
+    local x, y, z = Spring.GetUnitPosition(unitID)
+    if not restoring then Spring.PlaySoundFile(GetShoutByIdeology(unitID), 1.0, x, y, z) end
+    queueEventThread("bomberCharge", function()
+        if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
+        paradeParticipation:Stop(false)
+        setOverrideAnimationState(eAnimState.walking, eAnimState.walking, true, nil, true)
+    end, 1)
+end
+
 function startCookingOff()
     scream = "sounds/civilian/bomberman/scream"..math.random(1,3)..".ogg"
     Spring.PlaySoundFile(scream, 1.0)
-    shoutFilePath = GetShoutByIdeology(unitID)
-    Spring.PlaySoundFile(shoutFilePath, 1.0)
+    if not boolBomberCharging then
+        shoutFilePath = GetShoutByIdeology(unitID)
+        Spring.PlaySoundFile(shoutFilePath, 1.0)
+    end
     -- decloak 
     SetUnitValue(COB.WANT_CLOAK, 0)
     SetUnitValue(COB.CLOAKED, 0)    
@@ -2206,6 +2333,7 @@ deathAnimation = include('lib_civilian_death.lua')(unitID, {
 
 function script.Killed(recentDamage, maxHealth)
     boolDying = true
+    if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
     paradeParticipation:Stop(false)
     if Handbag then bagAlignment.remove(Handbag) end
     if ShoppingBag then bagAlignment.remove(ShoppingBag) end
@@ -2228,6 +2356,7 @@ local civilianID
 function spawnDecoyCivilian()
     -- spawnDecoyCivilian
     Sleep(10)
+    if boolBomberCharging then return end
     x, y, z = Spring.GetUnitPosition(unitID)
 
     civilianID = Spring.CreateUnit(randT(civilianWalkingTypeTable),
@@ -2274,14 +2403,14 @@ function cloakLoop()
     Sleep(100)
 
     Spring.GiveOrderToUnit(unitID, CMD.FIRE_STATE, {0}, {})
-    if Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1 and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1 then
+    if not boolBomberCharging and Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1 and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1 then
         SetUnitValue(COB.WANT_CLOAK, 1)
         SetUnitValue(COB.CLOAKED, 1)
-        while spGetUnitIsCloaked(unitID) == false do
+        while spGetUnitIsCloaked(unitID) == false and not boolBomberCharging do
             if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then break end
             Sleep(100)
         end
-        if Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1 and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1 then
+        if not boolBomberCharging and Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1 and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1 then
             StartThread(spawnDecoyCivilian)
         end
     end

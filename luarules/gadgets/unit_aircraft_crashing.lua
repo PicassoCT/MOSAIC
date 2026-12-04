@@ -34,6 +34,8 @@ local function IsReleasedIcarus(unitID, unitDefID)
 end
 
 local function DisableAircraft(unitID, unitDefID, deadline)
+    -- Forced cancellation does not run the engine's EndBurst callback.
+    if GG.WeaponFireAudio then GG.WeaponFireAudio.Set(unitID,nil,nil,false) end
     Spring.SetUnitNoSelect(unitID, true)
     Spring.SetUnitNeutral(unitID, true)
     Spring.SetUnitCloak(unitID, false)

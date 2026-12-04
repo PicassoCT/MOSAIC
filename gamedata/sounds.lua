@@ -34,4 +34,18 @@ local Sounds = {
 }
 
 
+-- Fixed pitch/gain keeps playback windows at the recordings' authored duration.
+local profiles=VFS.Include('gamedata/weapon_fire_audio_defs.lua').families
+local function register(clip)
+    Sounds.SoundItems[clip.name]={file=clip.file,in3d=1,
+        pitchmod=0,gainmod=0,dopplerscale=0,maxconcurrent=8}
+end
+for _,profile in pairs(profiles) do
+    local clips=VFS.Include(profile.clips)
+    register(clips.short)
+    for _,sequence in ipairs(clips.merged) do
+        for _,clip in ipairs(sequence) do register(clip) end
+    end
+end
+
 return Sounds
