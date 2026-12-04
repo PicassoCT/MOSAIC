@@ -129,8 +129,6 @@ lowerBodyPieces = {
 
 shownPieces={}
 local boolWalking = false
-local boolTurning = false
-local boolTurnLeft = false
 local boolDecoupled = false
 local boolFlying = false
 local boolAiming = false
@@ -1042,25 +1040,6 @@ function delayedStop()
     Turn(center,x_axis, math.rad(0), 12)
 end
 
-function isInBuilding()
-    boolOnAtLeastOneRoof= false
-    ux,uy,uz = Spring.GetUnitPosition(unitID)
-    resultDefID= nil
-    foreach( 
-            getAllNearUnit(unitID, GameConfig.city.buildings.sizeX, gaiaTeamID),
-            function(id)
-                defID= Spring.GetUnitDefID(id)
-                if climbAbleHouseTypeTable[defID]then 
-                    if IsOnPremisesOfBuilding(unitID, id, GameConfig.city.buildings.sizeX) then
-                        boolOnAtLeastOneRoof = true
-                        resultDefID = defID
-                    end
-                    return id
-                end
-            end
-            )
-     return boolOnAtLeastOneRoof, ux, uy, uz, resultDefID
-end
     
 
 

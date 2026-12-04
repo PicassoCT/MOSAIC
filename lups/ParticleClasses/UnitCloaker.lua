@@ -6,7 +6,6 @@ local UnitCloaker = {}
 UnitCloaker.__index = UnitCloaker
 
 local warpShader
-local tex
 local cameraUniform,lightUniform
 local isS3oUniform, lifeUniform
 

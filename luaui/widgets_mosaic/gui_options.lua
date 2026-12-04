@@ -27,7 +27,6 @@ local cameraPanTransitionTime = 0.03
 local widgetOptionColor = '\255\160\160\160'
 
 local playSounds = true
-local buttonclick = 'LuaUI/sounds/tock.wav'
 local paginatorclick = 'LuaUI/sounds/buildbar_waypoint.wav'
 local sliderdrag = 'LuaUI/sounds/buildbar_rem.wav'
 local selectclick = 'LuaUI/sounds/buildbar_click.wav'
@@ -3680,7 +3679,6 @@ function init()
 	else
 		local cursorsets = {}
 		local cursor = 1
-		local cursoroption
 		cursorsets = WG['cursors'].getcursorsets()
 		local cursorname = WG['cursors'].getcursor()
 		for i,c in pairs(cursorsets) do

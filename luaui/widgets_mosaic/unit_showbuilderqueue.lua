@@ -35,7 +35,6 @@ local prevCam = {Spring.GetCameraPosition()}
 local spGetCommandQueue = Spring.GetCommandQueue
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitTeam = Spring.GetUnitTeam
-local spGetGroundHeight = Spring.GetGroundHeight
 
 local builderUnitDefs = {}
 

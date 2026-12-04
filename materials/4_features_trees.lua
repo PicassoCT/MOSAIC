@@ -2,12 +2,6 @@
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local function DrawFeature(featureID, featureDefID, material, drawMode, luaShaderObj) -- UNUSED!
-  local wx, wy, wz = Spring.GetWind()
-  luaShaderObj:SetUniformAlways("wind", wx, wy, wz)
-
-  return false
-end
 
 local function SunChanged(curShaderObj)
 	curShaderObj:SetUniformAlways("shadowDensity", gl.GetSun("shadowDensity" ,"unit"))

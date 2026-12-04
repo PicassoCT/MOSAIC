@@ -117,8 +117,6 @@ local string_sub = string.sub
 local string_gsub = string.gsub
 local os_clock = os.clock
 
-local GL_QUADS = GL.QUADS
-local GL_TRIANGLE_FAN = GL.TRIANGLE_FAN
 local glBeginEnd = gl.BeginEnd
 local glTexture = gl.Texture
 local glTexRect = gl.TexRect
@@ -537,7 +535,7 @@ end
 function RectRound(px, py, sx, sy, cs, tl, tr, br, bl, c1, c2)
 	-- (coordinates work differently than the RectRound func in other widgets)
 	--gl.Texture(false)
-	gl.BeginEnd(GL.QUADS, DrawRectRound, px, py, sx, sy, cs, tl, tr, br, bl, c1, c2)
+	glBeginEnd(GL.QUADS, DrawRectRound, px, py, sx, sy, cs, tl, tr, br, bl, c1, c2)
 end
 
 local function RectQuad(px, py, sx, sy, offset)
@@ -551,31 +549,14 @@ local function RectQuad(px, py, sx, sy, offset)
 	gl.Vertex(px, sy, 0)
 end
 function DrawRect(px, py, sx, sy, zoom)
-	gl.BeginEnd(GL.QUADS, RectQuad, px, py, sx, sy, zoom)
+	glBeginEnd(GL.QUADS, RectQuad, px, py, sx, sy, zoom)
 end
 
 function IsOnRect(x, y, BLcornerX, BLcornerY, TRcornerX, TRcornerY)
 	return x >= BLcornerX and x <= TRcornerX and y >= BLcornerY and y <= TRcornerY
 end
 
-local function DrawCircle(x, y, z, radius, sides, color1, color2)
-	if not color2 then
-		color2 = color1
-	end
-	local sideAngle = math_twicePi / sides
-	glColor(color1)
-	glVertex(x, z, y)
-	glColor(color2)
-	for i = 1, sides + 1 do
-		local cx = x + (radius * math_cos(i * sideAngle))
-		local cz = z + (radius * math_sin(i * sideAngle))
-		glVertex(cx, cz, y)
-	end
-end
 
-local function doCircle(x, y, z, radius, sides, color1, color2)
-	glBeginEnd(GL_TRIANGLE_FAN, DrawCircle, x, 0, z, radius, sides, color1, color2)
-end
 
 function drawCell(cell, zoom)
 	if not zoom then

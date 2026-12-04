@@ -68,9 +68,66 @@ local function addTestLocation()
 
   GG.RevealedLocations = locations
 end
+-- Compare values, not table identities: producers may mutate existing reveals.
+-- Keep a reusable snapshot so stationary graphs need no serialization.
+local snapshot = {}
+local lastPayload
+local resendRequested = false
+local function updateSnapshot(current, previous)
+    local changed = false
+    for key, value in pairs(current) do
+        if type(value) == "table" then
+            if type(previous[key]) ~= "table" then
+                previous[key] = {}
+                changed = true
+            end
+            if updateSnapshot(value, previous[key]) then changed = true end
+        elseif previous[key] ~= value then
+            previous[key] = value
+            changed = true
+        end
+    end
+    for key in pairs(previous) do
+        if current[key] == nil then
+            previous[key] = nil
+            changed = true
+        end
+    end
+    return changed
+end
+
+local function publishLocations(locations)
+    local changed = updateSnapshot(locations, snapshot)
+    if changed or not lastPayload then
+        lastPayload = serializeTableToString(locations)
+        changed = true
+    end
+    if changed or resendRequested then
+        SendToUnsynced("HandleRevealedLocationUpdates", lastPayload)
+        resendRequested = false
+    end
+end
+
+function gadget:RecvLuaMsg(msg)
+    if msg == "request_revealed_locations" then
+        -- Coalesce requests; the next normal update refreshes positions first.
+        resendRequested = true
+        return true
+    end
+end
+
 local function updateLocationData(frame)
+    local locations = GG.RevealedLocations
+    if not locations then
+        locations = {}
+        GG.RevealedLocations = locations
+    end
+    if next(locations) == nil then
+        publishLocations(locations)
+        return
+    end
     local active = {}
-    for _, location in pairs(GG.RevealedLocations or {}) do
+    for _, location in pairs(locations) do
         if type(location) == "table" and location.revealedUnits and
             location.endFrame and location.endFrame > frame then
             local anyAlive = false
@@ -87,7 +144,7 @@ local function updateLocationData(frame)
         end
     end
     GG.RevealedLocations = active
-    SendToUnsynced("HandleRevealedLocationUpdates", serializeTableToString(active))
+    publishLocations(active)
 end
 
 startFrame = Spring.GetGameFrame()
@@ -110,6 +167,7 @@ else --unsynced
 
     function gadget:Initialize()
         gadgetHandler:AddSyncAction('HandleRevealedLocationUpdates', HandleRevealedLocationUpdates)
+        Spring.SendLuaRulesMsg("request_revealed_locations")
     end
 
     function gadget:Shutdown()

@@ -8,9 +8,6 @@ local spGetModKeyState      = Spring.GetModKeyState
 local spGiveOrderToUnit     = Spring.GiveOrderToUnit
 local spIsAboveMiniMap      = Spring.IsAboveMiniMap
 local spMinimapMouseToWorld = Spring.MinimapMouseToWorld
-local spTestBuildOrder      = Spring.TestBuildOrder
-local spGetBuildFacing      = Spring.GetBuildFacing
-local spGetMyTeamID         = Spring.GetMyTeamID
 
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spTraceScreenRay      = Spring.TraceScreenRay
@@ -23,11 +20,6 @@ local glColor            = gl.Color
 local glLineStipple      = gl.LineStipple
 local glDrawGroundCircle = gl.DrawGroundCircle
 
-local glPushMatrix       = gl.PushMatrix
-local glRotate           = gl.Rotate
-local glTranslate        = gl.Translate
-local glUnitShape        = gl.UnitShape
-local glPopMatrix        = gl.PopMatrix
 
 local cmdColorsTbl = {
 	[CMD.MOVE]         = {0.5, 1.0, 0.5, 0.55},

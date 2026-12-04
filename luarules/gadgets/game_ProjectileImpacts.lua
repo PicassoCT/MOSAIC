@@ -51,7 +51,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local spGiveOrderToUnit = Spring.GiveOrderToUnit
     local spGetTeamList = Spring.GetTeamList
     local spSpawnCEG = Spring.SpawnCEG
-    local spEcho =  Spring.Echo 
+    local spEcho =  Spring.Echo
     local GaiaTeamID = Spring.GetGaiaTeamID()
 
     local function humanShieldProtects(unitID, attackerID, attackerTeam, weaponDefID)
@@ -362,7 +362,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
         local postRaidCleanup = function(persPack, reason)
                                     raidExposure.End(persPack.interrogatorID)
-                                   Spring.Echo(string.format("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
+                                   spEcho(string.format("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
                                         tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
                                         tostring(persPack.interrogatorID), tostring(persPack.visibleRaiderID),
                                         tostring(persPack.IconID), reason or "resolved"))
@@ -514,7 +514,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
                         GG.raidStatus[persPack.IconID] = GG.raidStatus[persPack.IconID] or {}
                         GG.raidStatus[persPack.IconID].boolInterogationComplete = false
-                        Spring.Echo(string.format("[Raid] start target=%s house=%s raider=%s body=%s icon=%s",
+                        spEcho(string.format("[Raid] start target=%s house=%s raider=%s body=%s icon=%s",
                             tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
                             tostring(persPack.interrogatorID), tostring(persPack.visibleRaiderID), tostring(persPack.IconID)))
                     else
@@ -1074,7 +1074,6 @@ if (gadgetHandler:IsSyncedCode()) then
         end
     end
 
-    local NewUnitsInPanic = {}
 
     -- One FIFO shared by shooting-triggered gulls and ravens. Keep it across
     -- gadget reloads; naturally expired swarms release their slots immediately.
@@ -1092,7 +1091,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local function registerShotBirdSwarm(swarm)
         for i = #shotBirdSwarms, 1, -1 do
             local id = shotBirdSwarms[i]
-            if id == swarm or not Spring.ValidUnitID(id) or Spring.GetUnitIsDead(id) then
+            if id == swarm or not Spring.ValidUnitID(id) or spGetUnitIsDead(id) then
                 table.remove(shotBirdSwarms, i)
             end
         end
@@ -1158,63 +1157,6 @@ if (gadgetHandler:IsSyncedCode()) then
     coolDownTimerCrowsInFrame = 8*60*30
     civilianBuildingBirdTimer = {}
 
-    function handleFleeingCivilians(n)
-        flightFunction = function(evtID, frame, persPack, startFrame)
-            -- Setup
-            if not GG.FleeingCivilians then GG.FleeingCivilians = {} end
-            if not persPack.startFrame then
-                persPack.startFrame = spGetGameFrame()
-            end
-            myID = persPack.unitID
-            attackerID = persPack.attackerID
-            boolIsDead = spGetUnitIsDead(myID)
-            if boolIsDead  ~= nil or boolIsDead == true then
-                GG.FleeingCivilians[myID] = nil
-                return nil, persPack
-            end
-
-            if spGetUnitIsDead(attackerID) == true then
-                return nil, persPack
-            end
-
-            if not GG.FleeingCivilians[myID] then
-                GG.FleeingCivilians[myID] =
-                    {
-                        flighttime = persPack.flighttime,
-                        startFrame = spGetGameFrame()
-                    }
-            end
-
-            GG.FleeingCivilians[myID].flighttime =
-                GG.FleeingCivilians[myID].flighttime - persPack.updateIntervall
-
-            -- we have two panic events.. the older one has too die
-            if GG.FleeingCivilians[myID].startFrame > persPack.startFrame then
-                return nil, persPack
-            end
-
-            if GG.FleeingCivilians[myID].flighttime < 0 then
-                return nil, persPack
-            end
-
-            runAwayFrom(myID, attackerID, persPack.civilianFleeDistance)
-
-            return frame + persPack.updateIntervall, persPack
-        end
-
-        for id, data in pairs(NewUnitsInPanic) do
-            if id then
-                GG.EventStream:CreateEvent(flightFunction, {
-                    -- persistance Pack
-                    unitID = id,
-                    attackerID = data.proOwnerID,
-                    flighttime = data.flighttime,
-                    updateIntervall = data.updateIntervall
-                }, spGetGameFrame() + (id % 10))
-            end
-        end
-        NewUnitsInPanic = {}
-    end
 
     local projectileDestroyedFunctions = {}
 

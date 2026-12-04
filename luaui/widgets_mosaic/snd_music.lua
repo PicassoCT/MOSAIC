@@ -62,9 +62,7 @@ local previousTrack = ''
 local previousTrackType = ''
 local newTrackWait = 1000
 local numVisibleEnemy = 0
-local fadeVol
 local curTrack	= "no name"
-local songText	= "no name"
 local haltMusic = false
 local looping = false
 local paused = false
@@ -84,7 +82,6 @@ local warTracks, peaceDayTracks, peaceNightTracks, briefingTracks, victoryTracks
 local firstTime = false
 local wasPaused = false
 local firstFade = true
-local initSeed = 0
 local initialized = false
 local gameStarted = Spring.GetGameFrame() > 0
 local gameOver = false

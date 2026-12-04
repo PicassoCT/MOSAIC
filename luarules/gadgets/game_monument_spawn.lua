@@ -22,14 +22,6 @@ if gadgetHandler:IsSyncedCode() then
     ----------------------------------------------------------------
     -- Speedups
     ----------------------------------------------------------------
-    local spGetPlayerInfo = Spring.GetPlayerInfo
-    local spGetTeamInfo = Spring.GetTeamInfo
-    local spGetTeamRulesParam = Spring.GetTeamRulesParam
-    local spSetTeamRulesParam = Spring.SetTeamRulesParam
-    local spGetTeamStartPosition = Spring.GetTeamStartPosition
-    local spGetAllyTeamStartBox = Spring.GetAllyTeamStartBox
-    local spCreateUnit = Spring.CreateUnit
-    local spGetGroundHeight = Spring.GetGroundHeight
     local gaiaTeamID = Spring.GetGaiaTeamID()
 
     function gadget:Initialize()

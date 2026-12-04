@@ -97,9 +97,6 @@ local boolDebugActive = false
 
 sizeDownLetter  = 350
 sizeSpacingLetter = 321
-local _x_axis = 1
-local _y_axis = 2
-local _z_axis = 3
 
 rotatorTable ={}
 SIG_HOLO = 1
@@ -1076,19 +1073,6 @@ function dragonDance()
     end
 end
 
-function fireWorksSet(fireSet, maxDistance, speed)
-    distanceX = math.random(maxDistance*0.75 ,maxDistance)*randSign()
-    distanceZ = math.random(maxDistance*0.75 ,maxDistance)*randSign()
-    distanceY = math.random(maxDistance*0.75 ,maxDistance)*randSign()
-    assert(fireSet)
-    for num, id in pairs(fireSet) do
-
-        mP(id, distanceX, distanceY, distanceZ, speed)
-        turnPieceRandDir(id, 0)    
-        spinRand(id,-10, 10, 0.25)
-        ShowReg(id)
-    end
-end
 
 upaxis = 2 
 -- ======== FIREWORKS SYSTEM ========
@@ -1245,13 +1229,6 @@ local function resetFireworks(center, sets)
     end
 end
 
-local function hideAll(sets)
-    for _, set in pairs(sets) do
-        for _, id in ipairs(set) do
-            HideReg(id)
-        end
-    end
-end
 
 -- === Main Fireworks Loop ===
 function fireWorks()

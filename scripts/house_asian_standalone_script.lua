@@ -21,7 +21,6 @@ local boolDebug = false
 local GameConfig = getGameConfig()
 local factor = 35
 local heightoffset = 90   
-local rotationOffset = 90
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local pieceNr_pieceName =Spring.GetUnitPieceList(unitID) 
 local pieceName_pieceNr = Spring.GetUnitPieceMap(unitID)

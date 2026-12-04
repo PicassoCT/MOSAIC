@@ -71,7 +71,6 @@ local GetTeamUnits = Spring.GetTeamUnits
 local TestBuildOrder = Spring.TestBuildOrder
 
 local strFind = string.find
-local strSub = string.sub
 
 local MAP_SIZE_X = Game.mapSizeX
 local MAP_SIZE_Z = Game.mapSizeZ
@@ -396,7 +395,7 @@ function widget.FindBuildsite(builderID, unitDefID, closest)
 
 			for defID, unitTable in pairs(allGaiaUnits) do
 				if defID and UnitDefs[defID] then
-					if unitTable and type(unitTable) == 'table' and string.find(UnitDefs[defID].name, "house") then
+					if unitTable and type(unitTable) == 'table' and strFind(UnitDefs[defID].name, "house") then
 						Log("FindBuildsite: house of type "..UnitDefs[defID].name.." found")					
 
 						team_housesIndexTable[teamID] = team_housesIndexTable[teamID] + 1

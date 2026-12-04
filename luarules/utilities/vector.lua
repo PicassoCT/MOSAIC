@@ -98,13 +98,6 @@ local function Normal(v1, v2)
 end
 
 -- Spring.GetHeadingFromVector is actually broken at angles close to pi/4 and reflections
-local function AngleSpringHeaving(x, z)
-	if z then
-		return -Spring.GetHeadingFromVector(x, z)/2^15*pi + pi/2
-	else
-		return -Spring.GetHeadingFromVector(x[1], x[2])/2^15*pi + pi/2
-	end
-end
 
 local function GetAngleBetweenUnitVectors(u, v)
 	return math.acos(Dot(u, v))

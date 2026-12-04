@@ -26,39 +26,20 @@ end
 local useTeamcolor = true
 local highlightAlpha = 0.1
 local useHighlightShader = true
-local maxShaderUnits = 150
-local edgeExponent = 3
 local unitHeights  = {}
 
-local spIsUnitIcon = Spring.IsUnitIcon
-local spIsUnitInView = Spring.IsUnitInView
-local spGetTeamColor = Spring.GetTeamColor
-local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitDefID = Spring.GetUnitDefID
-local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitToolTip = Spring.GetUnitTooltip 
 local houseTypeTable = {}
 
-local glLineWidth      = gl.LineWidth
 local glDepthTest      = gl.DepthTest
-local glDepthMask      = gl.DepthMask
-local glAlphaTest      = gl.AlphaTest
-local glTexture        = gl.Texture
 local glColor          = gl.Color
 local glRect           = gl.Rect
 local glTranslate      = gl.Translate
 local glRotate         = gl.Rotate
-local glBillboard      = gl.Billboard
 local glDrawFuncAtUnit = gl.DrawFuncAtUnit
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
-local scale         = 1
-local offset        = 5
-local stickToFloor      = false
-local thickness       = 6
-local fadeStartHeight   = 800
-local fadeEndHeight     = 4800
-local dlistAmount     = 20    -- amount of dlists created, one for each opacity value
 local iconoffset = 20
 
 local fontfile = LUAUI_DIRNAME .. "fonts/" .. Spring.GetConfigString("bar_font", "Poppins-Regular.otf")
@@ -85,28 +66,11 @@ end
 ---------------------------------------------------------------------------------------------------------------------------
 
 
-local function DrawLine(polyToDraw, offsetY)
-  local n = #polyToDraw
-  for i = 1, n do
-    local x = polyToDraw[i][1]
-    local z = polyToDraw[i][3]
-    local y = Spring.GetGroundHeight(x, z) + offsetY
-    gl.Vertex(x,y,z)
-  end
-end
 
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
-local function addLineSegment(x,y,z)
-  local pos = {[1]=x,[2]=y,[3]=z}
-  Polygon[#Polygon+1] = pos
-end
 
-local function newPolygon(x,y,z)
-    Polygon = {}
-    addLineSegment(x,y,z)
-end
 --------------------------------------------------------------------------------
 function widget:Initialize()
 
@@ -133,6 +97,7 @@ local selectedUnits = Spring.GetSelectedUnits()
 local selectedUnitsCount = Spring.GetSelectedUnitsCount()
 local trackedUnits = {}
 local worldDialogueCache = {}
+local markerLabelCache = {}
 WG.ObservedCivilianUnits = trackedUnits
 local trackKey = 111 --'O'
 local untrackKey = 127 --'DELETE'
@@ -184,6 +149,7 @@ local function untrackUnit(unitID)
   if not trackedUnits[unitID] then return end
   trackedUnits[unitID] = nil
   worldDialogueCache[unitID] = nil
+  markerLabelCache[unitID] = nil
   trackedUnitsCount = math.max(0, trackedUnitsCount - 1)
   setUntrackedUnit(unitID)
 end
@@ -231,6 +197,7 @@ function widget:KeyRelease(key)
    for id in pairs(trackedUnits) do setUntrackedUnit(id) end
    trackedUnits = {}
    worldDialogueCache = {}
+   markerLabelCache = {}
    WG.ObservedCivilianUnits = trackedUnits
    trackedUnitsCount = 0
   end		
@@ -241,6 +208,7 @@ function widget:UnitDestroyed(id)
   if trackedUnits[id] then
     trackedUnits[id]=nil
     worldDialogueCache[id]=nil
+    markerLabelCache[id]=nil
     trackedUnitsCount=math.max(0,trackedUnitsCount-1)
   end
 end
@@ -358,7 +326,17 @@ end
 
 local function DrawSuspectMarker(yshift, designator, name, unitID)
 
-  local maxstringlength = math.max(math.max(string.len(designator),string.len(name)),iconsizeX)*2
+  local label = markerLabelCache[unitID]
+  if not label or label.designator ~= designator or label.name ~= name then
+    label = {
+      designator = designator, name = name,
+      width = math.max(math.max(string.len(designator), string.len(name)), iconsizeX)*2,
+      heading = "\255\0\0\0◪ " .. string.upper(designator),
+      caption = "\255\0\255\0⧉⬚ " .. string.upper(name),
+    }
+    markerLabelCache[unitID] = label
+  end
+  local maxstringlength = label.width
   glColor(baseWhite)
   glRect(-1, maxstringlength+ iconsizeX/2, 1, 0)
   glTranslate(0,yshift,0)
@@ -371,9 +349,9 @@ local function DrawSuspectMarker(yshift, designator, name, unitID)
   glColor(baseBlack)
   gl.BeginText ( ) 
   glColor(baseBlack)
-  gl.Text ("\255\0\0\0◪ "..string.upper(designator), -iconsizeX+2, iconsizeZ*0.9, textSize*3.75 , "lto" ) 
+  gl.Text (label.heading, -iconsizeX+2, iconsizeZ*0.9, textSize*3.75 , "lto" )
   glColor(suspectCol)
-  gl.Text ("\255\0\255\0⧉⬚ "..string.upper(name), -iconsizeX+2, -iconsizeZ*0.3, textSize*1.5 , "lto" ) 
+  gl.Text (label.caption, -iconsizeX+2, -iconsizeZ*0.3, textSize*1.5 , "lto" )
   gl.EndText()
   -- Use the same translated billboard so speech stays attached beneath this
   -- marker as the civilian moves and as the camera zooms/rotates.
@@ -387,7 +365,7 @@ function widget:DrawWorld()
   if not trackedUnits or Spring.IsGUIHidden() then return end
 
   gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-  gl.DepthTest(true)
+  glDepthTest(true)
   gl.PolygonOffset(-0.5, -0.5)
  
   if  trackedUnitsCount > 0 then
@@ -399,7 +377,7 @@ function widget:DrawWorld()
 
   gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
   gl.PolygonOffset(false)
-  gl.DepthTest(false)
+  glDepthTest(false)
 end
 
 widget.DrawWorldReflection = widget.DrawWorld

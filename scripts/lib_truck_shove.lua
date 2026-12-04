@@ -7,6 +7,8 @@ return function(id, defID)
     local model = (def.modelname or ''):lower():match('([^/\\]+)%.%w+$')
     local radius = settings.modelRadius[model] or settings.defaultRadius
     local fps = Game.gameSpeed or 30
+    local reloadFrames = math.ceil(settings.reloadTimeMs * fps / 1000)
+    local targetReloadFrames = math.ceil(settings.targetReloadTimeMs * fps / 1000)
     local gaia = Spring.GetGaiaTeamID()
     local driving, session, armToken = false, 0, 0
     local warming, armed, travel = false, false, 0
@@ -51,21 +53,26 @@ return function(id, defID)
     local function pulse(frame, team, x, z, fx, fz)
         local px, py, pz = Spring.GetUnitPiecePosDir(id, mount)
         if not px then return end
-        local moveData = Spring.GetUnitMoveTypeData(id)
-        local topSpeed = (moveData and moveData.maxSpeed) or def.speed or 0
-        local mass = Spring.GetUnitRulesParam(id, 'vehicle_total_mass')
-            or Spring.GetUnitMass(id) or def.mass
-        if not mass or mass <= 0 or topSpeed <= 0 then return end
         for target, ready in pairs(targetReady) do
             if frame >= ready then targetReady[target] = nil end
         end
         local targets = Spring.GetUnitsInSphere(px, py, pz, radius) or {}
         table.sort(targets)
         local hit = false
+        local mass, topSpeed
         for _, target in ipairs(targets) do
             if eligible(target, team, frame) then
                 local tx, _, tz = Spring.GetUnitPosition(target)
                 if tx then
+                    if not mass then
+                        -- Read live cargo weight and speed only for a real hit,
+                        -- once per pulse. Do not retain them across pulses.
+                        local moveData = Spring.GetUnitMoveTypeData(id)
+                        topSpeed = (moveData and moveData.maxSpeed) or def.speed or 0
+                        mass = Spring.GetUnitRulesParam(id, 'vehicle_total_mass')
+                            or Spring.GetUnitMass(id) or def.mass
+                        if not mass or mass <= 0 or topSpeed <= 0 then return end
+                    end
                     local dx, dz = tx - x, tz - z
                     local length = math.sqrt(dx * dx + dz * dz)
                     if length > 0.001 then dx, dz = dx / length, dz / length
@@ -74,13 +81,13 @@ return function(id, defID)
                     local shove = settings.ImpulseSpeed(mass, topSpeed, targetMass or 100)
                     Spring.AddUnitImpulse(target, dx * shove, math.min(0.25, shove * 0.08), dz * shove)
                     Spring.AddUnitDamage(target, settings.damage, 0, id, -1)
-                    targetReady[target] = frame + math.ceil(settings.targetReloadTimeMs * fps / 1000)
+                    targetReady[target] = frame + targetReloadFrames
                     hit = true
                 end
             end
         end
         if hit then
-            nextShot = frame + math.ceil(settings.reloadTimeMs * fps / 1000)
+            nextShot = frame + reloadFrames
             local vx, vy, vz = Spring.GetUnitVelocity(id)
             -- Lose a little speed immediately, then recover through the normal
             -- acceleration model. No temporary max-speed override to restore.

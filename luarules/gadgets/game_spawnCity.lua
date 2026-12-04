@@ -122,7 +122,6 @@ local refugeeableTruckType = getRefugeeAbleTruckTypes(UnitDefs, TruckTypeTable, 
 local gaiaTeamID = Spring.GetGaiaTeamID() 
 
 local boolHasCityCenter = generation.hasCityCenter or false
-local boolCachedMapManualPlacementResult = nil
 
 allreadyRegistredBuilding = {}
 function registerManuallyPlacedHouses(frame)   
@@ -366,10 +365,6 @@ function fillGapsWithInnerCityBlocks(cursorl, buildingType, BuildingPlaceT)
     end
 end
 
-function cursorIsOnMainRoad(cursor, sx, sz)
-    return ((cursor.x - sx) % GameConfig.city.streets.mainStreetModulo == 0) or
-               ((cursor.z - sz) % GameConfig.city.streets.mainStreetModulo == 0)
-end
 
 function clampCursor(cursor)
     cursor.x = math.max(1, math.min(cursor.x, math.floor(Game.mapSizeX / houseStreetDim.x)-1))
@@ -489,9 +484,6 @@ function fromMapCenterOutwards(BuildingPlaceT, startx, startz)
     generation.running = false
 end
 
-function checkCursorInnerCityFree(cursor)
-    return BuildingPlaceT[cursor.x][cursor.z] and BuildingPlaceT[cursor.x +1][cursor.z] and BuildingPlaceT[cursor.x ][cursor.z+1]and BuildingPlaceT[cursor.x +1 ][cursor.z +1]
-end
 
 function placeThreeByThreeBlockAroundCursor(cursor, numberOfBuildings,  BuildingPlaceT, boolNearCityCenter, distanceToCityCenter)
     buildingType = randDict(houseSpawnTypeTable)

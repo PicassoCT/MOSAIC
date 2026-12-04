@@ -97,9 +97,6 @@ local function directionCode(direction)
     return direction == "horizontal" and 2 or 1
 end
 
-local function directionFromCode(code)
-    return code == 2 and "horizontal" or "vertical"
-end
 
 local function trackLimit(direction)
     return direction == "vertical" and mapSizeX or mapSizeZ
@@ -142,9 +139,6 @@ local function courseSlewSpeed(data)
     return slew
 end
 
-local function isOperationalSatellite(defID)
-    return operationalSatelliteTypes[defID] == true
-end
 
 local function makeOrbitPublic(unitID)
     if not alive(unitID) then return end

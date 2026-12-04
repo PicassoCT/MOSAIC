@@ -230,7 +230,7 @@ function workCycle()
 end
 
 function script.Killed(recentDamage, _)
-    myTeamID = Spring.GetUnitTeam(unitID)
+    myTeamID = spGetUnitTeam(unitID)
     x,y,z = Spring.GetUnitPosition(unitID)
     if GG.Launchers[teamID][unitID] then 
         if GG.Launchers[teamID][unitID].payload then

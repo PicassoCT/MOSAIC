@@ -95,7 +95,6 @@ function widget:CommandNotify(id, params, options)
   local _,_,meta,_ = Spring.GetModKeyState()
   if (meta) then
     local opt = 0
-    local insertfront = false
     if options.alt then opt = opt + CMD.OPT_ALT end
     if options.ctrl then opt = opt + CMD.OPT_CTRL end    
     if options.right then opt = opt + CMD.OPT_RIGHT end

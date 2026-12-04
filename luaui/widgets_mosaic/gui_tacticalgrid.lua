@@ -35,18 +35,15 @@ end
 ----------------------------------------------------------------------------------------------------
 --                          Shortcut to used global functions to speedup                          --
 ----------------------------------------------------------------------------------------------------
-local glSmoothing = gl.Smoothing
 
 local glPushMatrix      = gl.PushMatrix
 local glPopMatrix       = gl.PopMatrix
-local glTranslate       = gl.Translate
 
 local glCreateList      = gl.CreateList
 local glCallList        = gl.CallList
 local glDeleteList      = gl.DeleteList
 
 local GLLINES = GL.LINES
-local GLLINE_STRIP = GL.LINE_STRIP
 
 local glLineWidth = gl.LineWidth
 
@@ -54,18 +51,14 @@ local glBeginEnd = gl.BeginEnd
 local glVertex = gl.Vertex
 
 local glColor   = gl.Color
-local glRect    = gl.Rect
 local glTexRect = gl.TexRect
 local glTexture = gl.Texture
-local glText    = gl.Text
 
 local SpGetGroundHeight = Spring.GetGroundHeight
 
-local SpWorldToScreenCoords             = Spring.WorldToScreenCoords
 
 local SpGetCameraPosition               = Spring.GetCameraPosition
 
-local math_ceil = math.ceil
 local math_abs  = math.abs
 ----------------------------------------------------------------------------------------------------
 
@@ -88,8 +81,6 @@ local borderSize = 150
 
 local smallStep = 20
 local bigStep = smallStep * 4
-local thin = 1
-local fat = 1.5
 
 local alpha = 0.1
 local maxAlpha = alpha

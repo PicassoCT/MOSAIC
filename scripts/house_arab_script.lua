@@ -161,11 +161,6 @@ function stunHouse(lengthToStun, interval)
 end
 
 
-function delayedHeightMapTransform()
-    value= math.random(1, 15) 
-    Sleep(value)
-    smoothTerrainAtUnit(unitID,  GG.GameConfig.city.buildings.sizeX * 2, 50)
-end
 
 function rotations()
     if decorationsStarted then return end
@@ -261,7 +256,6 @@ function showPowerPoles()
     local houseTypeTable = getCultureUnitModelTypes(GameConfig.game.culture,
                                                     "house", UnitDefs)
 
-    local resultDeg
 
     teamID = Spring.GetUnitTeam(unitID)
     boolBreakOuter = false
@@ -690,33 +684,6 @@ function getElasticTable(...)
     return resulT
 end
 
-function getElasticTableDebugCopy(...)
-    local arg = arg;
-    if (not arg) then arg = {...} end
-    resulT = {}
-    for k, searchterm in pairs(arg) do
-        if type(searchterm) == "string" then
-            for k, v in pairs(TablesOfPiecesGroups) do
-                s = "Searching for " .. string.lower(searchterm) .. " in " ..
-                        string.lower(k)
-                if string.find(string.lower(k), string.lower(searchterm)) and
-                    string.find(string.lower(k), "sub") == nil and
-                    string.find(string.lower(k), "_ncl1_") == nil then
-                    -- Spring.Echo (s.." with succes")
-                    if TablesOfPiecesGroups[k] then
-                        for num, piecenum in pairs(TablesOfPiecesGroups[k]) do
-                            -- Spring.Echo("Adding "..k.." "..num)
-                            resulT[#resulT + 1] = piecenum
-                        end
-                    end
-                else
-                    Spring.Echo(s .. " failing")
-                end
-            end
-        end
-    end
-    return resulT
-end
 
 
 function prepareHeightOffsetTable()
@@ -1041,18 +1008,6 @@ function  SunbathingConditons()
     return not isRaining() and not( hours > 19 or hours < 6)
 end
 
-function hideSunBathersInBadWeather()
-    while true do
-        hideT(TablesOfPiecesGroups["RoofDeco28Sub"])
-        waitTillDay()
-        showOneOrAll(TablesOfPiecesGroups["RoofDeco28Sub"])
-        while SunbathingConditons() do
-            Sleep(5000)
-        end
-        hideT(TablesOfPiecesGroups["RoofDeco28Sub"])   
-        Sleep(500)       
-    end    
-end
 
 boolDoneShowing = false
 local Icon = piece("Icon")

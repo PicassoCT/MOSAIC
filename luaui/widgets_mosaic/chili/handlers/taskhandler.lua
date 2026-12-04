@@ -99,7 +99,6 @@ function TaskHandler.Update()
 	end
 
 	--// type2: endless loop until job is done
-	local runCounter = 0
 	while (objectsInAnInstantCount > 0) do
 		local cnt = objectsInAnInstantCount
 		objectsInAnInstantCount = 0

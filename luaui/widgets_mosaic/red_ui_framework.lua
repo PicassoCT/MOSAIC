@@ -616,7 +616,6 @@ local function processMouseEvents(o)
 end
 -------------------------
 
-local ssub = string.sub
 function widget:Initialize()
 
 	WG[TN] = {{} }

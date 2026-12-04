@@ -1617,7 +1617,7 @@ local function DrawMorphUnit(unitID, morphData, localTeamID)
     glTranslate(px, py+14, pz)
     glBillboard()
     local progStr = string.format("%.1f%%", 100 * morphData.progress)
-    gl.Text(progStr, 0, -20, 9, "oc")
+    glText(progStr, 0, -20, 9, "oc")
     glPopAttrib()
     glPopMatrix()
   end

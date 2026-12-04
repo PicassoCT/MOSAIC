@@ -21,15 +21,12 @@ local CapsuleRocket = piece "CapsuleRocket"
 
 local BoosterN = "Booster"
 local RocketThrustPillarN = "RocketThrustPillar"
-local FusionLandingGearN = "FusionLandingGear"
 local LandedBoosterN = "LandedBooster"
 local RocketPlumeN = "RocketPlume"
 local RocketPlumeAN = "RocketPlumeA"
-local FireFlowerN = "FireFlower"
 local GroundRearDoorN = "GroundRearDoor"
 local GroundFrontDoorN = "GroundFrontDoor"
 local CraneHeadClawN = "CraneHeadClaw"
-local FireFlowerRotatorN = "FireFlowerRotator"
 local BoosterN = "Booster"
 local ReturningBoosterN = "ReturningBooster"
 local BoosterCrawlerN = "CrawlerBooster"
@@ -373,7 +370,6 @@ function landBooster(boostNr)
     local boosterNr = boostNr
     local booster = TableOfPiecesGroups[ReturningBoosterN][boosterNr]
     local boosterRotator = TableOfPiecesGroups[BoosterRotatorN][boosterNr]
-    local nextPos = 64000
     StartThread(openDoor, GroundRearDoorN)
     boolBackDoorOpen= true
     StartThread(PrepareUnloadBooster)

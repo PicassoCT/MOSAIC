@@ -41,30 +41,10 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local function Split(s, separator)
-  local results = {}
-  for part in s:gmatch("[^"..separator.."]+") do
-    results[#results + 1] = part
-  end
-  return results
-end
 
 -- remove first n elemets from t, return them
-local function Take(t, n)
-  local removed = {}
-  for i=1, n do
-    removed[#removed+1] = table.remove(t, 1)
-  end
-  return removed
-end
 
 -- appends t1 to t2 in-place
-local function Append(t1, t2)
-  local l = #t1
-  for i = 1, #t2 do
-    t1[i + l] = t2[i]
-  end
-end
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------

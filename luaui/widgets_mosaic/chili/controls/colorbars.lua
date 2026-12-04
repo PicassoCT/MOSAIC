@@ -33,12 +33,6 @@ end
 
 --//=============================================================================
 
-local GL_LINE_LOOP = GL.LINE_LOOP
-local GL_LINES = GL.LINES
-local glPushMatrix = gl.PushMatrix
-local glPopMatrix  = gl.PopMatrix
-local glTranslate  = gl.Translate
-local glVertex   = gl.Vertex
 local glRect     = gl.Rect
 local glColor    = gl.Color
 local glBeginEnd = gl.BeginEnd
@@ -70,7 +64,7 @@ function Colorbars:DrawControl()
   glColor(self.color)
   glRect(barswidth + 2,self.height,self.width - 2,0)
 
-  gl.BeginEnd(GL.TRIANGLE_STRIP, theme.DrawBorder_, barswidth + 2,0,self.width - barswidth - 4,self.height, 1, self.borderColor, self.borderColor2)
+  glBeginEnd(GL.TRIANGLE_STRIP, theme.DrawBorder_, barswidth + 2,0,self.width - barswidth - 4,self.height, 1, self.borderColor, self.borderColor2)
 end
 
 --//=============================================================================

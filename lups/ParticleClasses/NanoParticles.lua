@@ -81,9 +81,7 @@ local sin  = math.sin
 local min  = math.min
 local max  = math.max
 
-local spGetUnitViewPosition = Spring.GetUnitViewPosition
 local spIsSphereInView      = Spring.IsSphereInView
-local spGetUnitRadius       = Spring.GetUnitRadius
 
 local glTexture     = gl.Texture 
 local glBlending    = gl.Blending

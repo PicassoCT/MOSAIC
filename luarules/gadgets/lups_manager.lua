@@ -104,7 +104,6 @@ local pairs = pairs
 local Lups  --// Lua Particle System
 local particleIDs = {}
 local initialized = false --// if LUPS isn't started yet, we try it once a gameframe later
-local tryloading  = 1     --// try to activate lups if it isn't found
 
 local lups_luaui = false --// lups running as widget?
 local nilDispList
@@ -116,15 +115,6 @@ local nilDispList
 --  «« some basic functions »»
 --
 
-local supportedFxs = {}
-local function fxSupported(fxclass)
-  if (supportedFxs[fxclass]~=nil) then
-    return supportedFxs[fxclass]
-  else
-    supportedFxs[fxclass] = Lups.HasParticleClass(fxclass)
-    return supportedFxs[fxclass]
-  end
-end
 
 
 --------------------------------------------------------------------------------

@@ -43,20 +43,10 @@ local GL_ONE                   = GL.ONE
 local GL_ONE_MINUS_SRC_ALPHA   = GL.ONE_MINUS_SRC_ALPHA
 local GL_SRC_ALPHA             = GL.SRC_ALPHA
 local glBlending               = gl.Blending
-local glBeginEnd               = gl.BeginEnd
-local glClear                  = gl.Clear
 local glColor                  = gl.Color
-local glPopMatrix              = gl.PopMatrix
-local glPushMatrix             = gl.PushMatrix
 local glRect                   = gl.Rect
-local glRotate                 = gl.Rotate
-local glScale                  = gl.Scale
 local glTexRect                = gl.TexRect
-local glText                   = gl.Text
 local glTexture                = gl.Texture
-local glTranslate              = gl.Translate
-local glUnitDef                = gl.UnitDef
-local glVertex                 = gl.Vertex
 local spGetModKeyState         = Spring.GetModKeyState
 local spGetMouseState          = Spring.GetMouseState
 local spGetMyTeamID            = Spring.GetMyTeamID
@@ -76,7 +66,6 @@ for unitDefID, unitDef in pairs(UnitDefs) do
   unitHumanNames[unitDefID] = unitDef.humanName
 end
 
-local spGetUnitDefID = Spring.GetUnitDefID
 local houseClickSelection = VFS.Include('luaui/widgets_mosaic/include/house_click_selection.lua')(Spring)
 
 -------------------------------------------------------------------------------

@@ -15,9 +15,7 @@ local Turret = piece "Turret"
 local aimpiece = piece "aimpiece"
 local aimingFrom = Turret
 local firingFrom = aimpiece
-local groundFeetSensors = {}
 local SIG_GUARDMODE = 1
-local boolDroneInterceptSaturated = false
 local cruiseMissileProjectileType =  getCruiseMissileProjectileTypes(WeaponDefs)
 
 

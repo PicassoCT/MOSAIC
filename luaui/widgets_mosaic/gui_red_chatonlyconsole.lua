@@ -32,13 +32,9 @@ local slen = string.len
 local ssub = string.sub
 local sgsub = string.gsub
 local sfind = string.find
-local sformat = string.format
 local schar = string.char
 local sgsub = string.gsub
-local mfloor = math.floor
-local sbyte = string.byte
 local sreverse = string.reverse
-local mmax = math.max
 local sGetPlayerRoster = Spring.GetPlayerRoster
 local sGetTeamColor = Spring.GetTeamColor
 local sGetMyAllyTeamID = Spring.GetMyAllyTeamID
@@ -140,7 +136,6 @@ local function AutoResizeObjects() --autoresize v2
 	if ((lx ~= vsx) or (ly ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 		local scale = vsy/ly
-		local skippedobjects = {}
 		for i=1,#objects do
 			local o = objects[i]
 			local adjust = 0
@@ -192,7 +187,7 @@ local function createconsole(r)
 		
 		mousewheel=function(up,mx,my,self)
 			if (vars.browsinghistory) then
-				local alt,ctrl,meta,shift = Spring.GetModKeyState()
+				local alt,ctrl,meta,shift = sGetModKeyState()
 				local step = 1
 				if (shift) then
 					step = 5
@@ -245,7 +240,7 @@ local function createconsole(r)
 			if (vars._empty) then
 				background.sy = (r.minlines*lines.fontsize + (lines.px-background.px)*2)
 			end
-			local alt,ctrl,meta,shift = Spring.GetModKeyState()
+			local alt,ctrl,meta,shift = sGetModKeyState()
 			if (ctrl and not vars.browsinghistory) then
 				if (vars._skipagecheck == nil) then
 					vars._forceupdate = true

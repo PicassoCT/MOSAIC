@@ -37,7 +37,7 @@ function stealVehicle()
             if TruckTypeTable[recruitedDefID] then
                ad = copyUnit(id, teamID)
                 fatherID = fatherID or unitID
-                x,y,z = Spring.GetUnitPosition(fatherID)
+                x,y,z = spGetUnitPosition(fatherID)
                 if doesUnitExistAlive(id) == doesUnitExistAlive(fatherID) then
                      Spring.SetUnitLoadingTransport(fatherID, ad)
                      env = Spring.UnitScript.GetScriptEnv(ad) 

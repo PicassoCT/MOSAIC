@@ -37,9 +37,6 @@ function showRiotCop()
     end
 end
 
-function showCop()
-  Show(BeatDown)
-end
 
 local timeTotal = GameConfig.police.riot.lifetimeSeconds *1000
 function script.Create()
@@ -60,11 +57,6 @@ end
 
 function setupAnimation()
     local map = Spring.GetUnitPieceMap(unitID);
-    local switchAxis = function(axis)
-        if axis == z_axis then return y_axis end
-        if axis == y_axis then return z_axis end
-        return axis
-    end
 
     local offsets = constructSkeleton(unitID, center, {0, 0, 0});
 

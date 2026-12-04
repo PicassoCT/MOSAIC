@@ -170,7 +170,7 @@ end
 
 function ShockWave.ViewResize()
   gl.UseShader(warpShader)
-    gl.Uniform(screenLoc,1/vsx,1/vsy)
+    glUniform(screenLoc,1/vsx,1/vsy)
   gl.UseShader(0)
 end
 

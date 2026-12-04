@@ -74,12 +74,6 @@ local UnitDefs = UnitDefs
 local min = math.min
 local max = math.max
 
-local glColor = gl.Color
-local glVertex = gl.Vertex
-local glLineWidth = gl.LineWidth
-local glDepthTest = gl.DepthTest
-local glBeginEnd = gl.BeginEnd
-local GL_LINE_STRIP = GL.LINE_STRIP
 
 local GaiaTeamID  = Spring.GetGaiaTeamID()
 
@@ -491,14 +485,6 @@ function widget:Initialize()
 	init()
 end
 
-local function DrawRectangle(r)
-	local x1, y1, x2, y2 = r[1], r[2], r[3], r[4]
-	glVertex(r[1], 0, r[2])
-	glVertex(r[1], 0, r[4])
-	glVertex(r[3], 0, r[4])
-	glVertex(r[3], 0, r[2])
-	glVertex(r[1], 0, r[2])
-end
 
 
 

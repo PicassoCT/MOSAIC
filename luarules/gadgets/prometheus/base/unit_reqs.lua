@@ -42,7 +42,6 @@ local function _is_a_side(side)
 end
 
 -- Morphs
-local morphDefs = nil
 
 local function is_morph_link(id)
     return false

@@ -84,7 +84,6 @@ local lineTextureSpeed  		= 2.4
 
 local groundGlow				= true
 local glowRadius    			= 26
-local glowDuration  			= 0.5
 local glowOpacity   			= 0.11
 
 -- limit amount of effects to keep performance sane
@@ -207,7 +206,6 @@ local CONFIG = {
 local enabledTeams = {}
 local commands = {}
 local monitorCommands = {}
-local minQueueCommand = 1
 local maxCommand = 0
 local totalCommands = 0
 
@@ -218,7 +216,6 @@ local UNITCONF = {}
 local shapes = {}
 
 local drawFrame = 0
-local gameframeDrawFrame = 0
 
 local spGetUnitPosition	= Spring.GetUnitPosition
 local spGetCommandQueue	= Spring.GetCommandQueue
@@ -230,9 +227,7 @@ local spValidFeatureID = Spring.ValidFeatureID
 local spGetFeaturePosition = Spring.GetFeaturePosition
 local spIsUnitSelected = Spring.IsUnitSelected
 local spIsGUIHidden = Spring.IsGUIHidden
-local spTraceScreenRay = Spring.TraceScreenRay
 local spIsUnitSelected = Spring.IsUnitSelected
-local spGetUnitDefID = Spring.GetUnitDefID
 local spLoadCmdColorsConfig	= Spring.LoadCmdColorsConfig
 local spGetFPS = Spring.GetFPS
 local spGetMyTeamID = Spring.GetMyTeamID
@@ -542,7 +537,6 @@ function getCommandsQueue(unitID)
 	local q = spGetCommandQueue(unitID, 35) or {} --limit to prevent mem leak, hax etc
 	local our_q = {}
 	local our_qCount = 0
-	local cmd
 	for i=1, #q do
 	  if CONFIG[q[i].id] or q[i].id < 0 then
 		  if q[i].id < 0 then
@@ -682,8 +676,6 @@ function widget:DrawWorldPreUnit()
 
 	local groundGlowCount = 0
 	local commandCount = 0
-	local newCommands = {}
-	local newCommandsCount = 0
 
 	--for i=1, #commands do
 	for i, v in pairs(commands) do

@@ -22,23 +22,9 @@ end
 
 -- Converts UnitDefName array to UnitDefID array, raises an error if a name is
 -- not valid.
-local function NameArrayToIdArray(array)
-	local newArray = {}
-	for i,name in ipairs(array) do
-		newArray[i] = NameToID(name)
-	end
-	return newArray
-end
 
 -- Converts UnitDefName array to UnitDefID map, raises an error if a name is
 -- not valid.
-local function NameArrayToIdSet(array)
-	local newSet = {}
-	for i,name in ipairs(array) do
-		newSet[NameToID(name)] = true
-	end
-	return newSet
-end
 
 -- Converts an array of UnitDefNames to an array of UnitDefIDs.
 function UnitArray(t)

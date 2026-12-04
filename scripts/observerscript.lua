@@ -18,11 +18,6 @@ if not center then
 end
 boolStartIt = false
 id = unitID
-function externAttach(ad)
-    Spring.UnitAttach(unitID, ad, center)
-    id = ad
-    boolStartIt = true
-end
 
 function threadStarter()
     while boolStartIt == false do Sleep(1) end

@@ -99,7 +99,7 @@ local detailLevel = Spring.GetConfigInt("widgetDetailLevel", 3)
 
 -- install bindings for TweakMode and the Widget Selector
 
-Spring.SendCommands({
+spSendCommands({
   "unbindkeyset  Any+f11",
   "unbindkeyset Ctrl+f11",
   "bind    f11  luaui selector",

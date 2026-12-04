@@ -78,7 +78,6 @@ for i,skinConfig in ipairs(SkinHandler.knownSkins) do
   local dirs = { skinConfig.info.dir }
 
   --// translate skinName -> skinDir and remove broken dependencies
-  local brokenDependencies = {}
   for i,dependSkinName in ipairs(skinConfig.info.depend or {}) do
     local dependSkin = SkinHandler.knownSkins[dependSkinName:lower()]
     if (dependSkin) then

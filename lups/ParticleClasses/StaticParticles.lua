@@ -69,8 +69,6 @@ local cos  = math.cos
 local sin  = math.sin
 local min  = math.min
 
-local spGetUnitLosState     = Spring.GetUnitLosState
-local spGetPositionLosState = Spring.GetPositionLosState
 local spGetUnitViewPosition = Spring.GetUnitViewPosition
 local spIsSphereInView      = Spring.IsSphereInView
 local spGetUnitRadius       = Spring.GetUnitRadius
@@ -85,10 +83,8 @@ local glPopMatrix   = gl.PopMatrix
 local glTranslate   = gl.Translate
 local glCallList    = gl.CallList
 local glRotate      = gl.Rotate
-local glColor       = gl.Color
 
 local glBeginEnd     = gl.BeginEnd
-local GL_QUADS       = GL.QUADS
 local glMultiTexCoord= gl.MultiTexCoord
 local glVertex       = gl.Vertex
 
@@ -269,7 +265,7 @@ function StaticParticles:CreateParticle()
       local color = self.colormap[i]
       glUniform( colormapUniform[i] , color[1], color[2], color[3], color[4] )
     end
-    gl.BeginEnd(GL.QUADS, function()
+    glBeginEnd(GL.QUADS, function()
       for i=1,self.count do
         local life,size,x,y,z = self:CreateParticleAttributes(partposCode,i-1)
         DrawParticleForDList(size,life,

@@ -1,4 +1,3 @@
-local versionNumber = "0.6"
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 --
@@ -7655,37 +7654,37 @@ function widget:DrawScreenEffects(vsx, vsy)
     local FontSize = fontSize *scale
     local FontSizeCore = (fontSize *scale) -0.25
 
-    gl.Color(textCol[1],textCol[2],textCol[3],textCol[4])
+    glColor(textCol[1],textCol[2],textCol[3],textCol[4])
     glText(country, screenX, screenY+ lineIndex*lineOffset ,FontSize,"rn")
 
-    gl.Color(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
+    glColor(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
     glText(country, screenX, screenY+ lineIndex*lineOffset ,FontSizeCore,"r")
     lineIndex = lineIndex + 1      
 
-    gl.Color(textCol[1],textCol[2],textCol[3],textCol[4])
+    glColor(textCol[1],textCol[2],textCol[3],textCol[4])
     glText(province, screenX, screenY+ lineIndex*lineOffset ,FontSize,"rn")
-    gl.Color(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
+    glColor(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
     glText(province, screenX, screenY+ lineIndex*lineOffset ,FontSizeCore,"r")    
     lineIndex = lineIndex + 1         
 
-    gl.Color(textCol[1],textCol[2],textCol[3],textCol[4])
+    glColor(textCol[1],textCol[2],textCol[3],textCol[4])
     glText(cityname, screenX, screenY+ lineIndex*lineOffset ,FontSize,"rn")
-    gl.Color(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
+    glColor(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
     glText(cityname, screenX, screenY+ lineIndex*lineOffset ,FontSizeCore,"r")
     lineIndex = lineIndex + 1      
 
-    gl.Color(textCol[1],textCol[2],textCol[3],textCol[4])
+    glColor(textCol[1],textCol[2],textCol[3],textCol[4])
     glText(citypart, screenX, screenY+ lineIndex*lineOffset ,FontSize,"rn")
-    gl.Color(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
+    glColor(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
     glText(citypart, screenX, screenY+ lineIndex*lineOffset ,FontSizeCore,"r")
     lineIndex = lineIndex + 1      
 
-    gl.Color(textCol[1],textCol[2],textCol[3],textCol[4])
+    glColor(textCol[1],textCol[2],textCol[3],textCol[4])
     glText(timeStamp, screenX, screenY+ lineIndex*lineOffset ,FontSize,"rn")
-    gl.Color(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
+    glColor(coreCol[1],coreCol[2],coreCol[3],coreCol[4])
     glText(timeStamp, screenX, screenY+ lineIndex*lineOffset ,FontSizeCore,"r")
 
-    gl.Color(1,1,1,1)
+    glColor(1,1,1,1)
 
 
   end

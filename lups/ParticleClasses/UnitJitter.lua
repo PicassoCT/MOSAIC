@@ -6,7 +6,6 @@ local UnitJitter = {}
 UnitJitter.__index = UnitJitter
 
 local warpShader, warpShader2
-local tex
 local timerUniform
 local lastCullFace = GL.FRONT
 
@@ -63,7 +62,7 @@ local glMultiTexCoord = gl.MultiTexCoord
 
 function UnitJitter:BeginDrawDistortion()
   gl.UseShader(warpShader)
-  gl.Uniform(timerUniform,  Spring.GetGameSeconds()*0.1 - 0.5 )
+  glUniform(timerUniform,  Spring.GetGameSeconds()*0.1 - 0.5 )
   --gl.PolygonOffset(0,-1)
   lastCullFace = GL_FRONT
   gl.Culling(GL_FRONT)

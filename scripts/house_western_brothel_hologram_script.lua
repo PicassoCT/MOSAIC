@@ -90,9 +90,7 @@ local boolDebugActive = false
 
 sizeDownLetter  = 350
 sizeSpacingLetter = 321
-local _x_axis = 1
 local _y_axis = 2
-local _z_axis = 3
 
 rotatorTable ={}
  SIG_HOLO = 1

@@ -30,7 +30,6 @@ local abs					= math.abs
 local udefTab				= UnitDefs
 local spGetUnitDefID        = Spring.GetUnitDefID
 local spEcho                = Spring.Echo
-local spGetUnitPosition     = Spring.GetUnitPosition
 local spGetUnitBasePosition = Spring.GetUnitBasePosition
 local spGetMyPlayerID       = Spring.GetMyPlayerID
 local spGetPlayerInfo       = Spring.GetPlayerInfo
@@ -38,21 +37,17 @@ local spGetLocalTeamID		= Spring.GetLocalTeamID
 local spGetUnitDefDimensions = Spring.GetUnitDefDimensions
 local spSelectUnitMap		= Spring.SelectUnitMap
 local spGetTeamColor 		= Spring.GetTeamColor
-local spGetGroundHeight 	= Spring.GetGroundHeight
 local spIsSphereInView  	= Spring.IsSphereInView
 local spGetSpectatingState	= Spring.GetSpectatingState
 local spGetGameSeconds		= Spring.GetGameSeconds
 local spIsGUIHidden			= Spring.IsGUIHidden
 local glColor               = gl.Color
 local glDepthTest           = gl.DepthTest
-local glUnitShape			= gl.UnitShape
 local glPopMatrix           = gl.PopMatrix
 local glPushMatrix          = gl.PushMatrix
 local glTranslate           = gl.Translate
-local glText                = gl.Text
 local glTexture             = gl.Texture
 local glTexRect             = gl.TexRect
-local glBillboard           = gl.Billboard
 local glLineWidth 			= gl.LineWidth
 local glBeginEnd			= gl.BeginEnd
 local glScale				= gl.Scale
@@ -60,7 +55,6 @@ local glVertex              = gl.Vertex
 local glCallList   			= gl.CallList
 local glDrawListAtUnit      = gl.DrawListAtUnit
 
-local GL_LINE_LOOP			= GL.LINE_LOOP
 
 local spec = false
 local showGui = false
@@ -104,7 +98,7 @@ local sizeMultiplier = 1
 local playerColors = {}
 local nextPlayerPoolId = 1
 local myTeamID = Spring.GetMyTeamID()
-local myPlayerID = Spring.GetMyPlayerID()
+local myPlayerID = spGetMyPlayerID()
 local playerSelectedUnits = {}
 local hotUnits = {}
 local circleLinesCoop
@@ -140,7 +134,7 @@ function SetUnitConf()
 			xscale, zscale = scale, scale
 		end
 
-		local radius = Spring.GetUnitDefDimensions(udid).radius
+		local radius = spGetUnitDefDimensions(udid).radius
 		xscale = (xscale*0.7) + (radius/5)
 		zscale = (zscale*0.7) + (radius/5)
 
@@ -174,7 +168,7 @@ function widget:Initialize()
     end
     WG['allyselectedunits'].setSelectPlayerUnits = function(value)
         selectPlayerUnits = value
-        Spring.Echo(selectPlayerUnits)
+        spEcho(selectPlayerUnits)
     end
 end
 
@@ -259,11 +253,11 @@ end
 function calcCircleLines(divs)
 	local circleOffset = 0
 	local lines = gl.CreateList(function()
-		gl.BeginEnd(GL.LINE_LOOP, function()
+		glBeginEnd(GL.LINE_LOOP, function()
 			local radstep = (2.0 * math.pi) / divs
 			for i = 1, divs do
 				local a = (i * radstep)
-				gl.Vertex(math.sin(a), circleOffset, math.cos(a))
+				glVertex(math.sin(a), circleOffset, math.cos(a))
 			end
 		end)
 	end)
@@ -609,104 +603,103 @@ if showGui then
 		if c2 then
 			gl.Color(c1[1],c1[2],c1[3],c1[4])
 		end
-		gl.Vertex(px+cs, py, 0)
-		gl.Vertex(sx-cs, py, 0)
+		glVertex(px+cs, py, 0)
+		glVertex(sx-cs, py, 0)
 		if c2 then
 			gl.Color(c2[1],c2[2],c2[3],c2[4])
 		end
-		gl.Vertex(sx-cs, sy, 0)
-		gl.Vertex(px+cs, sy, 0)
+		glVertex(sx-cs, sy, 0)
+		glVertex(px+cs, sy, 0)
 
 		-- left side
 		if c2 then
 			gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 		end
-		gl.Vertex(px, py+cs, 0)
-		gl.Vertex(px+cs, py+cs, 0)
+		glVertex(px, py+cs, 0)
+		glVertex(px+cs, py+cs, 0)
 		if c2 then
 			gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 		end
-		gl.Vertex(px+cs, sy-cs, 0)
-		gl.Vertex(px, sy-cs, 0)
+		glVertex(px+cs, sy-cs, 0)
+		glVertex(px, sy-cs, 0)
 
 		-- right side
 		if c2 then
 			gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 		end
-		gl.Vertex(sx, py+cs, 0)
-		gl.Vertex(sx-cs, py+cs, 0)
+		glVertex(sx, py+cs, 0)
+		glVertex(sx-cs, py+cs, 0)
 		if c2 then
 			gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 		end
-		gl.Vertex(sx-cs, sy-cs, 0)
-		gl.Vertex(sx, sy-cs, 0)
+		glVertex(sx-cs, sy-cs, 0)
+		glVertex(sx, sy-cs, 0)
 
-		local offset = 0.15		-- texture offset, because else gaps could show
 
 		-- bottom left
 		if c2 then
 			gl.Color(c1[1],c1[2],c1[3],c1[4])
 		end
 		if ((py <= 0 or px <= 0)  or (bl ~= nil and bl == 0)) and bl ~= 2   then
-			gl.Vertex(px, py, 0)
+			glVertex(px, py, 0)
 		else
-			gl.Vertex(px+cs, py, 0)
+			glVertex(px+cs, py, 0)
 		end
-		gl.Vertex(px+cs, py, 0)
+		glVertex(px+cs, py, 0)
 		if c2 then
 			gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 		end
-		gl.Vertex(px+cs, py+cs, 0)
-		gl.Vertex(px, py+cs, 0)
+		glVertex(px+cs, py+cs, 0)
+		glVertex(px, py+cs, 0)
 		-- bottom right
 		if c2 then
 			gl.Color(c1[1],c1[2],c1[3],c1[4])
 		end
 		if ((py <= 0 or sx >= vsx) or (br ~= nil and br == 0)) and br ~= 2 then
-			gl.Vertex(sx, py, 0)
+			glVertex(sx, py, 0)
 		else
-			gl.Vertex(sx-cs, py, 0)
+			glVertex(sx-cs, py, 0)
 		end
-		gl.Vertex(sx-cs, py, 0)
+		glVertex(sx-cs, py, 0)
 		if c2 then
 			gl.Color(c1[1]*(1-csyMult)+(c2[1]*csyMult),c1[2]*(1-csyMult)+(c2[2]*csyMult),c1[3]*(1-csyMult)+(c2[3]*csyMult),c1[4]*(1-csyMult)+(c2[4]*csyMult))
 		end
-		gl.Vertex(sx-cs, py+cs, 0)
-		gl.Vertex(sx, py+cs, 0)
+		glVertex(sx-cs, py+cs, 0)
+		glVertex(sx, py+cs, 0)
 		-- top left
 		if c2 then
 			gl.Color(c2[1],c2[2],c2[3],c2[4])
 		end
 		if ((sy >= vsy or px <= 0) or (tl ~= nil and tl == 0)) and tl ~= 2 then
-			gl.Vertex(px, sy, 0)
+			glVertex(px, sy, 0)
 		else
-			gl.Vertex(px+cs, sy, 0)
+			glVertex(px+cs, sy, 0)
 		end
-		gl.Vertex(px+cs, sy, 0)
+		glVertex(px+cs, sy, 0)
 		if c2 then
 			gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 		end
-		gl.Vertex(px+cs, sy-cs, 0)
-		gl.Vertex(px, sy-cs, 0)
+		glVertex(px+cs, sy-cs, 0)
+		glVertex(px, sy-cs, 0)
 		-- top right
 		if c2 then
 			gl.Color(c2[1],c2[2],c2[3],c2[4])
 		end
 		if ((sy >= vsy or sx >= vsx)  or (tr ~= nil and tr == 0)) and tr ~= 2 then
-			gl.Vertex(sx, sy, 0)
+			glVertex(sx, sy, 0)
 		else
-			gl.Vertex(sx-cs, sy, 0)
+			glVertex(sx-cs, sy, 0)
 		end
-		gl.Vertex(sx-cs, sy, 0)
+		glVertex(sx-cs, sy, 0)
 		if c2 then
 			gl.Color(c2[1]*(1-csyMult)+(c1[1]*csyMult),c2[2]*(1-csyMult)+(c1[2]*csyMult),c2[3]*(1-csyMult)+(c1[3]*csyMult),c2[4]*(1-csyMult)+(c1[4]*csyMult))
 		end
-		gl.Vertex(sx-cs, sy-cs, 0)
-		gl.Vertex(sx, sy-cs, 0)
+		glVertex(sx-cs, sy-cs, 0)
+		glVertex(sx, sy-cs, 0)
 	end
 	function RectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)		-- (coordinates work differently than the RectRound func in other widgets)
 		gl.Texture(false)
-		gl.BeginEnd(GL.QUADS, DrawRectRound, px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
+		glBeginEnd(GL.QUADS, DrawRectRound, px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	end
 
     function drawCheckbox(x, y, state, text)

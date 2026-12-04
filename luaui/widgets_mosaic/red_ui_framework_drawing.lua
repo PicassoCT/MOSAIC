@@ -11,7 +11,6 @@ function widget:GetInfo()
 	}
 end
 
-local bgcornerSize = 8
 local bgcorner = ":l:LuaUI/images/bgcorner.png"
 	
 local TN = "Red_Drawing" --WG name for function list
@@ -29,11 +28,9 @@ local F = {} --function table
 local Todo = {} --function queue
 local StartList
 
-local glText = gl.Text
 local glTexture = gl.Texture
 local glColor = gl.Color
 local glRect = gl.Rect
-local glTexRect = gl.TexRect
 local glMatrixMode = gl.MatrixMode
 local glLoadIdentity = gl.LoadIdentity
 local glOrtho = gl.Ortho
@@ -55,8 +52,6 @@ local GL_ONE_MINUS_SRC_ALPHA   = GL.ONE_MINUS_SRC_ALPHA
 local GL_SRC_ALPHA             = GL.SRC_ALPHA
 local glBlending               = gl.Blending
 
-local GL_LINE_LOOP = GL.LINE_LOOP
-local GL_COLOR_BUFFER_BIT = GL.COLOR_BUFFER_BIT
 local GL_PROJECTION = GL.PROJECTION
 local GL_MODELVIEW = GL.MODELVIEW
 
@@ -134,57 +129,57 @@ local function Rect(px,py,sx,sy,c,scale)
 end
 
 local function DrawRectRound(px,py,sx,sy,cs)
-	gl.Vertex(px+cs, py, 0)
-	gl.Vertex(sx-cs, py, 0)
-	gl.Vertex(sx-cs, sy, 0)
-	gl.Vertex(px+cs, sy, 0)
+	glVertex(px+cs, py, 0)
+	glVertex(sx-cs, py, 0)
+	glVertex(sx-cs, sy, 0)
+	glVertex(px+cs, sy, 0)
 	
-	gl.Vertex(px, py+cs, 0)
-	gl.Vertex(px+cs, py+cs, 0)
-	gl.Vertex(px+cs, sy-cs, 0)
-	gl.Vertex(px, sy-cs, 0)
+	glVertex(px, py+cs, 0)
+	glVertex(px+cs, py+cs, 0)
+	glVertex(px+cs, sy-cs, 0)
+	glVertex(px, sy-cs, 0)
 	
-	gl.Vertex(sx, py+cs, 0)
-	gl.Vertex(sx-cs, py+cs, 0)
-	gl.Vertex(sx-cs, sy-cs, 0)
-	gl.Vertex(sx, sy-cs, 0)
+	glVertex(sx, py+cs, 0)
+	glVertex(sx-cs, py+cs, 0)
+	glVertex(sx-cs, sy-cs, 0)
+	glVertex(sx, sy-cs, 0)
 
 	-- top left
 	if py <= 0 or px <= 0 then
-		gl.Vertex(px, py, 0)
+		glVertex(px, py, 0)
 	else
-		gl.Vertex(px+cs, py, 0)
+		glVertex(px+cs, py, 0)
 	end
-	gl.Vertex(px+cs, py, 0)
-	gl.Vertex(px+cs, py+cs, 0)
-	gl.Vertex(px, py+cs, 0)
+	glVertex(px+cs, py, 0)
+	glVertex(px+cs, py+cs, 0)
+	glVertex(px, py+cs, 0)
 	-- top right
 	if py <= 0 or sx >= vsx then
-		gl.Vertex(sx, py, 0)
+		glVertex(sx, py, 0)
 	else
-		gl.Vertex(sx-cs, py, 0)
+		glVertex(sx-cs, py, 0)
 	end
-	gl.Vertex(sx-cs, py, 0)
-	gl.Vertex(sx-cs, py+cs, 0)
-	gl.Vertex(sx, py+cs, 0)
+	glVertex(sx-cs, py, 0)
+	glVertex(sx-cs, py+cs, 0)
+	glVertex(sx, py+cs, 0)
 	-- bottom left
 	if sy >= vsy or px <= 0 then
-		gl.Vertex(px, sy, 0)
+		glVertex(px, sy, 0)
 	else
-		gl.Vertex(px+cs, sy, 0)
+		glVertex(px+cs, sy, 0)
 	end
-	gl.Vertex(px+cs, sy, 0)
-	gl.Vertex(px+cs, sy-cs, 0)
-	gl.Vertex(px, sy-cs, 0)
+	glVertex(px+cs, sy, 0)
+	glVertex(px+cs, sy-cs, 0)
+	glVertex(px, sy-cs, 0)
 	-- bottom right
 	if sy >= vsy or sx >= vsx then
-		gl.Vertex(sx, sy, 0)
+		glVertex(sx, sy, 0)
 	else
-		gl.Vertex(sx-cs, sy, 0)
+		glVertex(sx-cs, sy, 0)
 	end
-	gl.Vertex(sx-cs, sy, 0)
-	gl.Vertex(sx-cs, sy-cs, 0)
-	gl.Vertex(sx, sy-cs, 0)
+	glVertex(sx-cs, sy, 0)
+	glVertex(sx-cs, sy-cs, 0)
+	glVertex(sx, sy-cs, 0)
 end
 
 function RectRoundOrg(px,py,sx,sy,cs)
@@ -256,13 +251,13 @@ end
 local function RectQuad(px,py,sx,sy)
 	local o = 0.008		-- texture offset, because else grey line might show at the edges
 	gl.TexCoord(o,1-o)
-	gl.Vertex(px, py, 0)
+	glVertex(px, py, 0)
 	gl.TexCoord(1-o,1-o)
-	gl.Vertex(sx, py, 0)
+	glVertex(sx, py, 0)
 	gl.TexCoord(1-o,o)
-	gl.Vertex(sx, sy, 0)
+	glVertex(sx, sy, 0)
 	gl.TexCoord(o,o)
-	gl.Vertex(px, sy, 0)
+	glVertex(px, sy, 0)
 end
 
 function DrawRect(px,py,sx,sy)
@@ -388,7 +383,6 @@ function widget:DrawScreen()
 	end
 end
 
-local sec = 0
 function widget:Update(dt)
 	if chobbyInterface then return end
 	if (sIsGUIHidden()) then

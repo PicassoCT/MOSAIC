@@ -28,21 +28,11 @@ local enterIdentity,postDrawAndLeaveIdentity
 local GL_TEXTURE_RECTANGLE = 0x84F5
 
 local GL_RGBA16F_ARB = 0x881A
-local GL_RGBA32F_ARB = 0x8814
 
-local GL_RGBA12 = 0x805A
-local GL_RGBA16 = 0x805B
 
-local GL_DEPTH_BITS        = 0x0D56
 local GL_DEPTH_COMPONENT   = 0x1902
-local GL_DEPTH_COMPONENT16 = 0x81A5
-local GL_DEPTH_COMPONENT24 = 0x81A6
-local GL_DEPTH_COMPONENT32 = 0x81A7
 
 local GL_COLOR_ATTACHMENT0_EXT = 0x8CE0
-local GL_COLOR_ATTACHMENT1_EXT = 0x8CE1
-local GL_COLOR_ATTACHMENT2_EXT = 0x8CE2
-local GL_COLOR_ATTACHMENT3_EXT = 0x8CE3
 
 local NON_POWER_OF_TWO = gl.HasExtension("GL_ARB_texture_non_power_of_two")
 local TEXRECT          = gl.HasExtension("GL_ARB_texture_rectangle")

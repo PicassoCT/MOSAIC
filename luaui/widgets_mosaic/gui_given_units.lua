@@ -22,7 +22,6 @@ local timeoutTime = 6.5
 
 local glDrawListAtUnit			= gl.DrawListAtUnit
 local spIsGUIHidden				= Spring.IsGUIHidden
-local spGetSelectedUnitsCount	= Spring.GetSelectedUnitsCount
 local spGetUnitDefID			= Spring.GetUnitDefID
 local spIsUnitInView 			= Spring.IsUnitInView
 local spGetCameraDirection		= Spring.GetCameraDirection

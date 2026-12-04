@@ -18,12 +18,6 @@ local a = 0
 local b = 0
 
 
-local function DrawQuad(x, y, size)
-	gl.Vertex(x - size, y - size, 0)
-	gl.Vertex(x - size, y + size, 0)
-	gl.Vertex(x + size, y + size, 0)
-	gl.Vertex(x + size, y - size, 0)
-end
 
 
 

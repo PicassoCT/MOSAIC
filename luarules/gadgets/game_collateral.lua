@@ -20,7 +20,6 @@ if (gadgetHandler:IsSyncedCode()) then
     local spGetUnitTeam = Spring.GetUnitTeam
     local spGetGameFrame = Spring.GetGameFrame
     local spGetUnitPosition = Spring.GetUnitPosition
-    local spGetAllUnits = Spring.GetAllUnits
     local GameConfig = getGameConfig()
     local exemptFromRefundDefIds = getExemptFromRefundTypes(UnitDefs)
     local houseTypeTable = getCultureUnitModelNames_Dict_DefIDName("international", "house", UnitDefs)
@@ -380,9 +379,9 @@ else -- UNSYNCED
                     local frameOffset = (255 - (valueT.frame + DrawForFrames - currFrame)) * 0.25
                     local sx, sy = spWorldToScreenCoords(x, y + frameOffset, z)
                     if valueT.col then
-                        gl.Color(valueT.col.r, valueT.col.g, valueT.col.b, valueT.col.a)
+                        glColor(valueT.col.r, valueT.col.g, valueT.col.b, valueT.col.a)
                     end
-                    gl.Text(valueT.message, sx, sy, valueT.size, valueT.format)
+                    glText(valueT.message, sx, sy, valueT.size, valueT.format)
                 else
                     Unit_StartFrame_Message[uid] = nil
                 end
@@ -395,8 +394,8 @@ else -- UNSYNCED
             elseif currFrame > data.frame then
                 local frameOffset = (255 - (data.frame + DrawForFrames - currFrame)) * 0.25
                 local sx, sy = spWorldToScreenCoords(data.x, data.y + frameOffset, data.z)
-                gl.Color(data.col.r, data.col.g, data.col.b, data.col.a)
-                gl.Text(data.message, sx, sy, 16, "od")
+                glColor(data.col.r, data.col.g, data.col.b, data.col.a)
+                glText(data.message, sx, sy, 16, "od")
             end
         end
 

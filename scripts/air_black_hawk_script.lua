@@ -49,7 +49,6 @@ function HideAssert(piece, name)
     Hide(piece)
 end
 
-local buildProgress = 1
 local boolShortStop = false
 local boolLongStop = false
 
@@ -147,20 +146,11 @@ function landed()
     end
 end
 
-function flyBySound()
-    if maRa() == true then
-        PlaySoundByUnitDefID(unitDefID, soundfolder .. "copterflyby.wav", 0.7, 5000, 1)
-
-    else
-        PlaySoundByUnitDefID(unitDefID, soundfolder .. "copterflyby2.wav", 0.7, 5000, 1)
-    end
-end
 
 function onTheFly()
     SetSignalMask(SIG_FLY)
     Sleep(300)
     local spPlaySound = Spring.PlaySoundFile
-    local lsin = math.sin
     local lrand = math.random
 
     --StartThread(PlaySoundByUnitDefID, unitDefID, soundfolder .. "copterTakeOff.wav", 0.9, 3000, 1)

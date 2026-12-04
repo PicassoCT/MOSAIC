@@ -80,10 +80,7 @@ local bgcorner				= ":l:LuaUI/images/bgcorner.png"
 
 local white = '\255\255\255\255'
 local grey = '\255\190\190\190'
-local green = '\255\1\255\1'
 local yellow = '\255\255\255\1'
-local orange = '\255\255\128\1'
-local blue = '\255\128\128\255'
 
 local metalColor = '\255\196\196\255' -- Light blue
 local energyColor = '\255\255\255\128' -- Light yellow
@@ -98,9 +95,7 @@ local format = string.format
 local char = string.char
 
 local glColor = gl.Color
-local glText = gl.Text
 local glTexture = gl.Texture
-local glRect = gl.Rect
 local glTexRect = gl.TexRect
 
 local spGetMyTeamID = Spring.GetMyTeamID
@@ -114,7 +109,6 @@ local spGetMouseState = Spring.GetMouseState
 local spTraceScreenRay = Spring.TraceScreenRay
 
 local spGetUnitDefID = Spring.GetUnitDefID
-local spGetUnitExp = Spring.GetUnitExperience
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitExperience = Spring.GetUnitExperience
@@ -137,8 +131,6 @@ for id, def in pairs(UnitDefs) do
 end
 
 local myTeamID = Spring.GetMyTeamID
-local spGetTeamRulesParam = Spring.GetTeamRulesParam
-local spGetTooltip = Spring.GetCurrentTooltip
 
 local vsx, vsy = Spring.GetViewGeometry()
 
@@ -198,7 +190,6 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	gl.Vertex(sx-cs, sy-cs, 0)
 	gl.Vertex(sx, sy-cs, 0)
 
-	local offset = 0.15		-- texture offset, because else gaps could show
 
 	-- bottom left
 	if c2 then

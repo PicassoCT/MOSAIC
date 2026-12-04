@@ -1,4 +1,3 @@
-local scaleSpeed = 0.25
 
 return {
 	["nuclearexplosionbig"] = {

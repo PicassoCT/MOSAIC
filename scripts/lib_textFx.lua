@@ -235,13 +235,6 @@ function resetSpinDrop(allLetters)
         end)
 end
 
-function waitAllLetters(allLetters)
-    if #allLetters == 0 then return end
-    foreach(allLetters,
-            function(id)
-                WaitForMove(id, spindropAxis)
-            end)
-end
 
 
 local function consoleLetterRoll(allLetters, positions, speed, hold)
@@ -680,21 +673,6 @@ function archProject(allLetters, posLetters)
     Sleep(35000)
 end
 
-function getSpiral()
-    local helix_points = {}
-    local num_turns = 5        -- Number of loops
-    local step = 0.1           -- Angular step size
-    local radius = 10          -- Radius of the helix
-    local height_per_turn = 2  -- Height gain per full loop
-
-    for theta = 0, num_turns * math.pi * 2, step do
-        local x = radius * math.cos(theta)
-        local y = radius * math.sin(theta)
-        local z = height_per_turn * theta / (2 * math.pi)  -- Height proportional to angle
-        table.insert(helix_points, {x = x, y = y, z = z})
-    end
-    return helix_points
-end
 
 function cubeProject(allLetters, posLetters)
     if #allLetters == 0 then return end

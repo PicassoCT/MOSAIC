@@ -72,7 +72,6 @@ else
 
 local Lups  --// Lua Particle System
 local initialized = false --// if LUPS isn't started yet, we try it once a gameframe later
-local tryloading  = 1     --// try to activate lups if it isn't found
 
 -------------------------------------------------------------------------------------
 -------------------------------------------------------------------------------------
@@ -98,12 +97,6 @@ if (not GetFeatureRadius) then
 end
 
 
-local function SetTable(table,arg1,arg2,arg3,arg4)
-  table[1] = arg1
-  table[2] = arg2
-  table[3] = arg3
-  table[4] = arg4
-end
 
 
 local function CopyTable(outtable,intable)
@@ -316,7 +309,7 @@ function gadget:GameFrame(frame)
 					local allyID = Spring.GetUnitAllyTeam(unitID)
 					local unitDefID = Spring.GetUnitDefID(unitID)
 					local faction = GetFaction(unitDefID)
-					local teamColor = {Spring.GetTeamColor(teamID)}
+					local teamColor = {spGetTeamColor(teamID)}
 					local nanoPieces = Spring.GetUnitNanoPieces(unitID) or {}
 
 					for j=1,#nanoPieces do

@@ -128,6 +128,7 @@ end
 
 function widget:Initialize()
     widgetHandler:RegisterGlobal(widget, "RevealedGraphChanged", receive)
+    Spring.SendLuaRulesMsg("request_revealed_locations")
 end
 function widget:Shutdown()
     widgetHandler:DeregisterGlobal("RevealedGraphChanged")

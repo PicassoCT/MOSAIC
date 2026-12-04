@@ -190,7 +190,6 @@ assert(CM_Def)
 assert(CM_Def.range)
 assert(CM_Def.projectilespeed)
 
-local redirectProjectiles = {} -- [frame][projectileID] = table with .targetType .targetX .targetY .targetZ .targetID
 
 function gadget:Initialize()
    -- Spring.Echo(GetInfo().name .. " Initialization started")
@@ -324,12 +323,6 @@ function getProjectileTargetXYZ(proID)
     end
 end
 
-function addProjectileRedirect(proID, targetTable, delay, boolImpact)
-    local f = Spring.GetGameFrame() + delay
-    if not redirectProjectiles[f] then redirectProjectiles[f] = {} end
-
-    redirectProjectiles[f][proID] = targetTable
-end
 
 function setTargetTable(proID, targetTable)
     if targetTable.targetType == string.byte("g") then

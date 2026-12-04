@@ -2,15 +2,6 @@
 -- Section: Physics 
 -- ======================================================================================
 -- > jerks a unitPiece to a diffrent rotation Value, slowly returning it to its old Position
-function shakeUnitPieceRelative(id, pieceName, axis, offset, speed)
-    env = Spring.UnitScript.GetScriptEnv(id)
-    DirT = {}
-    DirT[1], DirT[2], DirT[3] = env.GetPieceRotation(pieceName)
-    ValueToReturn = select(axis, DirT)
-    env.Turn(pieceName, axis, ValueToReturn + math.rad(offset), 0, true)
-    env.Turn(pieceName, axis, ValueToReturn, speed, true)
-
-end
 -- > spins a units piece along its smallest axis
 function SpinAlongSmallestAxis(unitID, piecename, degree, speed)
     if not piecename then return end
@@ -63,61 +54,8 @@ end
 
 -- ForceFunction --> forceHead(objX,objY,objZ,worldX,worldY,worldZ,objectname,mass)
 
-function ropePhysix(RopePieceTable, MassLengthPerPiece, forceFunctionTable,
-                    SpringConstant, boolDebug)
-
-    -- SpeedUps
-    assert(RopePieceTable, "RopePieceTable not provided")
-    assert(MassLengthPerPiece, "MassLengthPerPiece not provided")
-
-    assert(forceFunctionTable, "forceFunctionTable not provided")
-    assert(SpringConstant, "SpringConstant not provided")
-
-    local spGPos = Spring.GetUnitPiecePosDir
-    local spGGH = Spring.GetGroundHeight
-    local spGN = Spring.GetGroundNormal
-    local spGUPP = Spring.GetUnitPiecePosition
-    local spGUP = Spring.GetUnitPosition
-    local ffT = forceFunctionTable
-    local groundHeight = function(piece)
-        x, y, z, _, _, _ = Spring.GetUnitPiecePosDir(unitID, piece)
-        return Spring.GetGroundHeight(x, z)
-    end
-    -- Each Particle Has A Weight Of 50 Grams
-
-end
 
 -- forceFunctionTable Example
-function hitByExplosionAtCenter(objX, objY, objZ, worldX, worldY, worldZ,
-                                objectname, mass, dirX, dirY, dirZ)
-    objX, objY, objZ = objX - worldX, objY - worldY, objZ - worldZ
-    distanceToCenter = (objX ^ 2 + objY ^ 2 + objZ ^ 2) ^ 0.5
-    blastRadius = 350
-    Force = 4000000000000
-    factor = blastRadius / (2 ^ distanceToCenter)
-    if distanceToCenter > blastRadius then factor = 0 end
-    normalIsDasNicht = math.max(math.abs(objX),
-                                math.max(math.abs(objY), math.abs(objZ)))
-
-    objX, objY, objZ = objX / normalIsDasNicht, objY / normalIsDasNicht,
-                       objZ / normalIsDasNicht
-    -- density of Air in kg/m^3 -- area
-    airdrag = 0.5 * 1.1455 * ((normalIsDasNicht * factor * Force) / mass) ^ 2 *
-                  15 * 0.47
-
-    if math.abs(objX) == 1 then
-        return objX * factor * Force - airdrag, objY * factor * Force,
-               objZ * factor * Force
-    elseif math.abs(objY) == 1 then
-
-        return objX * factor * Force, objY * factor * Forceairdrag,
-               objZ * factor * Force
-    else
-
-        return objX * factor * Force, objY * factor * Force,
-               objZ * factor * Forceairdrag
-    end
-end
 
 -- > <Deprecated> a Pseudo Physix Engien in Lua, very expensive, dont use extensive	--> forceHead(objX,objY,objZ,worldX,worldY,worldZ,objectname,mass)
 function PseudoPhysix(piecename, pearthTablePiece, nrOfCollissions,
@@ -297,49 +235,6 @@ function placePieceOnGround(unitID, pieceID, speeds)
     return heightdifference
 end
 
-function fallingPhysPieces(pName, ivec, ovec)
-
-    Show(pName)
-    spinRand(pName, 10, 42, 5)
-    local tx, ty, tz = math.random(-60, 60), math.random(40, 90),
-                       math.random(-60, 60)
-    local offVec = {x = 0, y = 0, z = 0}
-
-    if ovec then offVec = ovec end
-
-    if ivec then tx, ty, tz = ivec.x, ivec.y, ivec.z end
-
-    mSyncIn(pName, tx, ty, tz, 1000)
-    WaitForMoves(pName)
-    local reducefactor = 1
-    local t = 700
-    spawnCegAtPiece(unitID, pName, "dirt")
-
-    while reducefactor > 0.001 and t > 5 do
-        local groundHug = placePieceOnGround(unitID, pName)
-        mSyncIn(pName, tx + tx * reducefactor - offVec.x, groundHug - offVec.y,
-                tz + tz * reducefactor - offVec.z, t)
-
-        t = math.ceil((ty * reducefactor)) * 10
-
-        tx, tz = tx + tx * reducefactor, tz + tz * reducefactor
-        reducefactor = reducefactor / math.pi
-        WaitForMoves(pName)
-        spawnCegAtPiece(unitID, pName, "dirt", 5)
-
-        mSyncIn(pName, tx + tx * reducefactor - offVec.x, math.min(
-                    ty * reducefactor, groundHug + ty * reducefactor) - offVec.y,
-                tz + tz * reducefactor - offVec.z, t)
-
-        tx, tz = tx + tx * reducefactor, tz + tz * reducefactor
-        WaitForMoves(pName)
-        Sleep(1)
-    end
-
-    mSyncIn(pName, tx + tx * reducefactor - offVec.x,
-            groundHugDay(pName) - offVec.y, tz + tz * reducefactor - offVec.z, t)
-    stopSpins(pName)
-end
 
 function setupGarbageSim(pieceParams)
     todo("Debug: Physics: runGarbageSim")
@@ -499,13 +394,7 @@ function normalize(x,y,z)
     return x/len, y/len, z/len
 end
 
-function getRandomDirection()
-    return {math.random(0,1)*randSign(), randSign(), math.random(0,1)*randSign()}
-end
 
-function getNormalizedRandomVector()
-    return (math.random(0,100)/100) * randSign()
-end
 
 function getUp()
     return {0, 1, 0}
@@ -515,57 +404,9 @@ function getDown()
     return {0, -1, 0}
 end
 
-local function mulMatMat4(a, b)
-    local m = {}
-    for i = 1,4 do
-        m[i] = {}
-        for j = 1,4 do
-            m[i][j] = a[i][1]*b[1][j] + a[i][2]*b[2][j] + a[i][3]*b[3][j] + a[i][4]*b[4][j]
-        end
-    end
-    return m
-end
 
-local function getPieceWorldMatrix(unitID, pieceId, parentPieceMap)
-    local mat = {
-        {1,0,0,0},
-        {0,1,0,0},
-        {0,0,1,0},
-        {0,0,0,1},
-    }
-
-    local chain = {}
-    local p = pieceId
-    while p do
-        table.insert(chain, 1, p) -- prepend parent-first
-        p = parentPieceMap[p]
-    end
-
-    for _,pc in ipairs(chain) do
-        local m = {Spring.GetUnitPieceMatrix(unitID, pc)} -- local matrix (4x4 flat)
-        -- expand into 4x4
-        local localMat = {
-            {m[1], m[5],  m[9],  m[13]},
-            {m[2], m[6],  m[10], m[14]},
-            {m[3], m[7],  m[11], m[15]},
-            {m[4], m[8],  m[12], m[16]},
-        }
-        mat = mulMatMat4(localMat, mat) -- accumulate properly
-    end
-    assert(mat)
-    return mat
-end
 
 -- Must be while body is still in the original position
-function initializePendulumConfig(unitID, pieceId, parentPieceMap, speed, iterations)
-    return { 
-                speed = speed, 
-                iterations = iterations, 
-                parentPieceMap = parentPieceMap, 
-                pieceId = pieceId,
-                counterSemaphore = iterations
-            }
-end
 
 function recAccumulatePieceRotations(unitID, pieceID, parentPieceMap)
     if not pieceID then return 0, 0, 0 end
@@ -594,129 +435,5 @@ function swingPendulumNeutralizeRotation(unitID, config)
         Turn(pieceID, y_axis, ngy, speed)
         Turn(pieceID, z_axis, ngz, speed)
         WaitForTurns(pieceID)
-    end
-end
-
-function swingPendulum(unitID, config)
-
-   -- swingPendulumNeutralizeRotation(unitID, config)
-    local function normalize(x,y,z)
-        local l = math.sqrt(x*x + y*y + z*z)
-        if l == 0 then return 0,0,0, 0 end
-        return x/l, y/l, z/l, l
-    end
-
-    local function rotateAroundAxis(x,y,z, ax,ay,az, angle)
-        -- assume axis is normalized (we ensure that before calling)
-        local c = math.cos(angle)
-        local s = math.sin(angle)
-        local dot = x*ax + y*ay + z*az
-        return
-            x*c + (ay*z - az*y)*s + ax*dot*(1-c),
-            y*c + (az*x - ax*z)*s + ay*dot*(1-c),
-            z*c + (ax*y - ay*x)*s + az*dot*(1-c)
-    end
-
-    local function vecToEuler(x,y,z)
-        -- yaw: rotation around world Y such that forward aligns with (x,0,z)
-        -- pitch: rotation around local X to account for y component
-        -- clamp asin input to [-1,1] to avoid NaNs from float noise
-        local clampedY = math.max(-1, math.min(1, -y))
-        local yaw   = math.atan2(x, z)
-        local pitch = math.asin(clampedY)
-        return yaw, pitch
-    end
-
-    local down = getDown() or {0,-1,0}
-    local up = getUp() or {0,1,0}
-    local parentPieceMap = config.parentPieceMap
-    local pieceId = config.pieceId
-    local speed = config.speed or 1.0
-    local MIN_SPEED = 0.01
-    if speed == 0 then speed = MIN_SPEED end
-
-    local factor = 1.0
-    local dir = 1
-
-    while true do
-        Sleep(99)
-        if not config.iterations or config.iterations <= 0 then
-            -- nothing to do this tick, continue waiting for iterations to be added
-        else
-            -- get current world rotation of the piece
-            local worldMat = getPieceWorldMatrix(unitID, pieceId, parentPieceMap)
-            -- pull rotation 3x3 (row-major assumed)
-            local rot = {
-                {worldMat[1][1], worldMat[1][2], worldMat[1][3]},
-                {worldMat[2][1], worldMat[2][2], worldMat[2][3]},
-                {worldMat[3][1], worldMat[3][2], worldMat[3][3]},
-            }
-            -- transpose to invert rotation
-            local inv = {
-                {rot[1][1], rot[2][1], rot[3][1]},
-                {rot[1][2], rot[2][2], rot[3][2]},
-                {rot[1][3], rot[2][3], rot[3][3]},
-            }
-
-            -- transform world gravity into piece-local
-            local lx = inv[1][1]*down[1] + inv[1][2]*down[2] + inv[1][3]*down[3]
-            local ly = inv[2][1]*down[1] + inv[2][2]*down[2] + inv[2][3]*down[3]
-            local lz = inv[3][1]*down[1] + inv[3][2]*down[2] + inv[3][3]*down[3]
-
-            local tx,ty,tz, _ = normalize(lx,ly,lz) -- local gravity direction (unit)
-
-            -- base orientation to hang straight down
-            local baseYaw, basePitch = vecToEuler(tx,ty,tz)
-
-            -- compute swing axis = cross(local gravity direction, world up)
-            -- (you can also use cross(worldUp, localDir) depending on desired rotation direction)
-            local ux,uy,uz = up[1], up[2], up[3]
-            local ax = ty*uz - tz*uy
-            local ay = tz*ux - tx*uz
-            local az = tx*uy - ty*ux
-
-            local axn, ayn, azn, alen = normalize(ax, ay, az)
-
-            -- fallback: if axis too small (vectors nearly parallel) choose any perpendicular axis
-            if alen < 1e-4 then
-                -- choose axis perpendicular to tx,ty,tz deterministically
-                if math.abs(tx) < 0.9 then
-                    axn, ayn, azn = 0, tz, -ty
-                else
-                    axn, ayn, azn = -tz, 0, tx
-                end
-                axn, ayn, azn = normalize(axn, ayn, azn)
-            end
-
-            -- do swings while iterations > 0 (user may add iterations externally at runtime)
-            while (config.iterations or 0) > 0 do
-                local angle = dir * factor * 0.3 -- amplitude
-                local sx,sy,sz = rotateAroundAxis(tx,ty,tz, axn,ayn,azn, angle)
-
-                local swingYaw, swingPitch = vecToEuler(sx,sy,sz)
-
-                -- clamp speeds to avoid instant snap; WaitForTurn per axis is more reliable
-                local useSpeed = math.max(speed, MIN_SPEED)
-
-                Turn(pieceId, y_axis, swingYaw,   useSpeed)
-                Turn(pieceId, x_axis, swingPitch, useSpeed)
-                -- wait for both turns to finish
-                WaitForTurn(pieceId, y_axis)
-                WaitForTurn(pieceId, x_axis)
-
-                Sleep(33) -- one frame
-                dir = -dir
-                factor = factor * 0.95
-                config.iterations = config.iterations - 1
-            end
-
-            -- return to base (center) when done swinging this batch
-            Turn(pieceId, y_axis, baseYaw,   speed)
-            Turn(pieceId, x_axis, basePitch, speed)
-            WaitForTurn(pieceId, y_axis)
-            WaitForTurn(pieceId, x_axis)
-            factor = 1.0 -- reset damping for next batch
-            dir = 1
-        end
     end
 end

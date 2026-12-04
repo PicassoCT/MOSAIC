@@ -60,7 +60,6 @@ end
 
 --// locals
 
-local push = table.insert
 local pop  = table.remove
 local StrToLower = string.lower
 
@@ -72,9 +71,6 @@ local spGetUnitRadius        = Spring.GetUnitRadius
 local spIsUnitVisible        = Spring.IsUnitVisible
 local spIsSphereInView       = Spring.IsSphereInView
 local spGetUnitLosState      = Spring.GetUnitLosState
-local spGetUnitViewPosition  = Spring.GetUnitViewPosition
-local spGetUnitDirection     = Spring.GetUnitDirection
-local spGetHeadingFromVector = Spring.GetHeadingFromVector
 local spGetUnitIsActive      = Spring.GetUnitIsActive
 local spGetUnitRulesParam    = Spring.GetUnitRulesParam
 local spGetGameFrame         = Spring.GetGameFrame
@@ -89,11 +85,9 @@ local spGetUnitIsStunned     = Spring.GetUnitIsStunned
 local spGetProjectilePosition = Spring.GetProjectilePosition
 local spGetUnitHealth		 = Spring.GetUnitHealth
 
-local glUnitPieceMatrix = gl.UnitPieceMatrix
 local glPushMatrix      = gl.PushMatrix
 local glPopMatrix       = gl.PopMatrix
 local glTranslate       = gl.Translate
-local glRotate          = gl.Rotate
 local glScale           = gl.Scale
 local glBlending        = gl.Blending
 local glAlphaTest       = gl.AlphaTest
@@ -113,7 +107,6 @@ local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 --// hardware capabilities
 local GL_VENDOR   = 0x1F00
 local GL_RENDERER = 0x1F01
-local GL_VERSION  = 0x1F02
 
 local glVendor   = gl.GetString(GL_VENDOR)
 local glRenderer = (gl.GetString(GL_RENDERER)):lower()
@@ -158,11 +151,6 @@ VFS.Include(HEADERS_DIRNAME .. 'nanoupdate.lua',nil,VFSMODE)
 
 --// load binary insert library
 VFS.Include(HEADERS_DIRNAME .. 'tablebin.lua')
-local flayer_comp = function( partA,partB )
-  return ( partA==partB )or
-         ( (partA.layer==partB.layer)and((partA.unit or -1)<(partB.unit or -1)) )or
-         ( partA.layer<partB.layer )
-end
 
 --// workaround for broken UnitDraw() callin
 local nilDispList
@@ -195,7 +183,7 @@ function SetUnitLuaDraw(unitID,nodraw)
 		if (noDrawUnits[unitID]==1) then
 			Spring.UnitRendering.ActivateMaterial(unitID,1)
 			--Spring.UnitRendering.SetLODLength(unitID,1,-1000)
-			for pieceID in ipairs(Spring.GetUnitPieceList(unitID) or {}) do
+			for pieceID in ipairs(spGetUnitPieceList(unitID) or {}) do
 				Spring.UnitRendering.SetPieceList(unitID,1,pieceID,nilDispList)
 			end
 		end
@@ -496,7 +484,7 @@ local function IsUnitPositionKnown(unitID)
 	if LocalAllyTeamID < 0 then
 		return true
 	end
-	local targetVisiblityState = Spring.GetUnitLosState(unitID, LocalAllyTeamID, true) 
+	local targetVisiblityState = spGetUnitLosState(unitID, LocalAllyTeamID, true)
 	if not targetVisiblityState then
 		return false
 	end
@@ -516,9 +504,6 @@ local function IsUnitPositionKnown(unitID)
 	return not Spring.Utilities.getMovetype(UnitDefs[unitDefID])
 end
 
-local function RadarDotCheck(unitID)
-	return true
-end
 
 local function Draw(extension,layer,water)
 	local FxLayer = RenderSequence[layer];
@@ -720,13 +705,6 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local DrawWorldPreUnitVisibleFx
-local DrawWorldVisibleFx
-local DrawWorldReflectionVisibleFx
-local DrawWorldRefractionVisibleFx
-local DrawWorldShadowVisibleFx
-local DrawScreenEffectsVisibleFx
-local DrawInMiniMapVisibleFx
 
 local function UpdateAllyTeamStatus()
 	local spec, specFullView = spGetSpectatingState()
@@ -762,7 +740,7 @@ function GetUnitLosState(unitID)
 	if LocalAllyTeamID == 0 then
 		UpdateAllyTeamStatus()
 	end
-	return LocalAllyTeamID == Script.ALL_ACCESS_TEAM or (LocalAllyTeamID ~= Script.NO_ACCESS_TEAM and (Spring.GetUnitLosState(unitID, LocalAllyTeamID) or {}).los) or false
+	return LocalAllyTeamID == Script.ALL_ACCESS_TEAM or (LocalAllyTeamID ~= Script.NO_ACCESS_TEAM and (spGetUnitLosState(unitID, LocalAllyTeamID) or {}).los) or false
 end
 
 local function IsUnitFXVisible(fx)
@@ -792,7 +770,7 @@ local function IsUnitFXVisible(fx)
 		else
 			local unitRadius = (spGetUnitRadius(unitID) or 0) + 40
 			local r = fx.radius or 0
-			return Spring.IsUnitVisible(unitID, unitRadius + r, fx.noIconDraw)
+			return spIsUnitVisible(unitID, unitRadius + r, fx.noIconDraw)
 		end
 	else
 		return fx.alwaysVisible

@@ -40,7 +40,6 @@ if gadgetHandler:IsSyncedCode() then
     local spSetTeamRulesParam = Spring.SetTeamRulesParam
     local spGetTeamStartPosition = Spring.GetTeamStartPosition
     local spGetAllyTeamStartBox = Spring.GetAllyTeamStartBox
-    local spCreateUnit = Spring.CreateUnit
     local spGetGroundHeight = Spring.GetGroundHeight
 
     ----------------------------------------------------------------
@@ -420,7 +419,7 @@ if gadgetHandler:IsSyncedCode() then
     end
 
     function SpawnTeamStartUnit(teamID, allyTeamID)
-        local x, _, z = Spring.GetTeamStartPosition(teamID)
+        local x, _, z = spGetTeamStartPosition(teamID)
         local xmin, zmin, xmax, zmax = spGetAllyTeamStartBox(allyTeamID)
 
         -- if its choose-in-game mode, see if we need to autoplace anyone

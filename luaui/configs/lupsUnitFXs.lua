@@ -3,15 +3,6 @@ function randSign()
 if math.random(0,1)==1 then return -1 else return 1 end
 end
 
-function randomStar(posmin,posmax, sizemin,sizemax)
-return	{class='ShieldSphere', options={life=math.huge, 
-pos={math.random(posmin,posmax)*randSign(),math.random(posmin,posmax),math.random(posmin,posmax)*randSign()},size=math.random(sizemin,sizemax), 
-colormap2 = {{0.9, 0.5, 0.01, 1}},
-  colormap1 = {{0.95, 0.2, 0.01	, 1}}, 
-  repeatEffect=true}}
-	
-
-end
 
 local presets = {
 	commandAuraRed = {

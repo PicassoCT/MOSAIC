@@ -10,7 +10,6 @@ local GameConfig = getGameConfig()
 local TruckTypeTable = getCultureUnitModelTypes(GameConfig.game.culture, "truck", UnitDefs)
 local LoadableTruckTypeTable = getLoadAbleTruckTypes(UnitDefs, GameConfig.game.culture)
 local aerosolAffectableUnits = getChemTrailInfluencedTypes(UnitDefs)
-local spGetTeamInfo = Spring.GetTeamInfo
 local myTeamID = Spring.GetUnitTeam(unitID)
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local automationPayloadDisabledType = getAutomationPayloadDisabledType(UnitDefs)
@@ -236,23 +235,6 @@ end
 local realRadii = {}
 
 lastFrame = Spring.GetGameFrame()
-local copyGGDisguisedCivilianFor
-function isUnitDisguised(id)
-	if Spring.GetGameFrame() ~= lastFrame then
-		lastFrame =  Spring.GetGameFrame()
-		copyGGDisguisedCivilianFor = GG.DisguiseCivilianFor
-	end
-
-	if copyGGDisguisedCivilianFor then
-		for disguiseID, operator in pairs (copyGGDisguisedCivilianFor) do
-			if operator == id then
-				return true
-			end
-		end
-	end
-
-	return false
-end
 
 local function GetUnitDefRealRadius(udid)
   local radius = realRadii[udid]
@@ -323,10 +305,6 @@ function getOperatorsNearby(unitID)
 	return Allies, Enemies
 end
 
-function showWarHeadIcon()	
-	showT(TablesOfPiecesGroups["WarHead"])
-	Show(HereBeDragons)
-end
 
 openDistance = 500
 function openWarHeadDefusalRepair()
@@ -342,9 +320,6 @@ function closeWarhead()
 	resetT(TablesOfPiecesGroups["WarHead"], 500)	
 end
 
-function hideWarHeadIcon()
-	hideT(TablesOfPiecesGroups["WarHead"])
-end
 
 
 function showDefusalIcon()

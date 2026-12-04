@@ -19,15 +19,6 @@ if (gadgetHandler:IsSyncedCode()) then
     local frameGameStart = Spring.GetGameFrame()     
     local myAllyTeamID = 0
     local myTeam = nil
-	local SO_NODRAW_FLAG = 0
-	local SO_OPAQUE_FLAG = 1
-	local SO_ALPHAF_FLAG = 2
-	local SO_REFLEC_FLAG = 4
-	local SO_REFRAC_FLAG = 8
-	local SO_SHOPAQ_FLAG = 16
-	local SO_SHTRAN_FLAG = 32
-	local SO_DRICON_FLAG = 128
-    local boolDebugActive = false
     local objectiveRadiancePieces = {}
     -- Static lamps must also reach late joiners and survive an unsynced reload.
     _G.ObjectiveRadiancePieces = objectiveRadiancePieces
@@ -78,7 +69,6 @@ if (gadgetHandler:IsSyncedCode()) then
     -- set minimun engine version
     local unsupportedEngine = true
     local enabled = false
-    local minEngineVersionTitle = '104.0.1-1455'
     if ( 104.0 < engineVersion  and engineVersion >= 105)  then
         unsupportedEngine = false
         enabled = true
@@ -118,24 +108,7 @@ if (gadgetHandler:IsSyncedCode()) then
         end
     end
 
-    local function printUnitPiecesVisible(id, piecesTable)
-        local stringResult = "Debug: gfx_neonHologram: Unit:"..id
-        local pieceNameMap = Spring.GetUnitPieceList(id)
-        for i=1, #piecesTable do
-            stringResult = stringResult .. "|" .. pieceNameMap[piecesTable[i]]
-        end
-        conditionalEcho(boolDebugActive, stringResult)
-    end
 
-    local function sparse_len(t)
-        local max = 0
-        for k, _ in pairs(t) do
-            if type(k) == "number" and k > max then
-                max = k
-            end
-        end
-        return max
-    end
 
     local spCallAsUnit = Spring.UnitScript.CallAsUnit
     function callEnvironmentForUpdate(id)
@@ -162,7 +135,7 @@ if (gadgetHandler:IsSyncedCode()) then
 		if frame > frameGameStart then  
             updateDataFromEnvironments()
             _G.NeonHologramPieces = GG.VisibleUnitPieces
-            if count(neonUnitDataTransfer) > 0 then
+            if next(neonUnitDataTransfer) ~= nil then
                 --echo("gadget:GameFrame:gfx_neonHolograms.lua "..frame)
                 local VisibleUnitPieces = GG.VisibleUnitPieces   
                 if VisibleUnitPieces then
@@ -212,38 +185,19 @@ else -- unsynced
     local neoVertexShaderFirstPass  = VFS.LoadFile ("luarules/gadgets/shaders/neonHologramShader.vert")
     local neoFragmentShaderFirstPass = VFS.LoadFile("luarules/gadgets/shaders/neonHologramShader.frag")
 
-    local spGetVisibleUnits         = Spring.GetVisibleUnits
-    local spGetTeamColor            = Spring.GetTeamColor
 
-    local glGetSun                  = gl.GetSun
     local glDepthTest               = gl.DepthTest
     local glDepthMask               = gl.DepthMask
     local glCulling                 = gl.Culling
     local glBlending                = gl.Blending
-    local blurtex1
-    local screencopy
-    local blurtex2
     
     local GL_SRC_ALPHA              = GL.SRC_ALPHA
     local GL_ONE                    = GL.ONE
     local GL_ONE_MINUS_SRC_ALPHA    = GL.ONE_MINUS_SRC_ALPHA     
     local GL_BACK                   = GL.BACK
     local GL_FRONT                  = GL.FRONT
-    local uniformViewPortSize 
-    local uniformTime
-    local GL_DEPTH_BITS             = 0x0D56
-    local GL_DEPTH_COMPONENT        = 0x1902
-    local GL_DEPTH_COMPONENT16      = 0x81A5
-    local GL_DEPTH_COMPONENT24      = 0x81A6
-    local GL_DEPTH_COMPONENT32      = 0x81A7
-    local GL_RGB8_SNORM             = 0x8F96
-    local GL_RGBA8                  = 0x8058
-    local GL_FUNC_ADD               = 0x8006
-    local GL_FUNC_REVERSE_SUBTRACT  = 0x800B
     
     local glPushPopMatrix           = gl.PushPopMatrix
-    local glPushMatrix              = gl.PushMatrix
-    local glPopMatrix               = gl.PopMatrix
     local glUnitMultMatrix          = gl.UnitMultMatrix
     local glUnitPieceMultMatrix     = gl.UnitPieceMultMatrix
     local glUnitPiece               = gl.UnitPiece
@@ -254,24 +208,18 @@ else -- unsynced
     local glDeleteTexture           = gl.DeleteTexture
     local neonUnitTables            = {}
     local glUnitShapeTextures       = gl.UnitShapeTextures
-    local glGetUniformLocation      = gl.GetUniformLocation
-    local glUnit                    = gl.Unit
     local canRTT    = (gl.RenderToTexture ~= nil)
     local canCTT    = (gl.CopyToTexture ~= nil)
     local canShader = (gl.CreateShader ~= nil)
     local canFBO    = (gl.DeleteTextureFBO ~= nil)
     local NON_POWER_OF_TWO = gl.HasExtension("GL_ARB_texture_non_power_of_two")
-    local quality = 1.0
 
 
 -------Shader--FirstPass -----------------------------------------------------------
 
     local neonHologramShader
     local blurShader
-    local blurFsShader
     local vsx, vsy,vpx,vpy
-    local sunChanged = false
-    local spGetUnitDefID = Spring.GetUnitDefID
     local spGetUnitPosition = Spring.GetUnitPosition
     local spIsUnitInView = Spring.IsUnitInView
     local screentex = nil
@@ -606,7 +554,6 @@ end
 
     }
 
-    local holoDefID = nil
     for i=1,#UnitDefs do
         local custom = tonumber((UnitDefs[i].customParams or {}).neon_hologram_type)
         if custom then holoNameTypeIDMap[UnitDefs[i].name] = custom end
@@ -703,27 +650,6 @@ end
     --Shader does not apply to it
 
 
-    local function RenderBlurApplyBlur()
-        
-        gl.CopyToTexture(screencopy, 0, 0, 0, 0, vsx, vsy)
-        gl.Texture(screencopy)
-        gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-        gl.UseShader(blurShader)
-
-        gl.Texture(blurtex)
-        gl.RenderToTexture(blurtex2, gl.TexRect, -1,1,1,-1)
-        gl.Texture(blurtex2)
-        gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-
-        gl.Texture(blurtex)
-        gl.TexRect(0,vsy,vsx,0)
-
-        gl.Texture(false)
-        gl.UseShader(0)
-
-    --apply alpha
-    
-    end
 
     --function gadget:DrawWorld(deferredPass, drawReflection, drawRefraction)
     function gadget:DrawWorld()
