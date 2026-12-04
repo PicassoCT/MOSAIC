@@ -146,7 +146,6 @@ else
     -- FORMAT: compressed msg "cosc{[addCount][removeCount]([unitIdToAdd]*)([unitIdToRemove]*)}"  the part in curly braces has to be zlib compressed 
     -- FORMAT clear all: "cosu[0xffffff][0xffffff]"  --magic value. impossible to have as normal message
 
-    function sendFullRefresh() end
 
     function sendUnitsMsg(msg)
         local finalMsg = msg

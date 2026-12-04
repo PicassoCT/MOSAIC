@@ -108,7 +108,6 @@ function Cranes(index)
     local g = 9.81
     local omega = math.sqrt(g / ropeLength) -- angular frequency
     local maxAngle = math.rad(18)            -- visual amplitude
-    local timeStep = 0.05                    -- seconds
     local t = 0
     maxtime = 25000
     local one

@@ -1,4 +1,3 @@
-local versionNumber = "0.6"
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 --
@@ -37,7 +36,6 @@ local displayStaticFrame = endFrame
 local displayStaticFrameIntervallLength = endFrame
 local vsx,vsy = Spring.GetViewGeometry()
 local anchorx, anchory
-local glColor           = gl.Color
 local glText            = gl.Text
 local fontSize          = 32
 local scale            = 1

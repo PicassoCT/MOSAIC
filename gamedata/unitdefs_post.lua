@@ -32,33 +32,7 @@ for sideNum, data in pairs(sideData) do
 	VALID_SIDES[data.shortName:lower()] = true
 end
 
-local function RecursiveReplaceStrings(t, name, side, replacedMap)
-	if (replacedMap[t]) then
-		return  -- avoid recursion / repetition
-	end
-	replacedMap[t] = true
-	local changes = {}
-	for k, v in pairs(t) do
-		if (type(v) == 'string') then
-			t[k] = v:gsub("<SIDE>", side):gsub("<NAME>", name)
-		end
-		if (type(v) == 'table') then
-			RecursiveReplaceStrings(v, name, side, replacedMap)
-		end
-	end 
-end
 
-local function ReplaceStrings(t, name)
-	local side = ""
-	local replacedMap = {}
-	for _, sideName in pairs(SIDES) do
-		if name:find(sideName) == 1 then
-			side = sideName
-			break
-		end
-	end
-	RecursiveReplaceStrings(t, name, side, replacedMap)
-end
 
 
 

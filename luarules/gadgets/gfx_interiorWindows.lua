@@ -21,15 +21,6 @@ if (gadgetHandler:IsSyncedCode()) then
     local frameGameStart = Spring.GetGameFrame()     
     local myAllyTeamID = 0
     local myTeam = nil
-	local SO_NODRAW_FLAG = 0
-	local SO_OPAQUE_FLAG = 1
-	local SO_ALPHAF_FLAG = 2
-	local SO_REFLEC_FLAG = 4
-	local SO_REFRAC_FLAG = 8
-	local SO_SHOPAQ_FLAG = 16
-	local SO_SHTRAN_FLAG = 32
-	local SO_DRICON_FLAG = 128
-    local boolOverride = true
 
     
     function gadget:PlayerChanged(playerID)
@@ -52,7 +43,6 @@ if (gadgetHandler:IsSyncedCode()) then
     -- set minimun engine version
     local unsupportedEngine = true
     local enabled = false
-    local minEngineVersionTitle = '104.0.1-1455'
     if ( 104.0 < engineVersion  and engineVersion >= 105)  then
         unsupportedEngine = false
         enabled = true
@@ -82,8 +72,6 @@ if (gadgetHandler:IsSyncedCode()) then
                -- local drawMask = SO_OPAQUE_FLAG + SO_ALPHAF_FLAG + SO_REFLEC_FLAG  + SO_REFRAC_FLAG + SO_DRICON_FLAG 
                -- Spring.SetUnitEngineDrawMask(unitID, drawMask)
             end
-            local emptyTable = {}
-            local stringToSend = ""
 
    
             allWindowUnits[#allWindowUnits + 1]= unitID
@@ -146,10 +134,7 @@ else -- unsynced
     local neoVertexShaderFirstPass  = VFS.LoadFile ("luarules/gadgets/shaders/InteriorWindowShader.vert")
     local neoFragmentShaderFirstPass = VFS.LoadFile("luarules/gadgets/shaders/InteriorWindowShader.frag")
 
-    local spGetVisibleUnits         = Spring.GetVisibleUnits
-    local spGetTeamColor            = Spring.GetTeamColor
 
-    local glGetSun                  = gl.GetSun
     local glDepthTest               = gl.DepthTest
     local glDepthMask               = gl.DepthMask
     local glCulling                 = gl.Culling
@@ -157,20 +142,10 @@ else -- unsynced
     
     local GL_SRC_ALPHA              = GL.SRC_ALPHA
     local GL_ONE                    = GL.ONE
-    local GL_ONE_MINUS_SRC_ALPHA    = GL.ONE_MINUS_SRC_ALPHA     
     local GL_BACK                   = GL.BACK
     local GL_FRONT                  = GL.FRONT
     local uniformViewPortSize 
     local uniformTime
-    local GL_DEPTH_BITS             = 0x0D56
-    local GL_DEPTH_COMPONENT        = 0x1902
-    local GL_DEPTH_COMPONENT16      = 0x81A5
-    local GL_DEPTH_COMPONENT24      = 0x81A6
-    local GL_DEPTH_COMPONENT32      = 0x81A7
-    local GL_RGB8_SNORM             = 0x8F96
-    local GL_RGBA8                  = 0x8058
-    local GL_FUNC_ADD               = 0x8006
-    local GL_FUNC_REVERSE_SUBTRACT  = 0x800B
 
     local timePercentLoc
     local rainPercentLoc
@@ -204,14 +179,10 @@ else -- unsynced
     local normaltexIndex            =  4
     local normalunittexIndex        =  5
     local noisetexIndex             =  6
-    local dephtCopyTexIndex         =  7
-    local emitmaptexIndex           =  8
     local emitunittexIndex          =  9
     local endIndex = emitunittexIndex
     
     local glPushPopMatrix           = gl.PushPopMatrix
-    local glPushMatrix              = gl.PushMatrix
-    local glPopMatrix               = gl.PopMatrix
     local glUnitMultMatrix          = gl.UnitMultMatrix
     local glUnitPieceMultMatrix     = gl.UnitPieceMultMatrix
     local glUnitPiece               = gl.UnitPiece
@@ -224,13 +195,10 @@ else -- unsynced
     local UnitDefIDMap            = {}
     local glUnitShapeTextures       = gl.UnitShapeTextures
     local glGetUniformLocation      = gl.GetUniformLocation
-    local glUnit                    = gl.Unit
 -------Shader--FirstPass -----------------------------------------------------------
 
     local WindowShader
-    local glowReflectShader
     local vsx, vsy,vpx,vpy
-    local sunChanged = false
     local spGetUnitDefID = Spring.GetUnitDefID
     local spGetUnitPosition = Spring.GetUnitPosition
     local screentex = nil
@@ -408,7 +376,6 @@ end
         ["house_arab0"]  =   2, 
     }
 
-    local windowDefID = nil
     for i=1,#UnitDefs do
         if (UnitDefs[i].customParams or {}).house_asian_base then
             windowNameTypeIDMap[UnitDefs[i].name] = 0
@@ -484,13 +451,6 @@ end
         )
     end
 
-    local function prepareTextures()
-        glTexture(modelDepthTexIndex,"$model_gbuffer_zvaltex")
-        glTexture(mapDepthTexIndex,"$map_gbuffer_zvaltex")
-        glTexture(normaltexIndex,"$map_gbuffer_normtex")
-        glTexture(normalunittexIndex,"$model_gbuffer_normtex")
-        glTexture(noisetexIndex, noisetextureFilePath);
-    end
 
     local function updateUniforms()
         diffTime = Spring.DiffTimers(lastFrametime, startTimer) 

@@ -19,19 +19,8 @@ VFS.Include("scripts/lib_staticstring.lua")
 
 local GameConfig = getGameConfig()
 --if not Game.version then Game.version = GameConfig.game.version end
-local spGetUnitPosition = Spring.GetUnitPosition
-local spGetUnitDefID = Spring.GetUnitDefID
-local spGetUnitTeam = Spring.GetUnitTeam
-local spGetUnitHealth = Spring.GetUnitHealth
-local spGetGameFrame = Spring.GetGameFrame
 local spGetGroundHeight = Spring.GetGroundHeight
-local spGetUnitNearestAlly = Spring.GetUnitNearestAlly
 
-local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
-local spSetUnitNoSelect = Spring.SetUnitNoSelect
-local spRequestPath = Spring.RequestPath
-local spCreateUnit = Spring.CreateUnit
-local spDestroyUnit = Spring.DestroyUnit
 local animalTypes = getAnimalTypeTables(UnitDefs)
 local animalMaxNumbers = getAnimalTypeNumbers(UnitDefs)
 local gaiaTeamID = Spring.GetGaiaTeamID()

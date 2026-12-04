@@ -6,11 +6,9 @@ include "lib_mosaic.lua"
 
 local TablesOfPiecesGroups = {}
 local GameConfig = getGameConfig()
-local SIG_ORDERTRANFER = 1
 local SIG_HONK = 2
 local SIG_INTERNAL = 4
 local SIG_STOP = 8
-local SIG_Kill = 16
 
 local center = piece "center"
 local attachPoint = piece"attachPoint"

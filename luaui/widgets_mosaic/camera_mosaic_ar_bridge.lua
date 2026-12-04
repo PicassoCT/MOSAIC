@@ -20,7 +20,6 @@ local spGetGroundHeight= Spring.GetGroundHeight
 local PROTOCOL = "MOSAICAR/2"
 local LEGACY_PREFIX = "SPRINGAR;"
 local PORT = 9000
-local PAIR_TIMEOUT = 3.0
 local POSE_TIMEOUT = 0.75
 local ANNOUNCE_INTERVAL = 1.0
 local DEFAULT_TABLE_WIDTH_M = 1.20
@@ -48,13 +47,6 @@ local function makeToken()
     return tostring(Spring.GetGameFrame() or 0) .. "-" .. t:sub(-8)
 end
 
-local function splitSemi(s)
-    local out = {}
-    for item in s:gmatch("([^;]+)") do
-        out[#out + 1] = item
-    end
-    return out
-end
 
 local function kvFields(s)
     local out = {}

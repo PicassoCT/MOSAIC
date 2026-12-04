@@ -141,7 +141,6 @@ local SelectedUnitsCount = spGetSelectedUnitsCount()
 local spGetUnitIsBuilding = Spring.GetUnitIsBuilding
 
 local string_sub = string.sub
-local string_gsub = string.gsub
 local os_clock = os.clock
 
 local math_floor = math.floor
@@ -155,14 +154,12 @@ local math_sin = math.sin
 local math_rad = math.rad
 local math_twicePi = math.pi * 2
 
-local GL_QUADS = GL.QUADS
 local glShape = gl.Shape
 local GL_TRIANGLE_FAN = GL.TRIANGLE_FAN
 local glBeginEnd = gl.BeginEnd
 local glTexture = gl.Texture
 local glTexRect = gl.TexRect
 local glColor = gl.Color
-local glRect = gl.Rect
 local glVertex = gl.Vertex
 local glBlending = gl.Blending
 local GL_SRC_ALPHA = GL.SRC_ALPHA
@@ -234,9 +231,6 @@ local antagonToProtagon = {
 }
 local protagonToAntagon = table_invert(antagonToProtagon)
 
-local function convertColor(r, g, b)
-	return string.char(255, (r * 255), (g * 255), (b * 255))
-end
 
 function wrap(str, limit)
 	limit = limit or 72
@@ -686,24 +680,7 @@ local function RectRoundCircle(x, y, z, radius, cs, centerOffset, color1, color2
 	glBeginEnd(GL.QUADS, DrawRectRoundCircle, x, y, z, radius, cs, centerOffset, color1, color2)
 end
 
-local function DrawCircle(x, y, z, radius, sides, color1, color2)
-	if not color2 then
-		color2 = color1
-	end
-	local sideAngle = math_twicePi / sides
-	glColor(color1)
-	glVertex(x, z, y)
-	glColor(color2)
-	for i = 1, sides + 1 do
-		local cx = x + (radius * math_cos(i * sideAngle))
-		local cz = z + (radius * math_sin(i * sideAngle))
-		glVertex(cx, cz, y)
-	end
-end
 
-local function doCircle(x, y, z, radius, sides, color1, color2)
-	glBeginEnd(GL_TRIANGLE_FAN, DrawCircle, x, 0, z, radius, sides, color1, color2)
-end
 
 local function RectQuad(px, py, sx, sy, offset)
 	gl.TexCoord(offset, 1 - offset)

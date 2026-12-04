@@ -125,7 +125,6 @@ end
 
 function rotateCloake(PayloadCenter, DetectPiece)
     local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
-    local spGetGroundHeight = Spring.GetGroundHeight
     turnRatePerSecondDegree = (300*0.16)/4
     _,lastOrientation,_  = Spring.UnitScript.GetPieceRotation(PayloadCenter)
     px,py,pz = spGetUnitPiecePosDir(unitID, DetectPiece)

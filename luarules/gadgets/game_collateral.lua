@@ -20,7 +20,6 @@ if (gadgetHandler:IsSyncedCode()) then
     local spGetUnitTeam = Spring.GetUnitTeam
     local spGetGameFrame = Spring.GetGameFrame
     local spGetUnitPosition = Spring.GetUnitPosition
-    local spGetAllUnits = Spring.GetAllUnits
     local GameConfig = getGameConfig()
     local exemptFromRefundDefIds = getExemptFromRefundTypes(UnitDefs)
     local houseTypeTable = getCultureUnitModelNames_Dict_DefIDName("international", "house", UnitDefs)
@@ -285,8 +284,6 @@ else -- UNSYNCED
     local myTeamID = spGetLocalTeamID()
     local spGetUnitPosition = Spring.GetUnitPosition
     local spWorldToScreenCoords = Spring.WorldToScreenCoords
-    local glText = gl.Text
-    local glColor = gl.Color
     local DrawForFrames = 2 * 30
     local Unit_StartFrame_Message = {}
     local UID_Location_Message = {}

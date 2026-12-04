@@ -26,39 +26,19 @@ end
 local useTeamcolor = true
 local highlightAlpha = 0.1
 local useHighlightShader = true
-local maxShaderUnits = 150
-local edgeExponent = 3
 local unitHeights  = {}
 
-local spIsUnitIcon = Spring.IsUnitIcon
-local spIsUnitInView = Spring.IsUnitInView
-local spGetTeamColor = Spring.GetTeamColor
-local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitDefID = Spring.GetUnitDefID
-local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitToolTip = Spring.GetUnitTooltip 
 local houseTypeTable = {}
 
-local glLineWidth      = gl.LineWidth
-local glDepthTest      = gl.DepthTest
-local glDepthMask      = gl.DepthMask
-local glAlphaTest      = gl.AlphaTest
-local glTexture        = gl.Texture
 local glColor          = gl.Color
 local glRect           = gl.Rect
 local glTranslate      = gl.Translate
 local glRotate         = gl.Rotate
-local glBillboard      = gl.Billboard
 local glDrawFuncAtUnit = gl.DrawFuncAtUnit
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
-local scale         = 1
-local offset        = 5
-local stickToFloor      = false
-local thickness       = 6
-local fadeStartHeight   = 800
-local fadeEndHeight     = 4800
-local dlistAmount     = 20    -- amount of dlists created, one for each opacity value
 local iconoffset = 20
 
 local fontfile = LUAUI_DIRNAME .. "fonts/" .. Spring.GetConfigString("bar_font", "Poppins-Regular.otf")
@@ -85,28 +65,11 @@ end
 ---------------------------------------------------------------------------------------------------------------------------
 
 
-local function DrawLine(polyToDraw, offsetY)
-  local n = #polyToDraw
-  for i = 1, n do
-    local x = polyToDraw[i][1]
-    local z = polyToDraw[i][3]
-    local y = Spring.GetGroundHeight(x, z) + offsetY
-    gl.Vertex(x,y,z)
-  end
-end
 
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
-local function addLineSegment(x,y,z)
-  local pos = {[1]=x,[2]=y,[3]=z}
-  Polygon[#Polygon+1] = pos
-end
 
-local function newPolygon(x,y,z)
-    Polygon = {}
-    addLineSegment(x,y,z)
-end
 --------------------------------------------------------------------------------
 function widget:Initialize()
 

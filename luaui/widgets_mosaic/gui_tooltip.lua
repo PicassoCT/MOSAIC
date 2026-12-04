@@ -53,15 +53,9 @@ local font = gl.LoadFont(fontfile, fontfileSize*fontfileScale, fontfileOutlineSi
 -- Speedups
 ------------------------------------------------------------------------------------
 
-local glColor = gl.Color
-local glText = gl.Text
-local glRect = gl.Rect
 local glTranslate = gl.Translate
 
-local spGetModKeyState = Spring.GetModKeyState
 local spGetMouseState = Spring.GetMouseState
-local spTraceScreenRay = Spring.TraceScreenRay
-local spGetTooltip = Spring.GetCurrentTooltip
 
 local vsx, vsy = Spring.GetViewGeometry()
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale",1) or 1)
@@ -110,7 +104,6 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	gl.Vertex(sx-cs, sy-cs, 0)
 	gl.Vertex(sx, sy-cs, 0)
 
-	local offset = 0.15		-- texture offset, because else gaps could show
 
 	-- bottom left
 	if c2 then

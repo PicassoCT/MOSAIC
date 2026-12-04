@@ -1,5 +1,4 @@
 include("keysym.h.lua")
-local versionNumber = "1.34"
 
 function widget:GetInfo()
     return {

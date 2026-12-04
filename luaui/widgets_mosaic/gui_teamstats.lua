@@ -120,12 +120,9 @@ local guiData = {
 
 local glRect	= gl.Rect
 local glColor	= gl.Color
-local glText	= gl.Text
 local glCreateList = gl.CreateList
 local glCallList = gl.CallList
 local glDeleteList = gl.DeleteList
-local glBeginText = gl.BeginText
-local glEndText = gl.EndText
 
 local GetGaiaTeamID			= Spring.GetGaiaTeamID
 local GetAllyTeamList		= Spring.GetAllyTeamList
@@ -254,23 +251,7 @@ function colorToChar(colorarray)
 	return char(255,min(max(floor(colorarray[1]*255),1),255),min(max(floor(colorarray[2]*255),1),255),min(max(floor(colorarray[3]*255),1),255))
 end
 
-function getColourOutline(colour)
-	--local luminance  = colour[1] * 0.299 + colour[2] * 0.587 + colour[3] * 0.114
-	--return luminance > 0.25 and "o" or "O"
 
-	if (colour[1] + colour[2]*1.2 + colour[3]*0.4) < 0.8 then
-		return "o"
-	else
-		return "O"
-	end
-end
-
-function viewResize(scalingVec,guiData)
-	for boxType, boxData in pairs(guiData) do
-		guiData[boxType].absSizes = convertCoords(boxData.relSizes,scalingVec)
-	end
-	return guiData
-end
 
 function convertCoords(sourceCoords,scalingVec)
 	local newCoords = {}
@@ -676,7 +657,6 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	gl.Vertex(sx-cs, sy-cs, 0)
 	gl.Vertex(sx, sy-cs, 0)
 
-	local offset = 0.15		-- texture offset, because else gaps could show
 
 	-- bottom left
 	if c2 then

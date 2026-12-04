@@ -64,13 +64,9 @@ Ribbon.Default = {
 
 local spGetUnitDefID         = Spring.GetUnitDefID
 local spGetUnitIsDead        = Spring.GetUnitIsDead
-local spIsUnitValid          = Spring.IsUnitValid
 local spIsSphereInView       = Spring.IsSphereInView
 local spGetUnitVelocity      = Spring.GetUnitVelocity
-local spGetUnitPiecePosition = Spring.GetUnitPiecePosition
-local spGetUnitViewPosition  = Spring.GetUnitViewPosition
 local spGetUnitPiecePosDir   = Spring.GetUnitPiecePosDir
-local spGetUnitVectors       = Spring.GetUnitVectors
 local spGetProjectilePosition = Spring.GetProjectilePosition
 local spGetProjectileVelocity = Spring.GetProjectileVelocity
 local glUniform    = gl.Uniform
@@ -84,14 +80,6 @@ local GL_ONE = GL.ONE
 local GL_SRC_ALPHA = GL.SRC_ALPHA
 local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 
-local function GetPiecePos(unit,piece)
-  local x,y,z = spGetUnitViewPosition(unit,false)
-  local front,up,right = spGetUnitVectors(unit)
-  local px,py,pz = spGetUnitPiecePosition(unit,piece)
-  return x + (pz*front[1] + py*up[1] + px*right[1]),
-         y + (pz*front[2] + py*up[2] + px*right[2]),
-         z + (pz*front[3] + py*up[3] + px*right[3])
-end
 
 -----------------------------------------------------------------------------------------------------------------
 -----------------------------------------------------------------------------------------------------------------

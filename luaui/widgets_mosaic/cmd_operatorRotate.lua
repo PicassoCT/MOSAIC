@@ -1,4 +1,3 @@
-local versionNumber = "2.03"
 
 function widget:GetInfo()
     return 
@@ -17,8 +16,6 @@ end
 local operatorTypeTable = {}
 local spTraceScreenRay = Spring.TraceScreenRay
 local spIsAboveMiniMap = Spring.IsAboveMiniMap
-local spGetSelectedUnits = Spring.GetSelectedUnits
-local raidIcons = {}
 local oldValues = {x= 0, z = 0}
 local operativeAssetDefID = 0
 local operativeInvestigatorDefID = 0

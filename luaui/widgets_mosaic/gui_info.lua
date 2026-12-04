@@ -18,7 +18,6 @@ local width = 0
 local height = 0
 local bgBorderOrg = 0.0035
 local bgBorder = bgBorderOrg
-local bgMargin = 0.005
 
 -------------------------------------------------------------------------------
 -------------------------------------------------------------------------------
@@ -34,8 +33,6 @@ local fontfile2 =  LUAUI_DIRNAME .."fonts/" .. Spring.GetConfigString("bar_font2
 local font2 = gl.LoadFont(fontfile2, fontfileSize*fontfileScale, fontfileOutlineSize*fontfileScale, fontfileOutlineStrength)
 local loadedFontSize = fontfileSize*fontfileScale
 
-local barGlowCenterTexture = ":l:LuaUI/images/barglow-center.png"
-local barGlowEdgeTexture   = ":l:LuaUI/images/barglow-edge.png"
 
 local ui_opacity = tonumber(Spring.GetConfigFloat("ui_opacity",0.66) or 0.66)
 local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale",1) or 1)
@@ -192,7 +189,6 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
   gl.Vertex(sx-cs, sy-cs, 0)
   gl.Vertex(sx, sy-cs, 0)
 
-  local offset = 0.15		-- texture offset, because else gaps could show
 
   -- bottom left
   if c2 then

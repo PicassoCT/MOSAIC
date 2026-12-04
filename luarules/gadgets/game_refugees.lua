@@ -21,22 +21,10 @@ local GameConfig = getGameConfig()
 --if not Game.version then Game.version = GameConfig.game.version end
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDefID = Spring.GetUnitDefID
-local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitIsDead = Spring.GetUnitIsDead
-local spGetUnitHealth = Spring.GetUnitHealth
-local spGetGameFrame = Spring.GetGameFrame
 local spGetGroundHeight = Spring.GetGroundHeight
-local spGetGroundNormal = Spring.GetGroundNormal
-local spGetUnitLastAttacker = Spring.GetUnitLastAttacker
-local spGetUnitNearestAlly = Spring.GetUnitNearestAlly
-local spGetUnitNearestEnemy = Spring.GetUnitNearestEnemy
-local spSetUnitRotation = Spring.SetUnitRotation
 
-local spSetUnitBlocking = Spring.SetUnitBlocking
 local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
-local spSetUnitNeutral = Spring.SetUnitNeutral
-local spSetUnitNoSelect = Spring.SetUnitNoSelect
-local spRequestPath = Spring.RequestPath
 local spCreateUnit = Spring.CreateUnit
 local spDestroyUnit = Spring.DestroyUnit
 

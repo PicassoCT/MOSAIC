@@ -122,7 +122,6 @@ local SortQueueToUnits
 local CalcDrawCoords
 
 local udefTab = UnitDefs
-local spGetKeyState = Spring.GetKeyState
 local spEcho = Spring.Echo
 local spGetModKeyState = Spring.GetModKeyState
 local lastGameSeconds = Spring.GetGameSeconds()

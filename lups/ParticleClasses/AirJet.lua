@@ -6,7 +6,6 @@ local AirJet = {}
 AirJet.__index = AirJet
 
 local jetShader,jitShader
-local tex --//screencopy
 local timerUniform, timer2Uniform
 
 local lastTexture1,lastTexture2
@@ -60,8 +59,6 @@ AirJet.Default = {
 -----------------------------------------------------------------------------------------------------------------
 -----------------------------------------------------------------------------------------------------------------
 local spGetUnitViewPosition = Spring.GetUnitViewPosition
-local spGetPositionLosState = Spring.GetPositionLosState
-local spGetUnitLosState     = Spring.GetUnitLosState
 local spIsSphereInView      = Spring.IsSphereInView
 local spGetUnitRadius       = Spring.GetUnitRadius
 

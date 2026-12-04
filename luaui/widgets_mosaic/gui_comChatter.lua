@@ -1,4 +1,3 @@
-local versionNumber = "2.03"
 
 function widget:GetInfo()
 	return {
@@ -20,36 +19,12 @@ local abs					= math.abs
 
 local udefs					= UnitDefs
 local spGetUnitDefID        = Spring.GetUnitDefID
-local spEcho                = Spring.Echo
-local spGetUnitPosition     = Spring.GetUnitPosition
-local spGetUnitBasePosition = Spring.GetUnitBasePosition
-local spGetMyPlayerID       = Spring.GetMyPlayerID
-local spGetPlayerInfo       = Spring.GetPlayerInfo
-local spGetLocalTeamID		= Spring.GetLocalTeamID
-local spGetUnitDefDimensions = Spring.GetUnitDefDimensions
-local spSelectUnitMap		= Spring.SelectUnitMap
-local spGetTeamColor 		= Spring.GetTeamColor
-local spGetGroundHeight 	= Spring.GetGroundHeight
-local spIsSphereInView  	= Spring.IsSphereInView
-local spGetSpectatingState	= Spring.GetSpectatingState
-local spGetGameSeconds		= Spring.GetGameSeconds
-local spIsGUIHidden			= Spring.IsGUIHidden
 
-local spec = false
-local showGui = false
-local playerIsSpec = {}
 
 --Internals------------------------------------------------------
-local nextPlayerPoolId = 1
 local myTeamID = Spring.GetMyTeamID()
 local myPlayerID = Spring.GetMyPlayerID()
-local playerSelectedUnits = {}
-local hotUnits = {}
-local circleLinesCoop
-local circleLinesAlly
-local lockPlayerID
 
-local unitConf ={}
 local selectedUnits = {}
 local loudness = 0.15
 ------------------------------------------------------------------
@@ -226,18 +201,6 @@ local function getQuadrant(x,z)
     return column,tostring(row)
 end
 
-local function dec2hex(num)
-    local hexstr = '0123456789abcdef'
-    local s = ''
-
-    while num > 0 do
-        local mod = math.fmod(num, 16)
-        s = string.sub(hexstr, mod+1, mod+1) .. s
-        num = math.floor(num / 16)
-    end
-    if s == '' then s = '0' end
-    return s
-end
 
 local function getActionSound(teamSex)
 	local activeCmd = select(4, Spring.GetActiveCommand())

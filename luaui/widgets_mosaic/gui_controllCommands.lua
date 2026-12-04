@@ -22,12 +22,10 @@ local Panel
 local Image
 local Progressbar
 local screen0
-local testIrregular
 local imageDirComands = 'luaui/images/commands/'
 local onoffTexture = {imageDirComands .. 'states/off.png', imageDirComands .. 'states/on.png'}
 local selectedUnits = {}
 local controllCommand_window
-local activeCommand = 0
 local	main_menu_grid 
 updateRequired = false
 
@@ -50,8 +48,6 @@ controllCommand_window_positionY = "70%"
 
 ---------------------------------------------------------------------------------------
 
-local spGetUnitDefID = Spring.GetUnitDefID
-local spGetSelectedUnits = Spring.GetSelectedUnits
 
 
 if not WG.SelectedCommand then WG.SelectedCommand ={} end
@@ -434,9 +430,6 @@ end
 
 
 
-function updateAllButtonsInside()
-	updateRequired = true
-end
 
 bRelativePixelSize = false
 function widget:Initialize()

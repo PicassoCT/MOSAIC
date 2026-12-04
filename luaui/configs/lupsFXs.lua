@@ -351,20 +351,6 @@ local commandCoronaColors = {
 	Orange = { {0.4, 0.15, 0.05, 0.01}, {0.32, 0.12, 0.04, 0.01}, {0.4, 0.15, 0.05, 0.01}, },
 }
 
-local function InterpolateColors(startColor, endColor, steps)
-	local output = { startColor }
-	local alpha = startColor[4]
-	for i=1,steps do
-		output[i+1] = {}
-		for j=1,3 do
-			local stepSize = (endColor[j] - startColor[j])/steps
-			output[i+1][j] = output[i][j] + stepSize
-		end
-		output[i+1][4] = alpha
-	end
-	output[#output+1] = endColor
-	return output
-end
 
 --commandCoronaWhite.colorMap = InterpolateColors(commandCoronaWhite.colormap[1], commandCoronaWhite.colormap[2], 3)
 

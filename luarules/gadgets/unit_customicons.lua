@@ -86,23 +86,6 @@ for i = 0, 3 do icons[#icons + 1] = {"civilian_arab" .. i, "civilian", 0.5} end
 
 for i = 0, 8 do icons[#icons + 1] = {"truck_arab" .. i, "truck", 0.5} end
 
-function getIconID(name) -- does not check if file exists
-    if string.sub(name, #name - 4) ~= '.user' then name = name .. '.user' end
-    for i, icon in ipairs(icons) do
-        local iconName = icon[1]
-        if string.sub(iconName, #iconName - 4) ~= '.user' then
-            iconName = iconName .. '.user'
-        end
-        if iconName == name then
-            if icon[4] then
-                return i
-            else
-                return false
-            end
-        end
-    end
-    return false
-end
 
 local iconTypes = {}
 function addUnitIcon(icon, file, size)
@@ -175,7 +158,6 @@ function loadUnitIcons()
     -- assign (standard) icons
 
     -- load and assign custom unit icons when availible
-    local customUnitIcons = {}
     local files = VFS.DirList('icons', "*.png")
     local files2 = VFS.DirList('icons/inverted', "*.png")
     for k, file in ipairs(files2) do files[#files + 1] = file end

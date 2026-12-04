@@ -97,7 +97,6 @@ local myTeamID= spGetUnitTeam(unitID)
 local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
-local spGetUnitPieceDirection = Spring.GetUnitPieceDirection
 local scriptEnv = {
 	center = center,
 	Torso = Torso,
@@ -239,8 +238,6 @@ function closeCombatOS()
     end
 end
 
-local boolTurning = false
-local boolTurnLeft = false
 local boolDecoupled = false
 local boolFlying = false
 local boolAiming = false
@@ -319,10 +316,6 @@ function script.Create()
     --StartThread(testAnimation)
 end
 
-function getWindTemporaryForces()
-		dirX, dirY, dirZ, strength, normDirX, normDirY, normDirZ = Spring.GetWind()
-		return {{x=dirX, y = dirY, z = dirZ}}
-end
 
 Coat = piece "Coat"
 coatChainsGroups = {}
@@ -909,12 +902,6 @@ end
 
 --<Exposed Function>
 
-function setOverrideAnimationStateOnDiff( AnimationstateUpperOverride, AnimationstateLowerOverride,  boolInstantOverride, conditionFunction, boolDecoupledStates)
-	if locAnimationstateUpperOverride ~= AnimationstateUpperOverride or 
-		locAnimationstateLowerOverride ~= AnimationstateLowerOverride then
-		setOverrideAnimationState( AnimationstateUpperOverride, AnimationstateLowerOverride,  boolInstantOverride, conditionFunction, boolDecoupledStates)
-	end
-end
 
 function setOverrideAnimationState( AnimationstateUpperOverride, AnimationstateLowerOverride,  boolInstantOverride, conditionFunction, boolDecoupledStates, upperPieceMask, lowerPieceMask)
     if bodyDying then return end

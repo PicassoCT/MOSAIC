@@ -111,10 +111,6 @@ function moveUnitPieceToGroundPose(unitID, piecename, X, Z, speed, offset)
     Move(piecename, z_axis, heightdifference + loffset, speed, true)
 end
 
-function getRotation(piecename)
-    x, y, z = Spring.UnitScript.GetPieceRotation(piecename)
-    return {x = x, y = y, z = z}
-end
 function getLowestPiecePoint()
     lowest = math.huge
 
@@ -148,19 +144,6 @@ function recursiveTurn(element, timeInMs)
     end
 end
 
-function recursiveHideShow(element, boolShow)
-    if element.pId then
-        if boolShow == true then
-            Show(element.pId)
-        else
-            Hide(element.pId)
-        end
-    else
-        for k, v in pairs(element) do
-            if type(v) == "table" then recursiveHideShow(v) end
-        end
-    end
-end
 
 function limitLowLeg(val) return math.max(-175, math.min(0, val)) end
 

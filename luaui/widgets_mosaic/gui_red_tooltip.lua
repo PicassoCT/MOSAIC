@@ -94,7 +94,6 @@ local function AutoResizeObjects() --autoresize v2
 	if ((lx ~= vsx) or (ly ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 		local scale = vsy/ly
-		local skippedobjects = {}
 		if objects then
 		for i=1,#objects do
 			local o = objects[i]

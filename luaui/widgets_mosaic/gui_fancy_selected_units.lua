@@ -37,25 +37,17 @@ local maxSelectTime					= 0				--time at which units "new selection" animation w
 local maxDeselectedTime				= -1			--time at which units deselection animation will end
 
 local checkSelectionChanges			= true
-local limitDetails					= false
 
 local glCallList					= gl.CallList
 local glDrawListAtUnit				= gl.DrawListAtUnit
 
 local spIsUnitSelected				= Spring.IsUnitSelected
-local spGetSelectedUnitsCount		= Spring.GetSelectedUnitsCount
-local spGetSelectedUnitsSorted		= Spring.GetSelectedUnitsSorted
 local spGetUnitTeam					= Spring.GetUnitTeam
 local spLoadCmdColorsConfig			= Spring.LoadCmdColorsConfig
 local spGetUnitDirection			= Spring.GetUnitDirection
-local spGetCameraPosition			= Spring.GetCameraPosition
-local spGetUnitViewPosition			= Spring.GetUnitViewPosition
 local spGetUnitDefID				= Spring.GetUnitDefID
 local spIsGUIHidden					= Spring.IsGUIHidden
 local spGetTeamColor				= Spring.GetTeamColor
-local spGetUnitHealth 				= Spring.GetUnitHealth
-local spGetUnitIsCloaked			= Spring.GetUnitIsCloaked
-local spUnitInView                  = Spring.IsUnitInView
 local spIsUnitVisible				= Spring.IsUnitVisible
 
 --------------------------------------------------------------------------------

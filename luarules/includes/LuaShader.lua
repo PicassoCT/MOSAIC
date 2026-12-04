@@ -1,7 +1,5 @@
-local UNIFORM_TYPE_MIXED        = 0 -- includes arrays; float or int
 local UNIFORM_TYPE_INT          = 1 -- includes arrays
 local UNIFORM_TYPE_FLOAT        = 2 -- includes arrays
-local UNIFORM_TYPE_FLOAT_MATRIX = 3
 
 local glGetUniformLocation = gl.GetUniformLocation
 local glUseShader = gl.UseShader

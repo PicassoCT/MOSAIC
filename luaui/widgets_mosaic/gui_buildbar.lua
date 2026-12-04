@@ -16,7 +16,6 @@ end
 -------------------------------------------------------------------------------
 -------------------------------------------------------------------------------
 
-local WhiteStr   = "\255\255\255\255"
 local GreyStr    = "\255\210\210\210"
 local GreenStr   = "\255\092\255\092"
 local BlueStr    = "\255\170\170\255"
@@ -88,9 +87,7 @@ for id, def in pairs(UnitDefs) do
 end
 
 -- a nice blur shader
-local useBlurShader   = false   -- it has a fallback, if the gfx don't support glsl
 local blured          = false
-local blurFullscreen  = function() return end
 
 local bgcorner		= "LuaUi/images/bgcorner.png"
 local repeatPic		= ":lr64,64:LuaUi/images/repeat.png"
@@ -198,8 +195,6 @@ local DrawUnitCommands  = Spring.DrawUnitCommands
 local GetSelectedUnits  = Spring.GetSelectedUnits
 local GetFullBuildQueue = Spring.GetFullBuildQueue
 local GetUnitIsBuilding = Spring.GetUnitIsBuilding
-local glText      = gl.Text
-local glRect      = gl.Rect
 local glShape     = gl.Shape
 local glColor     = gl.Color
 local glTexture   = gl.Texture

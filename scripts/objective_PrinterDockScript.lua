@@ -248,7 +248,6 @@ function GenerateContainerShipSlices()
   local bridgeEnd   = params.bridgeSlices or 6
   local scaleX      = params.scaleX or sliceStepHeight
   local scaleZ      = params.scaleZ or sliceStepHeight
-  local offsetScale = 15
   local Print       = {}
 
   for s = 1, slices do

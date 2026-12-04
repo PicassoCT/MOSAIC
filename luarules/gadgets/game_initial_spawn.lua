@@ -38,9 +38,7 @@ if gadgetHandler:IsSyncedCode() then
     local spGetTeamInfo = Spring.GetTeamInfo
     local spGetTeamRulesParam = Spring.GetTeamRulesParam
     local spSetTeamRulesParam = Spring.SetTeamRulesParam
-    local spGetTeamStartPosition = Spring.GetTeamStartPosition
     local spGetAllyTeamStartBox = Spring.GetAllyTeamStartBox
-    local spCreateUnit = Spring.CreateUnit
     local spGetGroundHeight = Spring.GetGroundHeight
 
     ----------------------------------------------------------------

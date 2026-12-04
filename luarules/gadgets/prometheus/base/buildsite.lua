@@ -70,8 +70,6 @@ local GetGroundHeight = Spring.GetGroundHeight
 local GetTeamUnits = Spring.GetTeamUnits
 local TestBuildOrder = Spring.TestBuildOrder
 
-local strFind = string.find
-local strSub = string.sub
 
 local MAP_SIZE_X = Game.mapSizeX
 local MAP_SIZE_Z = Game.mapSizeZ

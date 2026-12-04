@@ -296,20 +296,6 @@ local function IndexWrappedTable(t,i)
   return v;
 end
 
-local function HasSubFunctions(t)
-  if (not istable(t)) then
-    return true
-  end
-  for i,v in pairs(t) do
-    if (isfunc(v)) then
-      return true
-    elseif (isindexable(v)) then
-      local r = HasSubFunctions(v)
-      if (r) then return true end
-    end
-  end
-  return false
-end
 
 local function IndexWrappedLink(link,i)
   local t = link()

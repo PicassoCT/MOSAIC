@@ -26,7 +26,6 @@ if (gadgetHandler:IsSyncedCode()) then
     local UnitID = 1
     local Heat = 2
     local disDance = 7
-    local STATE_STARTED = "STARTED"
     local STATE_ENDED = "ENDED"
     local GameConfig = getGameConfig()
     local fireDamagePerFrame = GameConfig.military.fire.damagePerFrame

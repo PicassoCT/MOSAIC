@@ -1397,7 +1397,6 @@ local glTranslate    = gl.Translate
 local glRotate       = gl.Rotate
 local glUnitShape    = gl.UnitShape
 local glPopMatrix    = gl.PopMatrix
-local glText         = gl.Text
 local glCulling		 = gl.Culling
 local glPushAttrib   = gl.PushAttrib
 local glPopAttrib    = gl.PopAttrib

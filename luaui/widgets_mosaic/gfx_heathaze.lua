@@ -15,16 +15,13 @@ end
 local heatShader
 local vsx, vsy = Spring.GetViewGeometry()
 local shaderFilePath = "luaui/widgets_mosaic/shaders/"
-local noisetextureFilePath = ":l:luaui/images/noisetextures/rgbnoise.png"
 local DAYLENGTH = 28800
 local screenTex = nil
 local heatHazeStrength = 0.0
 local depthTexture = "$map_gbuffer_zvaltex"
-local normalTexture = "$map_gbuffer_normtex"
 local noiseTexture = ":l:luaui/images/noisetextures/rgbnoise.png"
 local boolIsMapNameOverride = false
 local boolRainyArea = false
-local glRenderToTexture      = gl.RenderToTexture
 local glTexture = gl.Texture
 local glUniform = gl.Uniform
 local glCopyToTexture = gl.CopyToTexture

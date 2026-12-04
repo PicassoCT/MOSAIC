@@ -204,40 +204,6 @@ local function adj_grid_nodes(i, j)
     return nodes
 end
 
-local function AddWaypointPerUnit(id)
-local x, y, z = GetUnitPosition(id)
-    if x and x ~= 0 then
-        -- Add a waypoint right there
-        local i, j = world2grid(x, z)
-        if not grid or not grid[i] or not grid[i][j] then return end
-
-        if grid[i][j].valid == nil then
-            grid[i][j].valid = true
-            local gx, gy, gz = grid2world(i, j)
-            grid[i][j].waypoint = AddWaypoint(gx, gy, gz)
-        end
-        teamStartPosition[t] = GetNearestWaypoint2D(x, z) 
-        -- Add also the surrounding waypoints, to avoid failures in
-        -- TestMoveOrder() due to the already built HQ
-        local neighs = adj_grid_nodes(i, j)
-        for _, neigh in ipairs(neighs) do
-            if grid[neigh[1]][neigh[2]].valid == nil then
-                grid[neigh[1]][neigh[2]].valid = true
-                local gx, gy, gz = grid2world(neigh[1], neigh[2])
-                grid[neigh[1]][neigh[2]].waypoint = AddWaypoint(gx, gy, gz)
-                AddConnection(grid[i][j].waypoint,
-                              grid[neigh[1]][neigh[2]].waypoint)
-                -- Add the adjacent grid nodes to the parsing queue
-                local candidates = adj_grid_nodes(neigh[1], neigh[2])
-                for _, c in ipairs(candidates) do
-                    if grid[c[1]][c[2]].valid == nil then
-                        parse_queue[#parse_queue + 1] = c
-                    end
-                end
-            end
-        end
-    end
-end
 
 -- This calculates the set of waypoints which are
 --  1) owned by allies
@@ -416,31 +382,6 @@ end
 -- Called everytime a waypoint changes owner.
 -- A waypoint changes owner when compared to previous update,
 -- a different allyteam now possesses ALL units near the waypoint.
-local function WaypointOwnerChange(waypoint, newOwner)
-    local oldOwner = waypoint.owner
-    waypoint.owner = newOwner
-
-    Log("WaypointOwnerChange ", waypoint.x, ", ", waypoint.z, ": ",
-        (oldOwner or "neutral"), " -> ", (newOwner or "neutral"))
-
-    if (oldOwner ~= nil) then
-        -- invalidate cache for oldOwner
-        for t,at in pairs(teamToAllyteam) do
-            if (at == oldOwner) then
-                frontlineCache[t] = nil
-            end
-        end
-    end
-
-    if (newOwner ~= nil) then
-        -- invalidate cache for newOwner
-        for t,at in pairs(teamToAllyteam) do
-            if (at == newOwner) then
-                frontlineCache[t] = nil
-            end
-        end
-    end
-end
 
 local function grid2world(i, j)
     local x, z = (i - 0.5) * WAYPOINT_RADIUS, (j - 0.5) * WAYPOINT_RADIUS

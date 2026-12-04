@@ -1,4 +1,3 @@
-local versionNumber = "2.03"
 
 function widget:GetInfo()
     return 
@@ -17,7 +16,6 @@ end
 
 local raidIconDefID = nil
 local snipeIconDefID = nil
-local houseRaidIconMap = {}
 local houseTypeTable = {}
 local spTraceScreenRay = Spring.TraceScreenRay
 local spIsAboveMiniMap = Spring.IsAboveMiniMap

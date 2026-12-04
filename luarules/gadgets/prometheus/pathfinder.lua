@@ -157,7 +157,6 @@ local GetUnitDefID = Spring.GetUnitDefID
 
 
 local function DoGiveOrdersToUnit(previous, target, unitID, cmd, minMaxSpeed, spread)
-    local CMD_SET_WANTED_MAX_SPEED = CMD.SET_WANTED_MAX_SPEED 
     if spread then
         local dx = math.random() * spread * 2 - spread
         local dz = math.random() * spread * 2 - spread

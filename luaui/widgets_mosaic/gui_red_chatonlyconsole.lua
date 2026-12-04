@@ -32,17 +32,12 @@ local slen = string.len
 local ssub = string.sub
 local sgsub = string.gsub
 local sfind = string.find
-local sformat = string.format
 local schar = string.char
 local sgsub = string.gsub
-local mfloor = math.floor
-local sbyte = string.byte
 local sreverse = string.reverse
-local mmax = math.max
 local sGetPlayerRoster = Spring.GetPlayerRoster
 local sGetTeamColor = Spring.GetTeamColor
 local sGetMyAllyTeamID = Spring.GetMyAllyTeamID
-local sGetModKeyState = Spring.GetModKeyState
 local spPlaySoundFile = Spring.PlaySoundFile
 local sGetMyPlayerID = Spring.GetMyPlayerID
 
@@ -140,7 +135,6 @@ local function AutoResizeObjects() --autoresize v2
 	if ((lx ~= vsx) or (ly ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 		local scale = vsy/ly
-		local skippedobjects = {}
 		for i=1,#objects do
 			local o = objects[i]
 			local adjust = 0

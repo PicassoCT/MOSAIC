@@ -27,16 +27,8 @@ local screenHeight = 520-bgMargin-bgMargin
 local screenWidth = 1050-bgMargin-bgMargin
 
 local spIsGUIHidden = Spring.IsGUIHidden
-local showHelp = false
 
-local glColor = gl.Color
-local glLineWidth = gl.LineWidth
-local glPolygonMode = gl.PolygonMode
-local glRect = gl.Rect
-local glText = gl.Text
-local glShape = gl.Shape
 
-local bgColorMultiplier = 0
 
 local glCreateList = gl.CreateList
 local glCallList = gl.CallList
@@ -47,9 +39,6 @@ local glPushMatrix = gl.PushMatrix
 local glTranslate = gl.Translate
 local glScale = gl.Scale
 
-local GL_FILL = GL.FILL
-local GL_FRONT_AND_BACK = GL.FRONT_AND_BACK
-local GL_LINE_STRIP = GL.LINE_STRIP
 
 local widgetScale = 1
 
@@ -118,7 +107,6 @@ local function DrawRectRound(px,py,sx,sy,cs, tl,tr,br,bl, c1,c2)
 	gl.Vertex(sx-cs, sy-cs, 0)
 	gl.Vertex(sx, sy-cs, 0)
 
-	local offset = 0.15		-- texture offset, because else gaps could show
 
 	-- bottom left
 	if c2 then

@@ -274,7 +274,6 @@ local lm,_,gm,_,um,_,sm,_ = spGetLuaMemUsage()
 local allOverTime = 0
 local allOverTimeSec = 0 -- currently unused
 local allOverSpace = 0
-local totalSpace = {}
 
 local sortedList = {}
 local function SortFunc(a,b)

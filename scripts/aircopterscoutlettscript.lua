@@ -5,7 +5,6 @@ uprotor = piece "uprotor"
 lowrotor = piece "lowrotor"
 center = piece "Scoutlett"
 
-local SIG_SCOUTLET = 2
 
 function script.Create()    
 end

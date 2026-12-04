@@ -27,8 +27,6 @@ local autofocusFocalLength = 0.03		-- Autofocus Focal Length
 -----------------------------------------------------------------
 
 local spGetCameraPosition   = Spring.GetCameraPosition
-local spGetMouseState       = Spring.GetMouseState
-local spTraceScreenRay      = Spring.TraceScreenRay
 local diag = math.diag
 
 local glCopyToTexture = gl.CopyToTexture
@@ -44,10 +42,7 @@ local glUniform = gl.Uniform
 local glUniformInt = gl.UniformInt
 local glUniformMatrix = gl.UniformMatrix
 
-local GL_DEPTH_COMPONENT   = 0x1902
-local GL_DEPTH_COMPONENT16 = 0x81A5
 local GL_DEPTH_COMPONENT24 = 0x81A6
-local GL_DEPTH_COMPONENT32 = 0x81A7
 
 local GL_COLOR_ATTACHMENT0_EXT = 0x8CE0
 local GL_COLOR_ATTACHMENT1_EXT = 0x8CE1

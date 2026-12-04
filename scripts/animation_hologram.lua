@@ -33,10 +33,6 @@ handr = piece "handr"
 handl = piece "handl"
 ball = piece "ball"
 
-local AMBUSHLOADTIME = 30000
-local AMBUSHTIME = 9000
-local RELOADTIME = 900
-local COOLDOWNTIMER = 0
 DECOY_LIFETIME=25000
 Sleeper = 6
 tempsleep = 0
@@ -45,17 +41,14 @@ temphair = 1
 local tempclap = math.random(3, 12)
 local tempRand = 1
 local SIG_WALK = 1 -- signal for the walk animation thread
-local SIG_AIM = 2 -- signal for the weapon aiming thread
 local SIG_WHIR = 4
 local SIG_IDLE = 8
 local SIG_SWING = 16
 local SIG_HAIRWIND = 32
-local boolKill = false
 local SIG_ONTHEMOVE = 64
 local SIG_INCIRCLE = 128
 local SIG_TALKHEAD = 256
 local SIG_GESTE = 512
-local SIG_PEACE = 1024
 local SIG_HAIR = 2048
 Heading = 0
 boolANewAttack = true
@@ -1632,62 +1625,9 @@ function creaRandomValue(lowLimit, upLimit)
 end
 
 
-function hair_inwind()
-
-    SetSignalMask(SIG_HAIRWIND)
-    while (true) do
-        temphair = math.random(-19, 11)
-        Turn(tlhairup, x_axis, math.rad(temphair), 2)
-        temphair = math.random(-33, 1)
-        Turn(tlhairdown, x_axis, math.rad(temphair), 3)
-        Sleep(50)
-        WaitForTurn(tlhairup, x_axis)
-        WaitForTurn(tlhairdown, x_axis)
-    end
-end
 
 AttackCounter = 3000
 boolBladeWhirlStarted= false
-function bladewhirl_thread()
-	AttackCounter = 3000
-    --redo with sinking to knee
-	dirSign= randSign()
-	boolBladeWhirlStarted = true
-		Signal(SIG_WHIR)
-		SetSignalMask(SIG_WHIR)
-		while (AttackCounter > 0) do
-			Signal(SIG_WALK)
-			Signal(SIG_IDLE)
-		
-			Sleeper = (Sleeper % 11) + 1
-			AttackCounter = AttackCounter - 500
-		
-			if  Sleeper  == 1 then
-				jumper= math.random(1,3)
-				for k=1,jumper do
-					jumpAttack()
-				end
-			end
-			if Sleeper % 2 == 0 then
-				EmitSfx(tlHead, 1024)
-			end
-			rotateWhirl(dirSign)
-			
-			if  Sleeper == 10 then
-				backflip(0.25)
-			end
-			
-			Sleep(1)
-		end
-	-- if boolMove == true then
-		-- StartThread(walk)
-	-- else
-		-- StartThread(idle)
-	 -- end
-	legs_down()
-	boolBladeWhirlStarted= false
-
-end
 
 function backflip(speed)
 	moveFactor= 14

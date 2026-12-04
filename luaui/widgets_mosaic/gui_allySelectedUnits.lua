@@ -29,38 +29,27 @@ local abs					= math.abs
 
 local udefTab				= UnitDefs
 local spGetUnitDefID        = Spring.GetUnitDefID
-local spEcho                = Spring.Echo
-local spGetUnitPosition     = Spring.GetUnitPosition
 local spGetUnitBasePosition = Spring.GetUnitBasePosition
-local spGetMyPlayerID       = Spring.GetMyPlayerID
 local spGetPlayerInfo       = Spring.GetPlayerInfo
 local spGetLocalTeamID		= Spring.GetLocalTeamID
-local spGetUnitDefDimensions = Spring.GetUnitDefDimensions
 local spSelectUnitMap		= Spring.SelectUnitMap
 local spGetTeamColor 		= Spring.GetTeamColor
-local spGetGroundHeight 	= Spring.GetGroundHeight
 local spIsSphereInView  	= Spring.IsSphereInView
 local spGetSpectatingState	= Spring.GetSpectatingState
 local spGetGameSeconds		= Spring.GetGameSeconds
 local spIsGUIHidden			= Spring.IsGUIHidden
 local glColor               = gl.Color
 local glDepthTest           = gl.DepthTest
-local glUnitShape			= gl.UnitShape
 local glPopMatrix           = gl.PopMatrix
 local glPushMatrix          = gl.PushMatrix
 local glTranslate           = gl.Translate
-local glText                = gl.Text
 local glTexture             = gl.Texture
 local glTexRect             = gl.TexRect
-local glBillboard           = gl.Billboard
 local glLineWidth 			= gl.LineWidth
-local glBeginEnd			= gl.BeginEnd
 local glScale				= gl.Scale
-local glVertex              = gl.Vertex
 local glCallList   			= gl.CallList
 local glDrawListAtUnit      = gl.DrawListAtUnit
 
-local GL_LINE_LOOP			= GL.LINE_LOOP
 
 local spec = false
 local showGui = false
@@ -641,7 +630,6 @@ if showGui then
 		gl.Vertex(sx-cs, sy-cs, 0)
 		gl.Vertex(sx, sy-cs, 0)
 
-		local offset = 0.15		-- texture offset, because else gaps could show
 
 		-- bottom left
 		if c2 then

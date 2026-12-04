@@ -32,10 +32,6 @@ SIG_BREATH = 32
 SIG_UPGRADE = 64
 SIG_STOP = 128
 
-local boolAllreadyDead = false
-local boolAllreadyStarted = false
-local boolMurdered = true
-local mexID = -666
 
 function UpdateUnitPosition(ParentID, UnitID, attach)
     local px, py, pz, rx, ry, rz = Spring.GetUnitPiecePosDir(ParentID, attach)
@@ -184,7 +180,6 @@ function script.Activate() return 1 end
 function script.Deactivate() return 0 end
 
 boolLaunch = false
-function launchBuilding(delayTime) boolLaunch = true end
 
 -- Laun
 

@@ -188,12 +188,6 @@ local glDepthTest     = gl.DepthTest
 
 -- tiny perf improvement this way:
 local unitsUnitDefCache = {}
-function aGetUnitDefID(unitID)
-	if unitsUnitDefCache[unitID] == nil then
-		unitsUnitDefCache[unitID] = spGetUnitDefID(unitID)
-	end
-	return unitsUnitDefCache[unitID]
-end
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
     unitsUnitDefCache[unitID] = nil
 end

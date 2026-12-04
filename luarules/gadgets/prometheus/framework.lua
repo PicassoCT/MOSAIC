@@ -65,9 +65,6 @@ local function Warning(reason, detail)
     end
 end
 
-local function Error(...)
-	Spring.Log("C.R.A.I.G. framework", "error", table.concat{...})
-end
 
 
 if (gadgetHandler:IsSyncedCode()) then

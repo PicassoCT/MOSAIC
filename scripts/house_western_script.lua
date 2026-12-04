@@ -692,35 +692,6 @@ function getMaterialElementsContaingNotContaining(materialColourName, mustContai
     return resultTable
 end
 
-function searchElasticWithoutMaterial(forbiddenMaterial, ...)
-    local arg = arg;
-    if (not arg) then arg = {...} end
-    resulT = {}
-    for _, searchterm in pairs(arg) do
-        for k, v in pairs(TablesOfPiecesGroups) do
-            if string.find(string.lower(k), string.lower(searchterm)) and
-                string.find(string.lower(k), "sub") == nil and
-                string.find(string.lower(k), "_ncl1_") == nil then
-                boolContainsForbiddenWords = false
-                for nr, term in pairs(forbiddenMaterial) do
-                    if string.find(string.lower(k), string.lower(term)) then
-                        boolContainsForbiddenWords = true
-                    end              
-                end
-
-                if boolContainsForbiddenWords == true then break end
-
-                if TablesOfPiecesGroups[k] then
-                    for num, piecenum in pairs(TablesOfPiecesGroups[k]) do
-                        resulT[#resulT + 1] = piecenum
-                    end
-                end
-            end
-        end
-    end
-
-    return resulT
-end
 
 function buildDecorateGroundLvl()
     Sleep(1)

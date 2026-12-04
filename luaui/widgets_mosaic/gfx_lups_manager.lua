@@ -57,22 +57,8 @@ include("configs/lupsUnitFXs.lua")
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local function blendColor(c1,c2,mix)
-  if (mix>1) then mix=1 end
-  local mixInv = 1-mix
-  return {
-    c1[1]*mixInv + c2[1]*mix,
-    c1[2]*mixInv + c2[2]*mix,
-    c1[3]*mixInv + c2[3]*mix,
-    (c1[4] or 1)*mixInv + (c2[4] or 1)*mix
-  }
-end
 
 
-local function blend(a,b,mix)
-  if (mix>1) then mix=1 end
-  return a*(1-mix) + b*mix
-end
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -121,7 +107,6 @@ local min = math.min
 local max = math.max
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetUnitDefID       = Spring.GetUnitDefID
-local spGetUnitRulesParam  = Spring.GetUnitRulesParam
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -146,25 +131,6 @@ local function ClearFxs(unitID)
 end
 
 
-local function ClearFx(unitID, fxIDtoDel)
-  if (particleIDs[unitID]) then
-  local newTable = {}
-    for i=1,#particleIDs[unitID] do
-      local fxID = particleIDs[unitID][i]
-      if fxID == fxIDtoDel then 
-        Lups.RemoveParticles(fxID)
-      else 
-        newTable[#newTable+1] = fxID
-      end
-    end
-
-    if #newTable == 0 then 
-      particleIDs[unitID] = nil
-    else 
-      particleIDs[unitID] = newTable
-    end
-  end
-end
 
 
 local function AddFxs(unitID,fxID)

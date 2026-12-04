@@ -50,23 +50,18 @@ local spIsAABBInView		= Spring.IsAABBInView
 
 local glColor           = gl.Color
 local glScale           = gl.Scale
-local glText            = gl.Text
 local glPushMatrix      = gl.PushMatrix
 local glPopMatrix       = gl.PopMatrix
 local glTranslate       = gl.Translate
 local glBeginEnd        = gl.BeginEnd
 local glVertex          = gl.Vertex
-local glGetTextWidth	= gl.GetTextWidth
 local glBlending		= gl.Blending
 local glCallList		= gl.CallList
 local glDeleteList		= gl.DeleteList
 
 local glDepthTest       = gl.DepthTest
-local glAlphaTest       = gl.AlphaTest
-local glTexture         = gl.Texture
 local glRotate          = gl.Rotate
 
-local mapInfo = {}
 local mapInfoWidth = 400	-- minimum width
 local mapinfoList = {}
 

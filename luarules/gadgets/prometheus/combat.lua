@@ -29,8 +29,6 @@ local FEAR_THRESHOLD = 0.5 + (1.0 - 0.5) * math.random()
 local TAXI_ETA = 180.0
 
 -- speedups
-local CMD_FIGHT = CMD.FIGHT
-local CMD_MOVE = CMD.MOVE
 local sqrt, random, min, hugefloat = math.sqrt, math.random, math.min, math.huge
 local lower = string.lower
 local waypointMgr = gadget.waypointMgr
@@ -42,13 +40,11 @@ local GetUnitDefID      = Spring.GetUnitDefID
 local GetUnitRulesParam = Spring.GetUnitRulesParam
 local GetGroundHeight   = Spring.GetGroundHeight
 local GetTeamResources  = Spring.GetTeamResources
-local spGetUnitNearestEnemy = Spring.GetUnitNearestEnemy
 local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local FIRE_AT_WILL = "fireatwill"
 local RETURN_FIRE = "returnfire"
 local randVal = random(2,6)
 -- members
-local lastWaypoint = 0
 local units = {}
 local warheadDefID = UnitDefNames["physicspayload"].id
 local launcherDefID = UnitDefNames["launcher"].id
@@ -120,13 +116,6 @@ local function GiveOrdersToUnitArray(orig, target, unitArray, cmd, normal, sprea
     end
 end
 
-local function GiveOrdersToUnitMap(orig, target, unitMap, cmd, normal, spread)
-    local unitArray = {}
-    for u, _ in pairs(unitMap) do
-        unitArray[#unitArray + 1] = u
-    end
-    return GiveOrdersToUnitArray(orig, target, unitArray, cmd, normal, spread)
-end
 
 local function getEnemysAtTargetInRange(target, radius, myTeamID)
     local unitsAtTarget = Spring.GetUnitsInCylinder ( target.x, target.z,  radius)

@@ -51,12 +51,10 @@ local baseType             = 2               --0: off, 1: simple, 2: full
 
 local searchlightVertexCount       = 16          --roughly many vertices to use
 
-local searchlightAirLeadTime       = 2           --roughly how many seconds ahead the searchlight aims
 local searchlightGroundLeadTime    = 1           --roughly how many seconds ahead the searchlight aims
 
 local dayNightCycle        = true                --enables day/night cycle
 local startDayTime         = 0                   --start time, between 0 and 1; 0 = midnight, 0.5 = noon
-local secondsPerDay        = 960                --seconds per day
 
 local function getDayTime()
     local DAYLENGTH = 28800
@@ -106,12 +104,7 @@ local GetCameraPosition = Spring.GetCameraPosition
 local GetUnitTransporter = Spring.GetUnitTransporter
 local SendMessage = Spring.SendMessage
 
-local glMatrixMode = gl.MatrixMode
-local glLoadIdentity = gl.LoadIdentity
-local glPushMatrix = gl.PushMatrix
-local glPopMatrix = gl.PopMatrix
 local glColor = gl.Color
-local glRect = gl.Rect
 local glTranslate = gl.Translate
 local glBeginEnd = gl.BeginEnd
 local glVertex = gl.Vertex
@@ -120,17 +113,13 @@ local glDepthTest = gl.DepthTest
 local glBlending = gl.Blending
 
 local GL_TRIANGLE_FAN = GL.TRIANGLE_FAN
-local GL_PROJECTION = GL.PROJECTION
-local GL_MODELVIEW = GL.MODELVIEW
 local GL_FRONT_AND_BACK = GL.FRONT_AND_BACK
 local GL_FILL = GL.FILL
 local GL_POLYGON = GL.POLYGON
-local GL_SRC_COLOR = GL.SRC_COLOR
 local GL_DST_COLOR = GL.DST_COLOR
 local GL_SRC_ALPHA = GL.SRC_ALPHA
 local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 local GL_ONE = GL.ONE
-local GL_ZERO = GL.ZERO
 
 local RADIANS_PER_COBANGLE = math.pi / 32768
 
@@ -192,27 +181,6 @@ local function BeamVertices(baseX, baseZ, radius, ecc, heading, px, py, pz)
   BaseVertices(baseX, baseZ, radius, ecc, heading)
 end
 
-local function DrawNight()
-  glBlending(GL_ZERO, GL_SRC_COLOR)
-  
-  glMatrixMode(GL_PROJECTION)
-  glPushMatrix()
-  glLoadIdentity()
-  glMatrixMode(GL_MODELVIEW)
-  glPushMatrix()
-  glLoadIdentity()
-
-  glColor(currColor)
-  glRect(-1,1,1,-1)
-
-  glMatrixMode(GL_PROJECTION)
-  glPopMatrix()
-  glMatrixMode(GL_MODELVIEW)
-  glPopMatrix()
-  
-  glColor(1, 1, 1, 1)
-  glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-end
 
 local function DrawSearchlights(hours, minutes)
   if (searchlightVertexCount < 2) then return end

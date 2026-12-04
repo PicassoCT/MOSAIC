@@ -43,7 +43,6 @@ local glBeginEnd = gl.BeginEnd
 
 local spGetMouseState = Spring.GetMouseState
 local spGetActiveCommand = Spring.GetActiveCommand
-local spGetDefaultCommand = Spring.GetDefaultCommand
 local spGetModKeyState = Spring.GetModKeyState
 local spGetSpecState = Spring.GetSpectatingState
 local spGetMyTeamID = Spring.GetMyTeamID

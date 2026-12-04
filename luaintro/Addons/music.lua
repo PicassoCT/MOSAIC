@@ -30,12 +30,6 @@ local function playMusicFile()
 end
 
 local advertisementFiles = VFS.DirList("sounds/advertising/", "*.ogg")
-local function playAdvertisementFile()
-	if (#advertisementFiles > 0) then
-		index=math.random(1,#advertisementFiles)
-		playMusicStream(advertisementFiles[ index ])
-	end
-end
 
 local nextProgressStep = 0
 

@@ -31,7 +31,6 @@ local spGetMouseState      = Spring.GetMouseState
 local spGetMyPlayerID      = Spring.GetMyPlayerID
 local spGetMyTeamID        = Spring.GetMyTeamID
 local spGetPlayerInfo      = Spring.GetPlayerInfo
-local spGetSelectedUnits   = Spring.GetSelectedUnits
 local spGetTeamInfo        = Spring.GetTeamInfo
 local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local spGetUnitDefID       = Spring.GetUnitDefID

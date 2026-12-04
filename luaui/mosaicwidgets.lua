@@ -17,7 +17,6 @@ Spring.Echo("widgets.lua::Custom Widgethandler starts loading")
 
 local vfsInclude = VFS.Include
 local vfsGame = VFS.GAME
-local spSendCommands = Spring.SendCommands
 
 function pwl() -- ???  (print widget list)
   for k,v in ipairs(widgetHandler.widgets) do

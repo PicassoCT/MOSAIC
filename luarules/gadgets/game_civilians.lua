@@ -39,10 +39,8 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetGameFrame = Spring.GetGameFrame
 local spGetGroundHeight = Spring.GetGroundHeight
-local spGetUnitNearestAlly = Spring.GetUnitNearestAlly
 
 local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
-local spSetUnitNoSelect = Spring.SetUnitNoSelect
 local spRequestPath = Spring.RequestPath
 local spCreateUnit = Spring.CreateUnit
 local spDestroyUnit = Spring.DestroyUnit
@@ -512,11 +510,6 @@ function checkResetTemporaryStopped(frame)
 end
 
 
-function setTemporaryStopped(busId)
-    if not GG.CivilianTable[busId] or spGetUnitTeam(busId)~=gaiaTeamID then return end
-    setSpeedEnv(busId, 0.0)
-    temporaryStoppedTilFrame[busId] = spGetGameFrame() + 3 * 30
-end
 
 function checkReSpawnPopulation()
     counter = 0
@@ -1041,9 +1034,6 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
   return boolDone, frame + 30, persPack
 end
 
-function displayConversationTextAt(idA, idB)
-    civilianLife:Conversation(idA,idB,20*30)
-end
 
 function getUnitNearestTalkableAlly(id)
     -- Build a dense numeric array explicitly. foreach() may preserve holes from

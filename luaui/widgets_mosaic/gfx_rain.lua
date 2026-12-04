@@ -43,54 +43,24 @@ local DAYLENGTH             = 28800
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local GL_MODELVIEW           = GL.MODELVIEW
-local GL_NEAREST             = GL.NEAREST
-local GL_ONE                 = GL.ONE
 local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
-local GL_PROJECTION          = GL.PROJECTION
-local GL_QUADS               = GL.QUADS
 local GL_SRC_ALPHA           = GL.SRC_ALPHA
-local glBeginEnd             = gl.BeginEnd
 local glBlending             = gl.Blending
-local glCallList             = gl.CallList
-local glClear                = gl.Clear
-local glColor                = gl.Color
-local glColorMask            = gl.ColorMask
 local glCopyToTexture        = gl.CopyToTexture
-local glCreateList           = gl.CreateList
 local glCreateShader         = gl.CreateShader
 local glCreateTexture        = gl.CreateTexture
-local glDeleteShader         = gl.DeleteShader
 local glDeleteTexture        = gl.DeleteTexture
-local glDepthMask            = gl.DepthMask
-local glDepthTest            = gl.DepthTest
-local glGetMatrixData        = gl.GetMatrixData
 local glGetShaderLog         = gl.GetShaderLog
 local glGetUniformLocation   = gl.GetUniformLocation
-local glGetViewSizes         = gl.GetViewSizes
-local glLoadIdentity         = gl.LoadIdentity
-local glLoadMatrix           = gl.LoadMatrix
-local glMatrixMode           = gl.MatrixMode
-local glMultiTexCoord        = gl.MultiTexCoord
-local glPopMatrix            = gl.PopMatrix
-local glPushMatrix           = gl.PushMatrix
 local glRenderToTexture      = gl.RenderToTexture
-local glResetMatrices        = gl.ResetMatrices
 local glResetState           = gl.ResetState
-local glTexCoord             = gl.TexCoord
 local glTexture              = gl.Texture
 local glTexRect              = gl.TexRect
-local glRect                 = gl.Rect
 local glUniform              = gl.Uniform
 local glUniformMatrix        = gl.UniformMatrix
 local glUseShader            = gl.UseShader
-local glVertex               = gl.Vertex
-local glTranslate            = gl.Translate
 local spGetCameraPosition    = Spring.GetCameraPosition
-local spGetCameraVectors     = Spring.GetCameraVectors
-local spGetWind              = Spring.GetWind
 local time                   = Spring.GetGameSeconds
-local spGetDrawFrame         = Spring.GetDrawFrame
 local spGetCameraDirection   = Spring.GetCameraDirection
 local eyex,eyey,eyez         = 0,0,0
 
@@ -98,7 +68,6 @@ local eyex,eyey,eyez         = 0,0,0
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 -- Variables
-local boolRainActive = false
 local pausedTime = 0
 local lastFrametime = Spring.GetTimer()
 local mapDepthTex = nil
@@ -111,15 +80,8 @@ local raincanvastex = nil
 local depthCopyTex= nil
 local startOsClock
 
-local shaderMaxLightSrcLoc
-local shaderLightSourcescLoc  = {}
 local cityCenterLoc
 local boolRainyArea = nil
-local maxLightSources = 20
-local rainChangeIntervalSeconds = 90
-local lightSourceIndex = 0
-local shaderLightSources = {} --TODO Needs a transfer function from worldspace to screenspace / Scrap the whole idea?
-local canvasRainTextureID = 0
 local vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
 local rainPicPath                   = ":i256,256:luaui/images/snow/rain5.png"
 local rainDroplettextureFilePath    = ":i256,256:luaui/images/snow/rain_droplets.png"
@@ -129,16 +91,9 @@ local diffTime = 0
 local uniformViewPrjInv
 local uniformViewInv
 local uniformViewProjection
-local GL_DEPTH_BITS = 0x0D56
 local GL_DEPTH_COMPONENT   = 0x1902
-local GL_DEPTH_COMPONENT16 = 0x81A5
-local GL_DEPTH_COMPONENT24 = 0x81A6
-local GL_DEPTH_COMPONENT32 = 0x81A7
 
 local GL_RGB8_SNORM = 0x8F96
-local GL_RGBA8 = 0x8058
-local GL_FUNC_ADD = 0x8006
-local GL_FUNC_REVERSE_SUBTRACT = 0x800B
 
 local timePercentLoc
 local reflectionDebugLoc
@@ -179,7 +134,6 @@ local uniformSunColor
 local uniformSkyColor
 local uniformSunPos
 local uniformEyePos
-local unformEyeDirection
 local uniformProjection
 local uniformTime
 local uniformViewPortSize
@@ -193,8 +147,6 @@ local raincanvastexIndex    = 6
 local noisetexIndex         = 7
 local raintexIndex          = 8
 local dephtCopyTexIndex     = 9
-local emitmaptexIndex       = 10
-local emitunittexIndex      = 11
 local eyePos = {spGetCameraPosition()}
 local eyeDir = {spGetCameraDirection()}
 -- /rainreflection on isolates wet-surface reflections and temporarily forces rain.
@@ -454,19 +406,6 @@ local function isRaining()
     return dayNr % 3 < 1.0 and (hours > 18 or hours < 7)
 end
 
-local function split(self, delimiter)
-  local result = { }
-  local from  = 1
-
-  local delim_from, delim_to = string.find( self, delimiter, from  )
-  while delim_from do
-    table.insert( result, string.sub( self, from , delim_from-1 ) )
-    from  = delim_to + 1
-    delim_from, delim_to = string.find( self, delimiter, from  )
-  end
-  table.insert( result, string.sub( self, from  ) )
-  return result
-end
 local tresholdCrossValueStore = 0.0
 local function onTresholdCrossWriteToMapTexture()
     if math.abs(tresholdCrossValueStore - rainPercent) > 0.1 then

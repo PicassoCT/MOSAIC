@@ -61,7 +61,6 @@ local font2 = gl.LoadFont(fontfile2, fontfileSize*fontfileScale, fontfileOutline
 
 
 local useThickLeterring		= true
-local heightOffset			= 50
 local fontSize				= 18
 local fontShadow			= true		-- only shows if font has a white outline
 local shadowOpacity			= 0.35
@@ -97,7 +96,6 @@ local gaiaAllyTeamID
 local startTimer = Spring.GetTimer()
 
 local texName = LUAUI_DIRNAME .. 'images/highlight_strip.png'
-local texScale = 512
 
 
 local GetUnitTeam        		= Spring.GetUnitTeam
@@ -113,25 +111,8 @@ local GetCameraPosition  		= Spring.GetCameraPosition
 local GetUnitPosition    		= Spring.GetUnitPosition
 local GetFPS					= Spring.GetFPS
 
-local glPushMatrix      		= gl.PushMatrix
-local glPopMatrix       		= gl.PopMatrix
-local glDepthTest        		= gl.DepthTest
-local glAlphaTest        		= gl.AlphaTest
-local glColor            		= gl.Color
-local glText             		= gl.Text
 local glTranslate        		= gl.Translate
-local glBillboard        		= gl.Billboard
-local glDrawFuncAtUnit   		= gl.DrawFuncAtUnit
-local glDrawListAtUnit   		= gl.DrawListAtUnit
-local GL_GREATER     	 		= GL.GREATER
-local GL_SRC_ALPHA				= GL.SRC_ALPHA	
-local GL_ONE_MINUS_SRC_ALPHA	= GL.ONE_MINUS_SRC_ALPHA
-local glBlending          		= gl.Blending
-local glScale          			= gl.Scale
 
-local glCreateList				= gl.CreateList
-local glBeginEnd				= gl.BeginEnd
-local glDeleteList				= gl.DeleteList
 local glCallList				= gl.CallList
 
 --------------------------------------------------------------------------------

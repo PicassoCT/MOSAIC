@@ -384,12 +384,6 @@ function getInstanceCultureOrDefaultToo()
     return GG.InstanceCulture
 end
 
-function getModOptionCulture()
-    modOptions = Spring.GetModOptions()
-    setUnitFactor(modOptions)
-
-    return modOptions.culture
-end
 
 -- Configuration uses lowerCamelCase paths and explicit Frames/Ms/Seconds units.
 -- Chance = 0..1, Percent = 0..100, OneIn = inverse odds. Engine metal/energy
@@ -907,17 +901,6 @@ end
         return false
    end
 
-   function getPayloadTypes(UnitDefs)
-    local UnitDefNames = getUnitDefNames(UnitDefs)
-
-    typeTable = {
-        "biopayload",
-        "physicspayload",
-        "informationpayload",
-        "potemkinpayload"
-        }
-    return getTypeTable(UnitDefNames, typeTable)
-    end
 
  function getLoudLongRangeWeaponTypes(WeaponDefs)
     local names = {javelinrocket=true, mortar=true, orbitalrailgun=true,
@@ -1028,17 +1011,6 @@ end
         return getTypeTable(UnitDefNames, typeTable)        
     end  
 
-    function getBombTypeTable(UnitDefs)
-        local UnitDefNames = getUnitDefNames(UnitDefs)
-
-                typeTable = {
-                    "ground_turret_ssied",
-                    "air_copter_ssied", 
-                    "ground_truck_ssied"
-
-                }
-        return getTypeTable(UnitDefNames, typeTable)        
-    end
 	
 	function registerEmergency(x, z)
 		if not GG.EmergencyPositions then GG.EmergencyPositions = {} end
@@ -1197,15 +1169,6 @@ end
         return result
     end  
 
-    function getBlimpHologramTypes(UnitDefs)
-        local UnitDefNames = getUnitDefNames(UnitDefs)
-        return {
-                    [UnitDefNames["advertising_blimp_hologram"].id] = true,         
-                    [UnitDefNames["advertising_blimp_pornorama"].id] = true,
-                    [UnitDefNames["advertising_blimp_asian_hologram1"].id] = true,
-                    [UnitDefNames["advertising_blimp_asian_hologram2"].id] = true
-                }
-    end  
 
 
     function getHologramTypes(UnitDefs)
@@ -1252,24 +1215,6 @@ end
         Spring.SetUnitSensorRadius(unitID, "los" ,radius)
     end
 
-    function attachHologramToUnitPiece(unitID, holoDefID, pieceID)
-        id = createUnitAtUnit(Spring.GetUnitTeam(unitID), holoDefID, unitID)
-        Spring.UnitAttach(id,unitID, pieceID)
-        Spring.SetUnitAlwaysVisible(id, true)
-        Spring.SetUnitNeutral(id, true)
-        Spring.SetUnitNoSelect(id, true)
-        isblocking = false
-        isSolidObjectCollidable = false
-        isProjectileCollidable = false
-        isRaySegmentCollidable = false
-        crushable = false
-        blockEnemyPushing = false
-        blockHeightChanges = false
-        Spring.SetUnitBlocking(id, isblocking, isSolidObjectCollidable, isProjectileCollidable, isRaySegmentCollidable , crushable, blockEnemyPushing, blockHeightChanges ) 
-        Spring.SetUnitBlocking(unitID, isblocking, isSolidObjectCollidable, isProjectileCollidable, isRaySegmentCollidable, crushable, blockEnemyPushing, blockHeightChanges ) 
-        
-        return id
-    end
     
     
     function moveCtrlHologramToUnitPiece(parentID, holoDefID, pieceID, orientation, heightOffset)
@@ -1329,12 +1274,6 @@ end
         return false
     end
 
-    function getDeadObjectiveType(UnitDefs)
-        local UnitDefNames = getUnitDefNames(UnitDefs)
-        return {
-            [UnitDefNames["destroyedobjectiveicon"].id] = true,
-        }
-    end
 
     -- Mosaic specific functions
     -- > creates a table from names to check unittypes against
@@ -1776,9 +1715,6 @@ end
                 return LimitedHouseTypes
             end
 
-            function getWesternUnitTypeMap(typeName, UnitDefs)
-                return getCultureUnitModelTypes("western", typeName, UnitDefs)
-            end
 
             function getHouseTypeIsInnerCityOnly(culture, UnitDefs)
                 if culture == nil then 
@@ -1985,12 +1921,6 @@ end
                 return results
             end
 
-            function getBaseTypeName(name)
-                if name:match("house") then return "house" end
-                if name:match("civilian") then return "civilian" end
-                if name:match("truck") then return "truck" end
-
-            end
 
             function getRaidStates()
                 return {
@@ -2093,11 +2023,6 @@ end
                 end
             end
 
-            function isTrackedPerson(id)
-                if doesUnitExistAlive(id) then
-                    return GG.TrackedPersons and GG.TrackedPersons[id]
-                end
-            end
 
         function isMapNameRainyOverride(mapName)
             mapName = string.lower(mapName)
@@ -2227,13 +2152,6 @@ end
                 return getTypeTable(UnitDefNames, typeTable)
             end
 
-            function getWildLifeTypes(UnitDefs)
-                local UnitDefNames = getUnitDefNames(UnitDefs)
-                return {
-                    [UnitDefNames["gullswarm"].id] = "air",
-                    [UnitDefNames["ravenswarm"].id] = "air"
-                }            
-            end
 
             function getMobileCivilianDefIDTypeTable(UnitDefs)
                 assert(UnitDefs)
@@ -2472,23 +2390,6 @@ end
                 return getTypeTable(UnitDefNames, typeTable)
             end
 
-            function getStreetDecorationTypeTable(UnitDefs)
-                local UnitDefNames = getUnitDefNames(UnitDefs)
-                UnitDefNames = getUnitDefNames(UnitDefs)
-                typeTable = {
-                    "tree_arab0",
-                    "tree_arab1",
-                    "innercitydeco_inter1",
-                    "innercitydeco_inter2",
-                    "innercitydeco_inter3",
-                    "innercitydeco_arab",
-                    "innercitydeco_western",
-                    "innercitydeco_arab",
-
-                }
-
-                return getTypeTable(UnitDefNames, typeTable)
-            end
 
             function setMaxHeightPosition(unitID)
                 window = 2048 / 2
@@ -2545,16 +2446,6 @@ end
                 return getTypeTable(UnitDefNames, typeTable), retTable
             end
 
-            function getAersolAffectableUnits(UnitDefs)
-                local UnitDefNames = getUnitDefNames(UnitDefs)
-
-                typeTable = mergeTables({}, getTypeUnitNameTable(getCultureName(), "truck",
-                UnitDefs))
-                typeTable = mergeTables(typeTable, getTypeUnitNameTable(getCultureName(),
-                "civilian", UnitDefs))
-
-                return getTypeTable(UnitDefNames, typeTable)
-            end
 
             function getAllLetters(TableOfPiecesGroups)
                 local result = {}
@@ -3012,9 +2903,6 @@ end
                 return nil
             end
 
-            function isPrayerTime(frame)
-                return getPrayerSlot(frame) ~= nil
-            end
 
             function getDayTime()
                 local DAYLENGTH = GG.GameConfig.game.dayLengthFrames
@@ -3078,44 +2966,6 @@ end
             end
 
                 -- > Creates a Eventstream Event bound to a Projectile
-            function createStreamEventProjectile(projectileID, func, framerate, persPack)
-                persPack.projectileID = projectileID
-                persPack.startFrame = Spring.GetGameFrame() + 1
-                persPack.functionToCall = func
-                -- echo("Creating Stream Event")
-
-                eventFunction = function(id, frame, persPack)
-                    nextFrame = frame + framerate
-                    if persPack then
-                        if projectileID then
-                            targetType = Spring.GetProjectileDefID(projectileID)
-
-                            if not targetType then
-                                --echo("Aborting eventstream cause projectile has died")
-                                return nil, nil
-                            end
-
-                            if not persPack.startFrame then
-                                persPack.startFrame = frame + 1
-
-                            end
-
-                            nextFrame = frame + framerate
-                        end
-                    end
-
-                    boolDoneFor, persPack = persPack.functionToCall(persPack)
-                    if boolDoneFor and boolDoneFor == true then
-                   --     echo("Aborting eventstream cause function signalled completness")
-                        return nil
-                    end
-
-                    return nextFrame, persPack
-                end
-
-                GG.EventStream:CreateEvent(eventFunction, persPack,
-                Spring.GetGameFrame() + 1)
-            end
 
             -- Compatibility entry point for safehouse traps and civilian recruitment.
             -- The gadget owns the lifecycle; no per-product icons or polling threads.
@@ -3126,41 +2976,6 @@ end
                 return false
             end
 
-            function createRewardEvent(teamid, returnOfInvestmentM, returnOfInvestmentE)
-
-                returnOfInvestmentM = returnOfInvestmentM or 100
-                returnOfInvestmentE = returnOfInvestmentE or 100
-
-                rewarderProcess = function(evtID, frame, persPack, startFrame)
-
-                    Spring.AddTeamResource(persPack.teamId, "metal",
-                        persPack.returnOfInvestmentM /
-                    persPack.rewardCycles)
-                    Spring.AddTeamResource(persPack.teamId, "energy",
-                        persPack.returnOfInvestmentE /
-                    persPack.rewardCycles)
-
-                    persPack.rewardCycleIndex = persPack.rewardCycleIndex + 1
-                    if persPack.rewardCycleIndex > persPack.rewardCycles then
-                        return nil, nil
-                    end
-
-                    return frame + 1000, persPack
-                end
-
-                persPack = {
-                    teamId = teamid,
-                    returnOfInvestmentM = returnOfInvestmentM,
-                    returnOfInvestmentE = returnOfInvestmentE,
-                    id = unitID,
-                    rewardCycles = 25,
-                    rewardCycleIndex = 0
-                }
-
-                GG.EventStream:CreateEvent(rewarderProcess, persPack,
-                Spring.GetGameFrame() + 1)
-
-            end
 
             -- EventStream Function
             function syncDecoyToAgent(evtID, frame, persPack, startFrame)
@@ -3530,25 +3345,6 @@ end
         GG.InheritanceTable[teamID][parent][childID] = true
     end
 
-    function transferHierarchy(teamID, originalID, copyID)
-        if not GG.InheritanceTable then initalizeInheritanceManagement() end
-
-        if  GG.InheritanceTable[teamID][originalID] then
-             GG.InheritanceTable[teamID][copyID] = GG.InheritanceTable[teamID][originalID] 
-             GG.InheritanceTable[teamID][originalID] = nil 
-        end
-
-        for team, dataSet in pairs(GG.InheritanceTable) do
-            for parent, children in pairs(dataSet) do
-                for child,_ in pairs(children) do
-                    if child == originalID then
-                        GG.InheritanceTable[team][parent][child] = nil
-                        GG.InheritanceTable[team][parent][copyID] = true
-                    end
-                end
-            end
-        end        
-    end
 
     function infectWanderlostNearby(GameConfig, AerosolTypes, aerosolAffectableUnits)
         local affected = GG.AerosolAffectedCivilians or {}
@@ -3862,15 +3658,6 @@ end
                 return UnitDefs[defID].name == "icon_cybercrime"
             end
 
-            function shiverAllAxis(unitID)
-                allPieces = Spring.GetUnitPieceList(unitID)
-                for i = 1, 3 do
-                    val = math.random(5, 15) 
-                     for p=1, #allPieces do
-                        Spin(p, i, val * randSign(), val) 
-                      end
-                end
-            end
 
           
             function stopShiver(unitID)
@@ -3903,16 +3690,6 @@ end
             end
 
 
-            function setWanderlostMoveGoal(unitID, gf)
-                x, z = getRefugeePoint((unitID% 4)+1)
-                if GG.innerCityCenter then 
-                    x,z = GG.innerCityCenter.x, GG.innerCityCenter.z 
-                end
-         
-
-                 sx,sz = spiralPoint(x, z, gf, Game.mapSizeX*0.1, 0.125)
-                 Command(unitID, "go", {x=sx, y= 0, z= sz})
-            end
 
             function getAerosolInfluencedStateMachine(unitID, UnitDefs, typeOfInfluence, center, ArmLeft, ArmRight, Head, status)
                 if typeOfInfluence=="tollwutox" or typeOfInfluence=="wanderlost" or typeOfInfluence=="depressol" then
@@ -3993,35 +3770,6 @@ end
                     end
                 end
 
-                function closeCombatAnimation(center, ArmLeft, ArmRight, Head)
-                    val = math.random(-95,-75)
-                    tP(ArmLeft, val,90, 0, 10)
-                    val = math.random(-95,-75)
-                    tP(ArmRight, val,-90, 0, 10)
-                    if maRa() then
-                        WTurn(center,x_axis, math.rad(10), 1.75)
-                    else
-                        Turn(center,x_axis, math.rad(10), 1.75)
-                        StartThread(headShake, 5, Head)
-                        Rest= 5*150
-                        Sleep(Rest)
-                    end
-                    tP(ArmLeft, -160,90, 0, 10)
-                    tP(ArmRight, -160,-90, 0, 10)
-                    WTurn(center,x_axis, math.rad(15), 0.75)
-                    WaitForTurns(ArmLeft,ArmRight, center)
-                    tP(ArmLeft, 0, 90, 0, 10)
-                    tP(ArmRight,0, -90, 0, 10)      
-                    StartThread(headShake, 3, Head)         
-                    WaitForTurns(ArmLeft,ArmRight, center)
-                    Turn(center,x_axis, math.rad(0), 45)
-                    WaitForTurns(ArmLeft,ArmRight, center)
-                    StartThread(headShake, 10, Head)
-                    val = math.random(-50,-35)
-                    tP(ArmLeft, val,90, 0, 10)
-                    val = math.random(-50,-35)
-                    tP(ArmRight, -40,-90, 0, 10)
-                end
 
                 -- >StartThread(dustCloudPostExplosion,unitID,1,600,50,0,1,0)
                 -- Draws a long lasting DustCloud
@@ -4110,10 +3858,6 @@ end
             end
         end
 
-        function unitTest(UnitDefs, UnitDefNames)
-            unitTestTypeTables(UnitDefs, UnitDefNames)
-            --TODO
-        end
 
         function unitTestTypeTables(UnitDefs, UnitDefNames)
             civilianTypeTable = getCivilianTypeTable(UnitDefs)
@@ -4231,27 +3975,12 @@ function returnIdleTokken()
      GG.CurrentIdleNr  = GG.CurrentIdleNr - 1
 end
                
-function getTODOTable(name)
-    --Spring.Echo("Table getter of name "..name.." is missing")
-    assert(true==false)
-end
 
 function TODO(task)
     Spring.Echo("TODO:"..task)
     assert(true == false)
 end
 
-function isCrossway(detailXHash, detailZHash, boolInnerCityBlock)
-    if detailZHash == 3 then
-        return true
-    end
-
-    if (detailXHash == 2 or detailXHash == 4) and (maRa() and boolInnerCityBlock) then
-        return true
-    end
-
-    return false
-end   
 
 --civilian will follow an operative ocassionally for a short time
 function instantParanoia(operative, radius, delayInMs, timeToFollowInMs, civilianWalkingTypeTable)

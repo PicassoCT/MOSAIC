@@ -69,8 +69,6 @@ local cos  = math.cos
 local sin  = math.sin
 local min  = math.min
 
-local spGetUnitLosState     = Spring.GetUnitLosState
-local spGetPositionLosState = Spring.GetPositionLosState
 local spGetUnitViewPosition = Spring.GetUnitViewPosition
 local spIsSphereInView      = Spring.IsSphereInView
 local spGetUnitRadius       = Spring.GetUnitRadius
@@ -85,10 +83,7 @@ local glPopMatrix   = gl.PopMatrix
 local glTranslate   = gl.Translate
 local glCallList    = gl.CallList
 local glRotate      = gl.Rotate
-local glColor       = gl.Color
 
-local glBeginEnd     = gl.BeginEnd
-local GL_QUADS       = GL.QUADS
 local glMultiTexCoord= gl.MultiTexCoord
 local glVertex       = gl.Vertex
 

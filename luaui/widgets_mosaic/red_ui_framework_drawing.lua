@@ -11,7 +11,6 @@ function widget:GetInfo()
 	}
 end
 
-local bgcornerSize = 8
 local bgcorner = ":l:LuaUI/images/bgcorner.png"
 	
 local TN = "Red_Drawing" --WG name for function list
@@ -29,11 +28,9 @@ local F = {} --function table
 local Todo = {} --function queue
 local StartList
 
-local glText = gl.Text
 local glTexture = gl.Texture
 local glColor = gl.Color
 local glRect = gl.Rect
-local glTexRect = gl.TexRect
 local glMatrixMode = gl.MatrixMode
 local glLoadIdentity = gl.LoadIdentity
 local glOrtho = gl.Ortho
@@ -41,7 +38,6 @@ local glTranslate = gl.Translate
 local glResetState = gl.ResetState
 local glResetMatrices = gl.ResetMatrices
 local glDepthTest = gl.DepthTest
-local glVertex = gl.Vertex
 local glBeginEnd = gl.BeginEnd
 local glCallList = gl.CallList
 local glDeleteList = gl.DeleteList
@@ -55,8 +51,6 @@ local GL_ONE_MINUS_SRC_ALPHA   = GL.ONE_MINUS_SRC_ALPHA
 local GL_SRC_ALPHA             = GL.SRC_ALPHA
 local glBlending               = gl.Blending
 
-local GL_LINE_LOOP = GL.LINE_LOOP
-local GL_COLOR_BUFFER_BIT = GL.COLOR_BUFFER_BIT
 local GL_PROJECTION = GL.PROJECTION
 local GL_MODELVIEW = GL.MODELVIEW
 
@@ -388,7 +382,6 @@ function widget:DrawScreen()
 	end
 end
 
-local sec = 0
 function widget:Update(dt)
 	if chobbyInterface then return end
 	if (sIsGUIHidden()) then

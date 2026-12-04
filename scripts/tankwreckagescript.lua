@@ -15,7 +15,6 @@ myTeamID = Spring.GetUnitTeam(unitID)
 gaiaTeamID = Spring.GetGaiaTeamID()
 
 
-local spCEG = Spring.SpawnCEG
 
 explo = {}
 for i = 1, 7, 1 do

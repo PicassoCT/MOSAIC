@@ -60,10 +60,6 @@ local lightRadiusMult               = 0.5
 local lightStrengthMult             = 0.85
 
 -- tweak ui
-local buttonsize					= 18
-local rowgap						= 6
-local leftmargin					= 20
-local buttontab						= 200
 local vsx, vsy 						= gl.GetViewSizes()
 local tweakUiWidth, tweakUiHeight	= 240, 215
 local tweakUiPosX, tweakUiPosY		= 500, 550
@@ -76,20 +72,15 @@ local spGetPlayerInfo		= Spring.GetPlayerInfo
 local spGetTeamColor		= Spring.GetTeamColor
 local spIsSphereInView		= Spring.IsSphereInView
 local spGetCameraPosition	= Spring.GetCameraPosition
-local spGetCameraDirection	= Spring.GetCameraDirection
 local spIsGUIHidden         = Spring.IsGUIHidden
 
 local glCreateList			= gl.CreateList
-local glDeleteList			= gl.DeleteList
 local glCallList			= gl.CallList
 
 local floor					= math.floor
 local min					= math.min
 local diag					= math.diag
-local GL_QUADS				= GL.QUADS
 local clock					= os.clock
-local Button				= {}
-local Panel					= {}
 local alliedCursorsPos      = {}
 local prevCursorPos			= {}
 local alliedCursorsTime		= {}		-- for API purpose
@@ -105,8 +96,6 @@ local specList = {}
 local color
 local time,wx,wz,lastUpdateDiff,scale,iscale,fscale,wy --keep memory always allocated for these since they are referenced so frequently
 local notIdle = {}
-local sec = 0
-local updateTime = 2
 local playerPos = {}
 local camDistance, glScale
 
@@ -121,7 +110,6 @@ function widget:ViewResize(n_vsx,n_vsy)
 end
 
 function widget:TextCommand(command)
-    local mycommand = false
     if (string.find(command, "allycursorspecname") == 1  and  string.len(command) == 18) then showSpectatorName = not showSpectatorName end
 
     if (string.find(command, "allycursorplayername") == 1  and  string.len(command) == 20) then showPlayerName = not showPlayerName end

@@ -60,7 +60,6 @@ end
 
 --// locals
 
-local push = table.insert
 local pop  = table.remove
 local StrToLower = string.lower
 
@@ -69,17 +68,11 @@ local ipairs = ipairs
 local next   = next
 
 local spGetUnitRadius        = Spring.GetUnitRadius
-local spIsUnitVisible        = Spring.IsUnitVisible
 local spIsSphereInView       = Spring.IsSphereInView
-local spGetUnitLosState      = Spring.GetUnitLosState
-local spGetUnitViewPosition  = Spring.GetUnitViewPosition
-local spGetUnitDirection     = Spring.GetUnitDirection
-local spGetHeadingFromVector = Spring.GetHeadingFromVector
 local spGetUnitIsActive      = Spring.GetUnitIsActive
 local spGetUnitRulesParam    = Spring.GetUnitRulesParam
 local spGetGameFrame         = Spring.GetGameFrame
 local spGetFrameTimeOffset   = Spring.GetFrameTimeOffset
-local spGetUnitPieceList     = Spring.GetUnitPieceList
 local spGetSpectatingState   = Spring.GetSpectatingState
 local spGetLocalAllyTeamID   = Spring.GetLocalAllyTeamID
 local scGetReadAllyTeam      = Script.GetReadAllyTeam
@@ -89,11 +82,9 @@ local spGetUnitIsStunned     = Spring.GetUnitIsStunned
 local spGetProjectilePosition = Spring.GetProjectilePosition
 local spGetUnitHealth		 = Spring.GetUnitHealth
 
-local glUnitPieceMatrix = gl.UnitPieceMatrix
 local glPushMatrix      = gl.PushMatrix
 local glPopMatrix       = gl.PopMatrix
 local glTranslate       = gl.Translate
-local glRotate          = gl.Rotate
 local glScale           = gl.Scale
 local glBlending        = gl.Blending
 local glAlphaTest       = gl.AlphaTest
@@ -113,7 +104,6 @@ local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
 --// hardware capabilities
 local GL_VENDOR   = 0x1F00
 local GL_RENDERER = 0x1F01
-local GL_VERSION  = 0x1F02
 
 local glVendor   = gl.GetString(GL_VENDOR)
 local glRenderer = (gl.GetString(GL_RENDERER)):lower()
@@ -158,11 +148,6 @@ VFS.Include(HEADERS_DIRNAME .. 'nanoupdate.lua',nil,VFSMODE)
 
 --// load binary insert library
 VFS.Include(HEADERS_DIRNAME .. 'tablebin.lua')
-local flayer_comp = function( partA,partB )
-  return ( partA==partB )or
-         ( (partA.layer==partB.layer)and((partA.unit or -1)<(partB.unit or -1)) )or
-         ( partA.layer<partB.layer )
-end
 
 --// workaround for broken UnitDraw() callin
 local nilDispList
@@ -516,9 +501,6 @@ local function IsUnitPositionKnown(unitID)
 	return not Spring.Utilities.getMovetype(UnitDefs[unitDefID])
 end
 
-local function RadarDotCheck(unitID)
-	return true
-end
 
 local function Draw(extension,layer,water)
 	local FxLayer = RenderSequence[layer];
@@ -720,13 +702,6 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-local DrawWorldPreUnitVisibleFx
-local DrawWorldVisibleFx
-local DrawWorldReflectionVisibleFx
-local DrawWorldRefractionVisibleFx
-local DrawWorldShadowVisibleFx
-local DrawScreenEffectsVisibleFx
-local DrawInMiniMapVisibleFx
 
 local function UpdateAllyTeamStatus()
 	local spec, specFullView = spGetSpectatingState()

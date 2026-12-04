@@ -3,10 +3,6 @@ include "lib_mosaic.lua"
 include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 
-local hours  =0
-local minutes=0
-local seconds=0
-local percent=0
 
 local GameConfig = getGameConfig()
 local pieceID_NameMap = Spring.GetUnitPieceList(unitID)

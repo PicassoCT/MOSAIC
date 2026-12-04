@@ -39,7 +39,6 @@ local glDrawListAtUnit       = gl.DrawListAtUnit
 local glLineWidth            = gl.LineWidth
 local glPolygonOffset        = gl.PolygonOffset
 local glVertex               = gl.Vertex
-local spDiffTimers           = Spring.DiffTimers
 local spGetVisibleUnits      = Spring.GetVisibleUnits
 local spGetGroundNormal      = Spring.GetGroundNormal
 local spGetSelectedUnits     = Spring.GetSelectedUnits
@@ -48,10 +47,7 @@ local spGetTimer             = Spring.GetTimer
 local spGetUnitBasePosition  = Spring.GetUnitBasePosition
 local spGetUnitDefDimensions = Spring.GetUnitDefDimensions
 local spGetUnitDefID         = Spring.GetUnitDefID
-local spGetUnitRadius        = Spring.GetUnitRadius
 local spGetUnitTeam          = Spring.GetUnitTeam
-local spGetUnitViewPosition  = Spring.GetUnitViewPosition
-local spIsUnitSelected       = Spring.IsUnitSelected
 local spIsUnitVisible        = Spring.IsUnitVisible
 local spSendCommands         = Spring.SendCommands
 
@@ -267,7 +263,6 @@ function randSign()
 	if math.random(0,1)==1 then return -1 else return 1 end
 end
 
-local unitLastCommandGivenByPlayer={}
 --Table contains shifted TeamColors 
 -- -> [teamid][playerid] 	= color
 -- -> [teamid][playername] 	= color

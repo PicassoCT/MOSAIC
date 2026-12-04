@@ -45,16 +45,6 @@ if GG then GG.BoolDebug = lib_boolDebug end
 -- Section: Team Information Getters/Setters 
 -- ======================================================================================
 -- > get all EnemyTeams of a teamID 
-function getAllEnemyTeams(teamID, boolIncludeGaia)
-    gaiaTeamID = Spring.GetGaiaTeamID()
-
-    return foreach(Spring.GetTeamList(), function(tid)
-        if Spring.AreTeamsAllied(tid, teamID) == false and boolIncludeGaia ==
-            true or boolIncludeGaia == false and tid ~= gaiaTeamID then
-            return tid
-        end
-    end) or {}
-end
 
 
 
@@ -68,20 +58,6 @@ end
 
 
 -- > get all AITeams
-function getAITeams()
-    teamList = Spring.GetTeamList()
-    AiTeams = {}
-    for i=1, #teamList do
-        teamID = teamList[i]
-        _, leader, isDead, isAiTeam, side, allyTeam,  incomeMultiplier, customTeamKeys = Spring.GetTeamInfo(teamID)
-        if isAiTeam then
-            AiTeams[#AiTeams+1] = teamID
-        end
-
-    end
-
-    return AiTeams or {}
-end
 
 function getRandomPlayerName()
     T = Spring.GetPlayerList()
@@ -99,24 +75,8 @@ function getRandomPlayerName()
     return randDict(result)
 end
 
-function isPlayerUnit(id)
-    return Spring.GetUnitTeam(id) ~= Spring.GetGaiaTeamID()
-end
 
 -- > get all Player Units in a Range around a unit
-function isPlayerUnitNearby(unitID, range)
-    gaiaTeamID = Spring.GetGaiaTeamID()
-    T = getAllNearUnit(unitID, range)
-    if T then
-        T = foreach(T, function(id)
-            if Spring.GetUnitTeam(id) ~= gaiaTeamID then return id end
-        end)
-
-        if #T > 0 then return true, T end
-    end
-
-    return false
-end
 
 function IsEmpty(t)
     return t == nil or next(t) == nil
@@ -192,28 +152,8 @@ function isUnitEnemy(teamID, id)
 end
 
 -- > Removes Units of a Team from a table
-function removeUnitsOfTeam(TableOfUnits, teamid)
-    returnTable = {}
-    for i = 1, #TableOfUnits, 1 do
-        tid = Spring.GetUnitTeam(TableOfUnits[i])
-        if tid ~= teamid then
-            returnTable[#returnTable + 1] = TableOfUnits[i]
-        end
-    end
-    return returnTable
-end
 
 -- > Gets one Unit of one Type
-function getTeamUnitOfType(teamID, typeID)
-    allUnitsOfTeam = Spring.GetTeamUnits(eTeam)
-    local spGetUnitDefID = Spring.GetUnitDefID
-    for i = 1, #allUnitsOfTeam do
-        if spGetUnitDefID(allUnitsOfTeam[i]) == typeID then
-            return allUnitsOfTeam[i]
-        end
-    end
-
-end
 
 function getTeamSide(teamid)
     teamID, leader, isDead, isAiTeam, side, allyTeam, customTeamKeys, incomeMultiplier =
@@ -223,16 +163,8 @@ function getTeamSide(teamid)
 end
 
 -- > Grabs every Feature in a circle, filters out the featureID
-function getAllFeatureNearUnit(unitID, Range)
-    px, py, pz = Spring.GetUnitPosition(unitID)
-    return Spring.GetFeaturesInCylinder(px, pz, Range)
-end
 
 -- > Grabs every Unit in a circle, filters out the unitid
-function getAllNearPiece(unitID, Piece, Range)
-    px, py, pz = Spring.GetUnitPiecePosDir(unitID, Piece)
-    return getAllInCircle(px, pz, Range, unitID)
-end
 
 -- > Grabs every Unit in a circle, filters out the unitid
 function getAllNearUnit(unitID, Range, teamid)
@@ -262,22 +194,6 @@ end
 -- ======================================================================================
 
 -- > Attaches a Unit to a Piece near a Impact side
-function AttachUnitToPieceNearImpact(toAttachUnitID, AttackerID, px, py, pz,
-                                     range)
-    T = getAllInCircle(px, pz, range)
-    boolFirstMatch = false
-    foreach(T, function(id)
-        if Spring.GetUnitLastAttacker(id) == AttackerID then return id end
-    end, function(id)
-        if boolFirstMatch == true then return end
-
-        lastAttackedPiece = Spring.GetUnitLastAttackedPiece(id)
-        if lastAttackedPiece then
-            boolFirstMatch = true
-            Spring.UnitAttach(id, toAttachUnitID, lastAttackedPiece)
-        end
-    end)
-end
 
   function isNotNearOcean(x,z, Size)
     min, avg, max = getGroundHeigthGrid(x,z, Size)
@@ -320,20 +236,11 @@ end
 
 
 -- > Gets the MaxSpeed Of A unit
-function getMaxSpeed(unitID, UnitDefs)
-    uDefID = Spring.GetUnitDefID(unitID)
-    return UnitDefs[uDefID].speed
-end
 
 -- > resets the speed of a unit
 function reSetSpeed(unitID) setSpeedEnv(unitID, 1.0) end
 
 -- > returns a Units metal and energycosts
-function getUnitCost(id)
-    defID = Spring.GetUnitDefID(id)
-
-    return UnitDefs[defID].buildCostMetal, UnitDefs[defID].buildCostEnergy
-end
 
 -- > Sets the Speed of a Unit
 function setSpeedEnv(k, val)
@@ -420,9 +327,6 @@ function getPieceChain(hierarchy, startPiece, endPiece)
     return pieceChain
 end
 
-function randNVec()
-    return math.random(-100, 100)/100
-end
 
 function getPiecePosDir(unitID, Peace)
     px, py, pz, dx, dy, dz = Spring.GetUnitPiecePosDir(unitID, Peace)
@@ -657,59 +561,11 @@ function getCollideData(unitID)
 end
 
 -- > kill All Units near Pieces Volume
-function killAtPiece(unitID, piecename, selfd, reclaimed, sfxfunction)
-    px, py, pz = Spring.GetUnitPieceCollisionVolumeData(unitID, piecename)
-    tpx, tpy, tpz = Spring.GetUnitPiecePosDir(unitID, piecename)
-    if px and tpx then
-        size = square(px, py, pz)
-        if size then
-            T = getAllInCircle(tpx, tpz, size / 2, unitID)
-
-            if T and #T > 0 then
-
-                if sfxfunction then
-                    for i = 1, #T do
-                        ux, uy, uz = Spring.GetUnitPosition(T[i])
-                        sfxfunction(ux, uz, uz)
-                        Spring.DestroyUnit(T[i], selfd, reclaimed)
-                    end
-
-                else
-                    for i = 1, #T do
-                        Spring.DestroyUnit(T[i], selfd, reclaimed)
-                    end
-                end
-            end
-        end
-    end
-end
 
 -- >Returns a Unit from the Game without killing it
-function removeFromWorld(unit, offx, offy, offz)
-    hideUnit(unit)
 
-    -- TODO - keepStates in general and commandqueu
-    pox, poy, poz = Spring.GetUnitPosition(unit)
-    Spring.SetUnitAlwaysVisible(unit, false)
-    Spring.SetUnitBlocking(unit, false, false, false)
-    Spring.SetUnitNoSelect(unit, true)
-    Spring.MoveCtrl.Enable(unit, true)
-    if offx then Spring.SetUnitPosition(unit, offx, offy, offz) end
-end
-
-function getKeyFromValue(t, value)
-    for k, v in pairs(t) do if v == t then return k end end
-end
 
 -- >Removes a Unit from the Game without killing it
-function returnToWorld(unit, px, py, pz)
-    showUnit(unit)
-    Spring.MoveCtrl.Disable(unit)
-    if px then Spring.SetUnitPosition(unit, px, py, pz) end
-    Spring.SetUnitAlwaysVisible(unit, true)
-    Spring.SetUnitBlocking(unit, true, true, true)
-    Spring.SetUnitNoSelect(unit, false)
-end
 
 function assertValidPiece(id)
     pieceList = Spring.GetUnitPieceList(unitID)
@@ -790,10 +646,6 @@ function hideUnit(unit)
 end
 
 -- > GetDistanceNearestEnemy
-function distanceNearestEnemy(id)
-    ed = Spring.GetUnitNearestEnemy(id)
-    return distanceUnitToUnit(id, ed)
-end
 
 -- > returns the gh, the units heigth and wether the unit is underground
 function getGroundHeigthAtPiece(uID, pieceName)
@@ -822,39 +674,7 @@ function getInCircle(unitID, Range, teamid)
 end
 
 -- > Returns the nearest Enemy 
-function getNearestGroundEnemy(id, UnitDefs)
-    ed = Spring.GetUnitNearestEnemy(id)
-    if ed then
-        -- early out
-        eType = Spring.GetUnitDefID(ed)
 
-        if UnitDefs[eType].isAirUnit == false then return ed end
-        eTeam = Spring.GetUnitTeam(ed)
-        allUnitsOfTeam = Spring.GetTeamUnits(eTeam)
-        mindist = math.huge
-        foundUnit = nil
-        if Spring.GetUnitIsDead(id) == true or Spring.GetUnitIsDead(ed) == true then
-            return nil
-        end
-
-        foreach(allUnitsOfTeam, function(ied)
-            if ied ~= ed then
-                distUnit = distanceUnitToUnit(id, ied)
-                if distUnit and distUnit < mindist then
-                    if UnitDefs[Spring.GetUnitDefID(ied)].isAirUnit == false then
-                        mindist = distUnit
-                        foundUnit = ied
-                    end
-                end
-            end
-        end)
-        if Spring.ValidUnitID(foundUnit) == true then return foundUnit end
-    end
-end
-
-function  selectValue(boolVal, valA, valB)
-    return boolVal and valA or valB
-end
 
 
 
@@ -867,44 +687,8 @@ function getUnitPieceName(unitID, pieceNum)
 end
 
 -- > Returns a Map of Pieces and there Position in World Coords
-function getPiecePositionMap(id)
-
-    dpiecesTable = Spring.GetUnitPieceMap(id)
-    ux, uy, uz = Spring.GetUnitPosition(id)
-    tpiecesTable = {}
-    i = 1
-    for k, v in pairs(dpiecesTable) do
-        x, y, z = Spring.GetUnitPiecePosDir(id, v)
-        tpiecesTable[i] = {}
-        tpiecesTable[i].pid = v
-        tpiecesTable[i].x = x or ux
-        tpiecesTable[i].y = y or uy
-        tpiecesTable[i].z = z or uz
-        i = i + 1
-    end
-    return tpiecesTable
-end
 
 -- > returns a table of all unitnames a unit can build
-function getUnitCanBuild(unitName, closedT)
-    closedTable = closedT or {}
-    unitDef = {}
-    if type(unitName) == "string" and UnitDefNames then
-        unitDef = UnitDefNames[unitName]
-    else
-        unitDef = UnitDefs[unitName]
-    end
-
-    T = {}
-    if unitDef.isFactory or unitDef.isBuilder and unitDef.buildOptions then
-        for i = 1, #unitDef.buildOptions do
-            local buildID = UnitDefs[unitDef.buildOptions[i]].id
-            T[#T + 1] = buildID
-        end
-    end
-    closedTable[unitDef.id] = true
-    return T, closedTable
-end
 
 -- >Stuns a Unit
 function stunUnit(k, seconds)
@@ -961,16 +745,6 @@ function turnUnitPieceToUnit(id, p, target, speed)
 end
 
 
-function moveCtrlUnitToUnit(id, target)
-    Spring.MoveCtrl.Enable(id, true)
-    x, y, z = Spring.GetUnitPosition(target)
-
-    if x then
-        Spring.MoveCtrl.SetPosition(id, x, y, z)
-        return true
-    end
-    return false
-end
 
 function moveUnitToUnitGrounded(id, target, ox, oy, oz)
     ox, oy, oz = ox or 0, oy or 0, oz or 0
@@ -983,25 +757,6 @@ function moveUnitToUnitGrounded(id, target, ox, oy, oz)
     return false
 end
 
-function moveUnitToUnitPiece(id, target, Name)
-    pieceID = Name
-    if type(Name) == "string" then
-        listOfPieces = Spring.GetUnitPieceMap(target)
-        if not listOfPieces[Name] then
-            echo("Unit " .. UnitDefs[Spring.GetUnitDefID(target)].name ..
-                     " has no piece called " .. Name);
-            return false;
-        end
-        pieceID = listOfPieces[Name]
-    end
-
-    x, y, z = Spring.GetUnitPiecePosDir(target, pieceID)
-    if x then
-        Spring.SetUnitPosition(id, x, y, z)
-        return true
-    end
-    return false
-end
 
 function getProjectilesAroundUnit(unitID, dist)
     x,y,z = Spring.GetUnitPosition(unitID)
@@ -1021,12 +776,6 @@ function transferUnitTeam(id, targetTeam)
 end
 
 -- > Create a Unit at Piece of another Unit
-function createUnitAtPiece(id, typeID, Piece, team)
-    x, y, z, _, _, _ = Spring.GetUnitPiecePosDir(id, Piece)
-    teamID = team or Spring.GetUnitTeam(id)
-    return Spring.CreateUnit(typeID, x, y, z, math.ceil(math.random(0, 3)),
-                             teamID)
-end
 
 -- > Create a Unit at another Unit
 function createUnitAtUnit(teamID, typeID, otherID, ox, oy, oz, orientation, parentID)
@@ -1046,55 +795,10 @@ function createUnitAtUnit(teamID, typeID, otherID, ox, oy, oz, orientation, pare
     end
 end
 
-function createUnitAtFeature(teamID, typeID, featureID, ox, oy, oz)
-    x, y, z, _, _, _ = Spring.GetFeaturePosition(featureID)
-    return Spring.CreateUnit(typeID, x + ox, y + oy, z + oz,
-                             math.ceil(math.random(0, 3)), teamID)
-end
 
 -- > Transforms a selected unit into another type
-function transformUnitInto(oldID, unitType, setVel, boolKill, parentID,
-                           overWriteID)
-    x, y, z = Spring.GetUnitPosition(oldID)
-    teamID = Spring.GetUnitTeam(oldID)
-    vx, vy, vz, vl = Spring.GetUnitVelocity(oldID)
-    rotx, roty, rotz = Spring.GetUnitRotation(oldID)
-    currHp, oldMaxHp = Spring.GetUnitHealth(oldID)
-
-    facing = Spring.GetUnitBuildFacing(oldID)
-    id = Spring.CreateUnit(unitType, x, y, z, facing, teamID, false, false,
-                           overWriteID, parentID)
-
-    if id then
-        transferUnitStatusToUnit(oldID, id)
-        transferOrders(oldID, id)
-        Spring.SetUnitPosition(id, x, y, z)
-
-        if vx and rotx then
-            if setVel then
-                Spring.SetUnitVelocity(id, vx * vl, vy * vl, vz * vl)
-            end
-            Spring.SetUnitRotation(id, rotx, roty, rotz)
-        end
-    end
-    if not boolKill or boolKill == true then
-        Spring.DestroyUnit(oldID, false, true)
-    end
-
-    return id
-end
 
 -- > Get Unit Target if a Move.Cmd was issued
-function getUnitMoveGoal(unitID, depth)
-    local ldepth = depth or 4
-    local cmds = Spring.GetCommandQueue(unitID, ldepth)
-    local i = #cmds
-    for i = #cmds, 1, -1 do
-        if cmds[i].id and cmds[i].id == CMD.MOVE and cmds[i].params then
-            return cmds[i].params[1], cmds[i].params[2], cmds[i].params[3]
-        end
-    end
-end
 
 function destroyUnitConditional(id, selfd, reclaimed)
     if doesUnitExistAlive(id) == true then
@@ -1130,12 +834,7 @@ function isUnitAlive(unitid)
     return true
 end
 
-function confirmUnit(id) if doesUnitExistAlive(id) == true then return id end end
 
-function delayedHide(piece, timeT)
-    Sleep(timeT)
-    Hide(piece)
-end
 
 function delayedShow(piece, timeT)
     Sleep(timeT)
@@ -1143,32 +842,7 @@ function delayedShow(piece, timeT)
 end
 
 -- > That thing, has a huge thing, and it its cumint towards you..
-function getUnitBiggestPiece(unit, cache)
-    defID = Spring.GetUnitDefID(unit)
-    if cache and cache[defID] then return cache[defID], cache end
 
-    volumeMax = -math.huge
-    biggestPieceSoFar = nil
-    pieceMap = Spring.GetUnitPieceMap(unit)
-
-    for name, number in pairs(pieceMap) do
-        volume = getUnitPieceVolume(unit, number)
-        if volume > volumeMax then
-            biggestPieceSoFar = number
-            volumeMax = volume
-        end
-    end
-    if cache then cache[defID] = biggestPieceSoFar end
-    return biggestPieceSoFar, cache or {}
-end
-
-function getUnitPieceByName(id, Name)
-    pieceMap = Spring.GetUnitPieceMap(id)
-
-    for name, number in pairs(pieceMap) do
-        if name == Name then return number end
-    end
-end
 
 function getUnitPieceVolume(unit, Piece)
     vx, vy, vz = Spring.GetUnitPieceCollisionVolumeD
@@ -1300,32 +974,12 @@ function getPieceTable(unitID)
 end
 
 -- >generates a Pieces List Keyed to the PieceName
-function getNamePieceNumDict(unitID, piecefunction)
-
-    returnTable = {}
-    piecesTable = Spring.GetUnitPieceList(unitID)
-
-    if piecesTable ~= nil then
-        for i = 1, #piecesTable, 1 do
-            returnTable[piecesTable[i]] = piecefunction(piecesTable[i])
-        end
-    end
-    return returnTable
-end
 
 
 -- >Gets the Height of a Unit
-function getUnitHeight(UnitId)
-    _, y, _ = Spring.GetUnitPosition(unitID)
-    return y
-end
 
 
 -- > Returns a Units side as string
-function getUnitSide(unitID)
-    teamid = Spring.GetUnitTeam(unitID)
-    return select(1, getTeamSide(teamid))
-end
 
 function getUnitName(unitID)   
     if not UnitDefs then
@@ -1384,93 +1038,15 @@ function waitTillComplete(id)
     return doesUnitExistAlive(id)
 end
 
-function createUnit_TerrainTest(uType, x, y, z, orientation, teamID,
-                                acceptableIncline)
 
-    loc_acceptableDecline = acceptableIncline or 0.35
-    tx, ty, tz, slope = Spring.GetGroundNormal(x, z)
-
-    -- Spring.Echo("createUnit_TerrainTest: slope = "..slope.. " < ".. loc_acceptableDecline )
-    if slope < loc_acceptableDecline then
-
-        return Spring.CreateUnit(uType, x, y, z, orientation, teamID)
-    end
-
-    Spring.Echo("createUnit_TerrainTest:" .. slope .. " > " ..
-                    loc_acceptableDecline)
-end
-
-function breakUnitIntoProjectilePieces(id)
-
-    explodeFunction = function()
-        T = getPieceTable(id)
-        for i = 1, #T do Spring.UnitScript.Explode(T[i], 1 + 128) end
-    end
-
-    env = Spring.UnitScript.GetScriptEnv(id)
-    if env then Spring.UnitScript.CallAsUnit(id, explodeFunction) end
-
-    Spring.DestroyUnit(id, false, true)
-end
 -- ======================================================================================
 -- Section: Landscape/Pathing Getter/Setters
 -- ======================================================================================
 
-function createExtrema()
-
-    emin, emax = Spring.GetGroundExtremes()
-    if emin and emax then
-
-        if math.abs(emax) > math.abs(emin) then
-            GG.Extrema = emax
-        else
-            GG.Extrema = emin
-        end
-    else
-        GG.Extrema = 250
-    end
-end
 
 -- > Does not remove the grass
-function removeGrass(startX, endX, startY, endY)
-
-    for x = startX, endX, 16 do
-        for z = startY, endY, 16 do Spring.RemoveGrass(x, z) end
-    end
-end
 -- > Gets a List of Geovents + Positions
-function getGeoventList()
 
-    features = Spring.GetAllFeatures()
-    GeoventList = {}
-    for i = 1, #features do
-        id = features[i]
-        defID = Spring.GetFeatureDefID(id)
-        if defID == FeatureDefNames["geovent"].id then
-            fx, fy, fz = Spring.GetFeaturePosition(id)
-            GeoventList[#GeoventList + 1] = {x = fx, y = fy, z = fz, id = id}
-        end
-    end
-    return GeoventList
-end
-
-function getADryWalkAbleSpot()
-    smin, smax = Spring.GetGroundExtremes()
-    if smax <= 0 then return end
-    cond = function(i, j, chunkSizeX, chunkSizeZ)
-        h = Spring.GetGroundHeight(i * chunkSizeX, chunkSizeZ * j)
-        if h > 0 then
-            v = {}
-            v.x, v.y, v.z = Spring.GetGroundNormal(i * chunkSizeX,
-                                                   chunkSizeZ * j)
-            v = normVector(v)
-            if v.y > 0.3 or math.abs(v.x) < 0.3 or math.abs(v.z) < 0.3 then
-                return math.ceil(i * chunkSizeX), math.ceil(i * chunkSizeZ)
-            end
-        end
-    end
-    return getPathPointFullfillingConditions(cond, 64)
-end
 
 function setupFairnessQuadrants(eventName)
 -- These 2D Y bounds represent world Z, as consumed by getQuadrantIndex.
@@ -1584,35 +1160,8 @@ function getPathPointFullfillingConditions(condition, maxRes, filterTable,
 end
 
 -- >ConditionFunctions
-function GetSpot_condDeepSea(x, y, chunkSizeX, chunkSizeZ, filterTable)
-    h = Spring.GetGroundHeight(x * chunkSizeX, y * chunkSizeZ)
-    if h < filterTable.minBelow and h > filterTable.maxAbove then
-        return x * chunkSizeX, y * chunkSizeZ
-    end
-end
 
 -- > convert Unit to Heightmap
-function UnitToHeightMap(unitID)
-    bx, by, bz = Spring.GetUnitBasePosition(unitID)
-    unitPieceList = Spring.GetUnitPieceMap(unitID)
-    foreachedPieces = {}
-    -- TODO add Unit rotation, add Piecerotation
-    foreach(unitPieceList, function(pieceNumber)
-
-        resulT = Spring.GetUnitPieceInfo(unitID, pieceNumber)
-        px, py, pz = Spring.GetUnitPiecePosition(unitID, pieceNumber)
-        size = {x = resulT.max[1], y = resulT.max[2], z = resulT.max[3]}
-
-        foreachedPieces[pieceNumber] = {
-            pos = {x = px, y = py, z = pz},
-            p1 = vector:new(size.x, py, size.y),
-            p2 = vector:new(-size.x, py, size.y),
-            p3 = vector:new(-size.x, py, -size.y),
-            p4 = vector:new(size.x, py, -size.y)
-
-        }
-    end)
-end
 
 function todo(task)
     if not GG.Todo then GG.Todo = {} end
@@ -1623,75 +1172,12 @@ function todo(task)
 end
 
 -- > multiplies a deformation map with a factor
-function multiplyHeigthmapByFactor(map, factor)
-    for o = 1, #map, 1 do
-        for i = 1, #map[o], 1 do map[o][i] = map[o][i] * factor end
-    end
-    return map
-end
 
 -- > blend Heigthmap
-function blendToValueHeigthmap(map, dimension, blendStartRadius, blendEndRadius,
-                               ValueToBlend)
-    center = {x = math.ceil(dimension / 2), z = math.ceil(dimension / 2)}
-    total = blendEndRadius - blendStartRadius
-
-    for o = 1, dimension, 1 do
-        for i = 1, dimension, 1 do
-            ldist = distance(center.x, 0, center.z, o, 0, i)
-            if ldist > blendStartRadius and ldist < blendEndRadius then
-                factor = (ldist - blendStartRadius) / total
-                map[o][i] = map[o][i] * (1 - factor) + ValueToBlend * (factor)
-            end
-        end
-    end
-    return map
-end
 
 -- > takes any given MapTable and nullifys the value outside and inside the circle
-function circularClampHeigthmap(map, dimension, radius, boolInside,
-                                overWriteValue)
-    center = {x = math.ceil(dimension / 2), z = math.ceil(dimension / 2)}
-    for o = 1, dimension, 1 do
-        for i = 1, dimension, 1 do
-
-            if distance(center.x, 0, center.z, o, 0, i) > radius then -- we are Outside
-                if boolInside == false then
-                    map[o][i] = overWriteValue
-                end
-            else
-                if boolInside == true then
-                    map[o][i] = overWriteValue
-                end
-            end
-        end
-    end
-    return map
-end
 
 -- > creates a heightmap distortion table
-function prepareCupTable(size, height, innerdiameter, percentage)
-    if not size or not height then return nil end
-    cent = math.ceil(size / 2)
-    T = {}
-    for o = 1, size, 1 do
-        T[o] = {}
-        for i = 1, size, 1 do
-            -- default
-            T[o][i] = 0
-            distcent = math.sqrt((cent - i) ^ 2 + (cent - o) ^ 2)
-            if distcent < cent - 1 then
-                T[o][i] = (cent - distcent) * height
-                if distcent < innerdiameter then
-                    T[o][i] = (cent - distcent) * (height * percentage)
-
-                end
-            end
-        end
-    end
-
-    return T
-end
 
 -- > creates a heightmap distortion table
 function prepareHalfSphereTable(size, height)
@@ -1739,11 +1225,6 @@ function isInTransformationRange(x,z, totalWidth, smoothRange)
     return false
 end
 
-function isInCenter(x,z, totalWidth, smoothRange)
-    if ((x > smoothRange and x < (totalWidth -  smoothRange)) and
-     (z > smoothRange and z < (totalWidth -  smoothRange))) then return true end
-    return false
-end
 
 function smoothTerrainAtUnit(id, totalWidth, smoothRange)
     ox,_, oz = Spring.GetUnitPosition(id)
@@ -1807,33 +1288,6 @@ function smoothTerrainInRange(ox, oz, totalWidth, smoothRange)
   end
 
 -- > This function foreach result of Spring.PathRequest() to say whether target is reachable or not
-function IsTargetReachable(moveID, ox, oy, oz, tx, ty, tz, radius)
-    local result, lastcoordinate, waypoints
-    local path = Spring.RequestPath(moveID, ox, oy, oz, tx, ty, tz, radius)
-    if path then
-        local waypoint = path:GetPathWayPoints() -- get crude waypoint (low chance to hit a 10x10 box). NOTE; if waypoint don't hit the 'dot' is make reachable build queue look like really far away to the GetWorkFor() function.
-        local finalCoord = waypoint[#waypoint]
-        if finalCoord then -- unknown why sometimes NIL
-            local dx, dz = finalCoord[1] - tx, finalCoord[3] - tz
-            local dist = math.sqrt(dx * dx + dz * dz)
-            if dist <= radius + 20 then -- is within radius?
-                result = true
-                lastcoordinate = finalCoord
-                waypoints = waypoint
-            else
-                result = false
-                lastcoordinate = finalCoord
-                waypoints = waypoint
-            end
-        end
-    else
-        result = true
-        lastcoordinate = nil
-        waypoints = nil
-    end
-
-    return result, lastcoordinate, waypoints
-end
 
 function getExtremasInArea(x1, z1, x2, z2, resolution)
     minHeightSet= {value = math.huge, x=0, z= 0}
@@ -1858,57 +1312,12 @@ function getExtremasInArea(x1, z1, x2, z2, resolution)
 end
 
 -- >gets the original Mapheight
-function getHistoricHeight(UnitId)
-    tempX, tempY, tempZ = Spring.GetUnitPosition(UnitId)
-    tempY = Spring.GetGroundOrigHeight(tempX, tempZ)
-    return tempY
-end
 
 -- >Get the Ground Normal, uses a handed over function and returns a corresponding Table
-function getGroundMapTable(Resolution, HandedInFunction)
-    ReT = {}
-    local spGetGroundNormal = Spring.GetGroundNormal
-    for x = 1, Game.mapSizeX, Resolution do
-        ReT[x] = {}
-        for y = 1, Game.mapSizeY, Resolution do
-            dx, dy, dz = spGetGroundNormal(x, y)
-            ReT[x][y] = Helperfunction(dx, dy, dz)
-        end
-    end
-    return ReT
-end
 
-function getRandomArgument(...)
-    arg = {...};
-    return getSafeRandom(arg, arg[1])
-end
 
 -- >Generalized map foreaching Function
 -- >Get the Ground Normal, uses all handed over functions for foreaching and returns a corresponding Table
-function doForMapPos(Resolution, ...)
-    local arg = arg;
-    if (not arg) then
-        arg = {...};
-        arg.n = #arg
-    end
-
-    for k, v in pairs(arg) do
-        if type(v) ~= "function" then
-            return Spring.Echo(" Argument is not a foreaching function")
-        end
-    end
-
-    ReT = {}
-    for x = 1, Game.mapSizeX, Resolution do
-        ReT[x] = {}
-        for y = 1, Game.mapSizeY, Resolution do
-            res = {}
-            for k, v in pairs(arg) do res = arg(x, y, res) end
-            ReT[x][y] = res
-        end
-    end
-    return ReT
-end
 
 -- ======================================================================================
 -- Section: Syntax additions and Tableoperations
@@ -1935,10 +1344,6 @@ function filterEventsUniqueByTime(filterTable, identifier, timeInFrames)
     return filterTable, boolFilteredOut
 end
 
-function delayedExecution(timeToSleep, func, ...)
-    Sleep(timeToSleep)
-    func(...)
-end
 
 function getRandomElementFromTable(Table)
     if #Table == 0 then return nil end
@@ -1946,19 +1351,6 @@ function getRandomElementFromTable(Table)
     return Table[math.random(1,#Table)]
 end
 
-function toBool(val)
-    local t = type(val)
-    if (t == 'nil') then
-        return false
-    elseif (t == 'boolean') then
-        return val
-    elseif (t == 'number') then
-        return (val ~= 0)
-    elseif (t == 'string') then
-        return ((val ~= '0') and (val ~= 'false'))
-    end
-    return false
-end
 
 function getNthDictElement(Dict, nr)
     index = 0
@@ -1974,11 +1366,6 @@ function getNthDictElement(Dict, nr)
     end     
 end     
 
-function axisToString(axis)
-    if axis == 1 then return "x" end
-    if axis == 2 then return "y" end
-    if axis == 3 then return "z" end
-end
 
 -- >selects a element from a table
 function selStr(index, t)
@@ -1988,11 +1375,6 @@ function selStr(index, t)
 end
 
 -- >Inserts a Value only if it is not found
-function TableInsertUnique(Table, Value)
-    for i = 1, #Table do if Table[i] == Value then return Table end end
-    table.insert(Table, Value)
-    return Table
-end
 
 -- >Sanitizes a Variable for a table
 function sanitizeItterator(Data, Min, Max)
@@ -2000,15 +1382,6 @@ function sanitizeItterator(Data, Min, Max)
 end
 
 -- >Splits a Table into Two Tables
-function splitTable(T, breakP, breakEnd)
-    breakPoint = breakP or math.ceil(#T / 2)
-    breakPoint = sanitizeItterator(breakPoint, 1, table.getn(T))
-    local T1 = {}
-
-    for i = breakPoint, breakEnd, 1 do T1[#T1 + 1] = T[i] end
-
-    return T1
-end
 
 function binaryInsertTable(Table, Value, ToInsert, key)
     i = math.floor(table.getn(Table) / 2)
@@ -2047,15 +1420,6 @@ end
 
 -- > getUniqueID
 -- > Takes a Table of Locks and locks it if the lock is free 
-function TestSetLock(Lock, number)
-    Lock, uid = checkLocks(Lock)
-
-    if TestLocks(number) == true then
-        Lock[number] = true
-        return true, uid
-    end
-    return false, uid
-end
 
 -- >Test a rows of locks up to number
 function TestLocks(Lock, number)
@@ -2068,37 +1432,11 @@ function TestLocks(Lock, number)
 end
 
 -- > Sets a Lock free
-function ReleaseLock(Lock, number)
-    Lock, uid = checkLocks(Lock)
-
-    Lock[number] = false
-    return Lock[number], uid
-end
 
 -- >Get the lowest Value in a table
-function getLowest(Table)
-    lowest = 0
-    val = 0
-    for k, v in pairs(Table) do
-        if v < val then
-            val = v
-            lowest = k
-        end
-    end
-end
 
 -- > Sums up all values in a table
-function sumTable(Table)
-    a = 0
-    for i = 1, #Table do a = a + Table[i] end
-    return a
-end
 
-function sumDict(Table)
-    a = 0
-    for k, v in pairs(Table) do a = a + v end
-    return a
-end
 
 function tableToDict(T)
     reT = {}
@@ -2195,36 +1533,6 @@ function DictionaryMergeDictionary(TA, TB)
     return T
 end
 
-function pieceToPointT(piecesTable)
-
-    if type(piecesTable) == "number" then
-        return {[1] = pieceToPoint(piecesTable)}
-    end
-
-    if not piecesTable then
-        echo("lib_UnitScript::pieceToPointT: No argument recived")
-        return
-    end
-
-    reTab = {}
-
-    for i = 1, #piecesTable do
-        reTab[i] = {}
-        reTab[i].Piece = piecesTable[i]
-        x, y, z = Spring.GetUnitPiecePosDir(unitID, piecesTable[i])
-        assert(z, "Z not defined for piece" .. piecesTable[i] .. " aka " ..
-                   getUnitPieceName(unitID, piecesTable[i]))
-        assert(y, "Y not defined for piece" .. piecesTable[i] .. " aka " ..
-                   getUnitPieceName(unitID, piecesTable[i]))
-        assert(z, "Z not defined for piece" .. piecesTable[i] .. " aka " ..
-                   getUnitPieceName(unitID, piecesTable[i]))
-
-        reTab[i].x, reTab[i].y, reTab[i].z = x, y, z
-        reTab[i].index = i
-    end
-
-    return reTab
-end
 
 function getLowestPointOfSet(Table, axis)
 
@@ -2343,42 +1651,14 @@ function withinRange(value1, value2, treShold)
 end
 
 -- > merges two Dictionary Tables with the first having precedence
-function mergeDict(l_dA, l_xdB)
-    if l_dA and not l_xdB then return l_dA end
-    if l_xdB and not l_dA then return l_xdB end
-    local l_dB = l_xdB
-    for k, v in pairs(l_dA) do l_dB[k] = v end
-    return l_dB
-end
 
 -- > returns a subset of Unitdefs by UnitdefID
-function selectUnitDefs(l_names)
-    local l_retT = {}
-
-    for num, uDefID in pairs(l_names) do l_retT[uDefID] = UnitDefs[uDefID] end
-    return l_retT
-end
 
 -- > returns a subset of Unitdefs by name as string 
-function UnitDefToUnitDefNames(UnitDef)
-    local l_retT = UnitDef
-    for defID, T in pairs(UnitDef) do l_retT[T.name] = T end
-    return l_retT
-end
 
 -- > Encapsulates the Show function for easier debugging
-function assertShow(l_Num)
-    assert(l_Num)
-    assertNum(l_Num)
-
-    Show(l_Num)
-end
 
 -- > Encapsulates the Hide function for easier debugging
-function assertHide(l_Num)
-    assert(type(l_Num) == "number")
-    Hide(l_Num)
-end
 
 function showOnePiece(T, hash)
     if not T then return end
@@ -2419,39 +1699,11 @@ function showRandomPieceSubset(T)
     end
 end
 
-function showOneOrNonePiece(T)
-    if not T then return end
-    if maRa() == true then
-        return showOnePiece(T, true)
-    else
-        return
-    end
-end
 
-function showOneOrAllPiece(T)
-    if not T then return end
-    
-    if math.random(1,10) > 5 then
-        return showOnePiece(T)
-    else
-        for num, val in pairs(T) do 
-
-            Show(val)
-        end
-        return
-    end
-end
 
 -- > Encapsulates the hide Table function
-function capHideT(l_T)
-    for k, v in pairs(l_T) do assertNum(v, v) end
-    hideT(l_T)
-end
 
 -- > Echos out all the elements of a unitdef Table
-function echoUnitDefT(l_defT)
-    for k, v in pairs(l_defT) do echo(UnitDefs[v].name) end
-end
 
 function randShowHide(...)
     local arg;
@@ -2651,9 +1903,6 @@ function createGlobalTableFromAcessString(FormatString, assignedValue, ...)
     return loadstring(PreFix .. "==" .. asignedValue)()
 end
 
-function startsWith(str, start)
-   return str:sub(1, #start) == start
-end
 
 function deepCopy(original, seen)
     if type(original) ~= "table" then
@@ -2722,33 +1971,8 @@ function makeTable(default, xDimension, yDimension, zDimension,
 end
 
 -- > rotate zero Centric Table
-function rotateMap(Map, sizeX, sizeZ, degreeRotation, default)
-    local rotateCopy = makeTable(default, sizeX, sizeZ, nil, true)
-    for x = -sizeX, sizeX do
-        for z = -sizeZ, sizeZ do
-            if Map[x][z] ~= default then
-                rx, rz = Rotate(x, z, math.rad(degreeRotation))
-                rotateCopy[rx][rz] = Map[x][z]
-            end
-        end
-    end
-
-    return rotateCopy
-end
 
 -- > shifts a 2d Map by a vector, replaces empty values with default
-function shiftMap(Map, sizeX, sizeZ, offX, offZ, default)
-    local shiftedMap = makeTable(default, sizeX, sizeZ, nil, true)
-    for x = -sizeX, sizeX do
-        for z = -sizeZ, sizeZ do
-            if Map[x][z] ~= default and shiftedMap[x + offX] and
-                shiftedMap[x + offX][z + offZ] then
-                shiftedMap[x + offX][z + offZ] = Map[x][z]
-            end
-        end
-    end
-    return shiftedMap
-end
 
 function removeTrailingNumbersFromName(str)
     for i =  string.len(str), 1, -1 do
@@ -2761,46 +1985,8 @@ function removeTrailingNumbersFromName(str)
 end
 
 -- >Creates a table of piecenamed enumerated strings
-function makeTableOfPieceNames(l_name, l_nr, l_startnr, l_piecefoonction)
-    local T = {}
-    l_start = l_startnr or 1
-
-    for i = l_start, l_nr do
-        namecopy = l_name
-        namecopy = namecopy .. i
-        T[i] = namecopy
-    end
-    if l_piecefoonction then
-        for i = l_start, l_nr do T[i] = l_piecefoonction(T[i]) end
-    end
-    return T
-end
 
 -- > Adds to a Table, argument as keys, subtables
-function addTableTables(T, ...)
-    local arg = arg;
-    if (not arg) then
-        arg = {...};
-        arg.n = #arg
-    end
-    String = "T"
-    boolOneTimeNil = false
-    if arg then
-        for k, v in pairs(arg) do
-            String = String .. "[" .. v .. "]"
-
-            if boolOneTimeNil == false then
-                if loadstring(String) ~= nil then
-                else
-                    boolOneTimeNil = true
-                end
-            else
-                loadstring(String .. "={}")
-            end
-        end
-    end
-    return T
-end
 
 function movePosInTime(pieceName, oldPos, newPos, timeSec)
     Move(pieceName, x_axis, newPos[1], calcSpeedSec( oldPos[1],  newPos[1],  timeSec ))
@@ -2827,10 +2013,6 @@ function validateUnitTable(T)
 end
 
 -- >adds a numeric Table to a numeric Table
-function TAddT(OrgT, T)
-    for i = 1, #T do OrgT[#OrgT + i] = T[i] end
-    return OrgT
-end
 
 -- > Counts the number of elements in a dictionary
 function count(T)
@@ -2852,9 +2034,6 @@ function compress(T)
     return newTable
 end
 
-function safeIndex(index, tables)
-    return (index % #tables)+1
-end
 
 function getNthElementT(T, nth)
     if type(T) ~= "table" then echo(T); return "debugme", "debugme" end
@@ -2970,15 +2149,6 @@ function recieveMessage(reciverID)
 end
 
 -- > Destroys A Table of Units
-function DestroyUnits(T, boolSelfd, boolReclaimed, condFunction, unitID)
-    if T then
-        for i = 1, #T, 1 do
-            if condFunction(T[i]) == true or not condFunction then
-                Spring.DestroyUnit(T[i], boolSelfd, boolReclaimed, unitID)
-            end
-        end
-    end
-end
 
 function echoNFrames(str, frames)
     if Spring.GetGameFrame() % frames == 0 then echo(str) end
@@ -3055,11 +2225,6 @@ function toString(element)
     return "Unknown Type in to String for " .. element
 end
 
-function echoUnitDefs(unitDefNames)
-    for k, v in pairs(unitDefNames) do
-        for key, values in pairs(v) do echoT({key, values}) end
-    end
-end
 
 function tableToString(tab)
     if not tab then return "nil" end
@@ -3078,10 +2243,6 @@ function tableToString(tab)
 end
 
 -- > Converts a stringserialized table back into a data table
-function stringToTable(stringT)
-    local foonction = "function() return " .. stringT .. " end"
-    return loadstring(foonction)
-end
 
 -- > Converts a boolean to a string value
 function boolToString(value)
@@ -3092,34 +2253,8 @@ function boolToString(value)
     end
 end
 
-function filterTableByTable(T, T2, compareFunc)
-    reTable = {}
-    for i = 1, #T do
-        if compareFunc(T[i], T2) == true then
-            reTable[#reTable + 1] = T[i]
-        end
-    end
-    return reTable
-end
 
-function keyTableToTables(T)
-    counter = 1
-    TableKey = {}
-    TableValue = {}
-    counter = 1
-    for k, v in pairs(T) do
-        TableKey[counter] = k
-        TableValue[counter + 1] = v
-        counter = counter + 2
-    end
 
-    return TableKey, TableValue
-end
-
-function insertKeysIntoTable(T, T2)
-    for i = 1, #T do if not T2[T[i]] then T2[T[i]] = T[i] end end
-    return T2
-end
 
 -- >itterates over a table, executing a function with a argumentTable
 function elementWise(T, fooNction, ArghT)
@@ -3146,11 +2281,6 @@ function recElementWise(T, fooNction, ArghT)
 end
 
 -- >count Elements in a Dictionary
-function countT(T)
-    it = 0
-    for k, v in pairs(T) do it = it + 1 end
-    return it
-end
 
 function sortPiecesInDictionaryByHeight(dict)
     local result = {}
@@ -3187,26 +2317,6 @@ function inLimit(lowLimit, value, upLimit)
 end
 
 -- > find in intervallTable, returns the lower, upper Entry, a fractionnumber of upper and lower entry
-function findInIntervall(T, discreteValue)
-
-    numericSortedKeys = sortDictKeysNumeric(T)
-    upperVal = T[numericSortedKeys[#numericSortedKeys]]
-    lowerVal = T[numericSortedKeys[1]]
-
-    for i = 1, #numericSortedKeys do
-        key, _ = numericSortedKeys[i], T[numericSortedKeys[i]]
-
-        if discreteValue <= key then upperVal = key end
-
-        if discreteValue > key then -- search is done
-            lowerVal = key
-            disLow, disUp = discreteValue - lowerVal, upperVal - discreteValue
-            fraction = disLow / (disLow + disUp)
-            return T[lowerVal], T[upperVal],
-                   mix(T[lowerVal], T[upperVal], fraction)
-        end
-    end
-end
 
 -- > Join Operation on two tables
 join = function(id, argT)
@@ -3274,40 +2384,6 @@ function foreach(Table, ...)
 end
 
 -- >traverses tables and applys a function to them
-function recProcess(Table, ...)
-    local arg = {...}
-    local arg = arg;
-    if (not arg) then
-        arg = {...};
-        arg.n = #arg
-    end
-    T = {}
-    if Table then
-        T = Table
-    else
-        echo("Lua:lib_UnitScript:Process: No Table handed over")
-        return
-    end
-    if not arg then
-        echo("No args in foreach")
-        return
-    end
-    if type(arg) == "function" then return elementWise(T, arg) end
-
-    TempArg = {}
-    TempFunc = {}
-    -- if not arg then return Table end
-
-    for _, f in pairs(arg) do
-        if type(f) == "function" then
-            T = recElementWise(T, f, TempArg)
-            TempArg = {}
-        else
-            TempArg[#TempArg + 1] = f
-        end
-    end
-    return T
-end
 
 -- ======================================================================================
 -- Section: Geometry/Math functions
@@ -3319,36 +2395,6 @@ function mapIndexToIndex(indexOrg, OrgMax, TargetMax)
     return math.ceil(clamp(scaledIndex, 1, TargetMax))
 end
 
-function mapAngleToCube(cubeDim, angle)
-    local x, y
-    
-    -- Convert angle to degrees
-    local degrees = angle * 180 / math.pi
-    
-    -- Normalize angle to [0, 360] degrees
-    if degrees < 0 then
-        degrees = degrees + 360
-    end
-    
-    -- Determine quadrant
-    local quadrant = math.floor(degrees / 90) % 4
-    
-    if quadrant == 0 then
-        x = -1 * cubeDim * math.cos(angle)
-        y = -1
-    elseif quadrant == 1 then
-        x = -1
-        y = 1 * cubeDim * math.sin(angle)
-    elseif quadrant == 2 then
-        x = 1 * (cubeDim - cubeDim * math.cos(angle))
-        y = 1
-    elseif quadrant == 3 then
-        x = 1
-        y = -1 * (cubeDim - cubeDim * math.sin(angle))
-    end
-    
-    return x, y
-end
 
 function getLocationHash(unitID)
     mx, my, mz = Spring.GetUnitPosition(unitID)
@@ -3360,18 +2406,6 @@ function getLocationHash(unitID)
     return math.bit_xor((mx * prime1),(mz * prime2))
 end
 
-function getNearestPositionOnCircle(pCenter, Radius, pPos)
-    local rPos = {x = 0, y = 0, z = 0}
-
-    rPos.x = pCenter.x + Radius * ((pPos.x - pCenter.x) /
-                 math.sqrt((pPos.x - pCenter.x) ^ 2 + (pPos.z - pCenter.z) ^ 2))
-    rPos.z = pCenter.z + Radius * ((pPos.z - pCenter.z) /
-                 math.sqrt((pPos.x - pCenter.x) ^ 2 + (pPos.z - pCenter.z) ^ 2))
-    -- circle equation solved for z: sqrt( -([(pCenter.z -b)/m]- pCenter.x)^2  + Radius) + pCenter.z =   rPos.z
-    -- circle equation solved for x: x  = sqrt(Radius - (z -pCenter.z)^2) + 
-
-    return rPos
-end
 
 function computateBendLimits(piecename, parent)
     paPosX, paPosY, paPosZ = Spring.GetUnitPiecePosition(unitID, parent)
@@ -3397,26 +2431,7 @@ function computateBendLimits(piecename, parent)
     -- defaulting to a maxturn
     return {ux = -15, x = 15, uy = -180, y = 180, uz = -15, z = 15}
 end
-function get2DSquareFormationPosition(nr, size, unitsInRow)
 
-    row = math.floor(nr / unitsInRow)
-    place = nr % unitsInRow
-    return row * size, place * size
-end
-
-function getAveragePosT(T)
-    ax, ay, az = 0, 0, 0
-    counter = 0
-    foreach(T, function(id)
-        ix, iy, iz = Spring.GetUnitPiecePosDir(unitID, id)
-        if ix then
-            ax, ay, az = ax + ix, ay + iy, az + iz
-            counter = counter + 1
-        end
-    end)
-    return ax / counter, ay / counter, az / counter
-
-end
 
 -- > returns the Midpoint of two given points
 function getMidPoint(a, b)
@@ -3444,59 +2459,8 @@ function square(...)
     return math.sqrt(sum)
 end
 
-function applyByPercentageInterval(tbl, startPercent, endPercent, funcIn, funcOut)
-    --assert(type(tbl) == "table", "tbl must be a table")
-    --assert(type(startPercent) == "number", "startPercent must be a number")
-    --assert(type(endPercent) == "number", "endPercent must be a number")
-    --assert(type(funcIn) == "function", "funcIn must be a function")
-    --assert(type(funcOut) == "function", "funcOut must be a function")
-
-    local n = #tbl
-    if n == 0 then return end
-
-    -- normalize & clamp
-    if startPercent > endPercent then
-        startPercent, endPercent = endPercent, startPercent
-    end
-    startPercent = math.max(0, math.min(100, startPercent))
-    endPercent   = math.max(0, math.min(100, endPercent))
-
-    local startIndex = math.floor(n * (startPercent / 100)) + 1
-    local endIndex   = math.floor(n * (endPercent   / 100))
-
-    for i = 1, n do
-        if i >= startIndex and i <= endIndex then
-            funcIn(tbl[i], i, tbl)
-        else
-            funcOut(tbl[i], i, tbl)
-        end
-    end
-end
 
 
-function applyByPercentage(tbl, percent, funcA, funcB)
-    --assert(type(tbl) == "table", "tbl must be a table")
-    --assert(type(percent) == "number", "percent must be a number")
-    --assert(type(funcA) == "function", "funcA must be a function")
-    --assert(type(funcB) == "function", "funcB must be a function")
-
-    local n = #tbl
-    if n == 0 then return end
-
-    -- clamp percentage
-    if percent < 0 then percent = 0 end
-    if percent > 100 then percent = 100 end
-
-    local cutoff = math.floor(n * (percent / 100))
-
-    for i = 1, n do
-        if i <= cutoff then
-            funcA(tbl[i], i, tbl)
-        else
-            funcB(tbl[i], i, tbl)
-        end
-    end
-end
 
 -- > computes the result of the middleSqreWeylSequence
 function middleSquareWeylSequence(itterations)
@@ -3540,22 +2504,7 @@ function getCubeSphereRad(x, y, z)
     if yz > xy and yz > xz then return math.sqrt(y * y + z * z) end
 end
 
-function topsideRayTrace(pWorldx, pWorldy, Objects)
-    default = -math.huge
 
-    for _, obj in pairs(Objects) do
-        if isPointInSquare(obj.pos, obj.p1, obj.p2, obj.p3, obj.p4) == true then
-            return obj.pos.py
-        end
-
-    end
-
-    return default
-end
-
-function getRandomInSet(T)
-    return getRandomElementFromTable(T)
-end
 
 function isPointInSquare(P, s1, s2, s3, s4)
     return pointWithinTriangle(s1.x, s1.y, s2.x, s2.y, s3.x, s3.y, P.x, P.y) or
@@ -3629,27 +2578,6 @@ function makeNewAffirmativeMatrice()
 end
 
 -- > produces a Rotation matrice around axis for a degree in affirmative Coordinates
-function makeAffirmativeRotate(axis, deg_)
-    V = makeNewAffirmativeMatrice()
-    if axis == "x_axis" then
-        V[6] = math.cos(-deg_)
-        V[7] = -1 * math.sin(-deg_)
-        V[10] = math.sin(-deg_)
-        V[11] = math.cos(-deg_)
-
-    elseif axis == "y_axis" then
-        V[1] = math.cos(-deg_)
-        V[3] = math.sin(-deg_)
-        V[9] = -1 * math.sin(-deg_)
-        V[11] = math.cos(-deg_)
-    else
-        V[1] = math.cos(-deg_)
-        V[5] = math.sin(-deg_)
-        V[2] = -1 * math.sin(-deg_)
-        V[6] = math.cos(-deg_)
-    end
-    return V
-end
 -- >samples over a given Array around Point x,y, with the samplefunction 
 function sample(NumericIndex, x, y, sampleFunction, factor)
     quadNumericIndex = {}
@@ -3676,7 +2604,6 @@ function sample(NumericIndex, x, y, sampleFunction, factor)
 end
 
 -- > returns the distance between two heigthvalues
-function getGroundHeigthDistance(h1, h2) return distance(h1, 0, 0, h2, 0, 0) end
 
 function pieceToPoint(pieceNumber)
     local reTab = {}
@@ -3687,56 +2614,8 @@ function pieceToPoint(pieceNumber)
 end
 
 -- > Builds the second norm Squareroot over x arguments
-function normTwo(...)
-    local arg = arg;
-    if (not arg) then
-        arg = {...};
-        arg.n = #arg
-    end
-    sum = 0
-    for k, v in pairs(arg) do sum = sum + v * v end
-    return math.sqrt(sum)
-end
 
 -- > used to symbolically create shadder matrixes in lua.. fill in, calc, optimize, print out
-function matrixLab()
-    mA = {
-        [1] = "cos(z)",
-        [2] = "-sin(z)",
-        [3] = "0",
-        [4] = "sin(z)",
-        [5] = "cos(z)",
-        [6] = "0",
-        [7] = "0",
-        [8] = "0",
-        [9] = "1"
-    }
-    mB = {
-        [1] = "-1",
-        [2] = "0",
-        [3] = "0",
-        [4] = "0",
-        [5] = "cos(x)",
-        [6] = "-sin(x)",
-        [7] = "0",
-        [8] = "sin(x)",
-        [9] = "cos(x)"
-    }
-    mC = {
-        [1] = "cos(y)",
-        [2] = "0",
-        [3] = "sin(y)",
-        [4] = "0",
-        [5] = "1",
-        [6] = "0",
-        [7] = "-sin(y)",
-        [8] = "0",
-        [9] = "cos(y)"
-    }
-
-    mD = MatrixBuilder3x3(MatrixBuilder3x3(mA, mB), mC)
-    -- echoT(mD)
-end
 
 function getCircleIndex(index)
     if index == 1 then return -1, 0 end
@@ -3746,37 +2625,7 @@ function getCircleIndex(index)
     assert(true==false)
 end
 
-function getFullCircleIndex(index)
-    if index == 1 then return -1, 0 end
-    if index == 2 then return -1, 1 end
-    if index == 3 then return 0, 1 end
-    if index == 4 then return 1, 1 end
-    if index == 5 then return 1, 0 end
-    if index == 6 then return 1, -1 end
-    if index == 7 then return 0, -1 end
-    if index == 8 then return -1, -1 end
-    assert(true==false)
-end
 
-function mirrorMatriceXAxis(x, y, z)
-    -- return 360-x,y,z*-1																																							
-
-    x = ((-1 * math.cos(z)) * math.cos(y)) +
-            ((-1 * math.sin(z) * -1 * math.sin(x)) * -1 * math.sin(y)) * x +
-            ((-1 * math.sin(z) * math.cos(x))) * y +
-            ((-1 * math.cos(z)) * math.sin(y)) +
-            ((-1 * math.sin(z) * -1 * math.sin(x)) * math.cos(y)) * z
-
-    y = ((-1 * math.sin(z)) * math.cos(y)) +
-            ((math.cos(z) * -1 * math.sin(x)) * -1 * math.sin(y)) * x +
-            ((math.cos(z) * math.cos(x))) * y +
-            ((-1 * math.sin(z)) * math.sin(y)) +
-            ((math.cos(z) * -1 * math.sin(x)) * math.cos(y)) * z
-
-    z = ((math.cos(x)) * -1 * math.sin(y)) * x + ((math.sin(x))) * y +
-            ((math.cos(x)) * math.cos(y)) * z
-    return x, y, z
-end
 
 function midVector(PointA, PointB)
     PointA.x, PointA.y, PointA.z = PointA.x + PointB.x, PointA.y + PointB.y,
@@ -3799,12 +2648,6 @@ function checkCenterPastPoint(MidPoint, GatePoint, PrevGatePoint)
     end
 end
 
-function absVec(vec)
-    vec.x = math.abs(vec.x)
-    vec.y = math.abs(vec.y)
-    vec.z = math.abs(vec.z)
-    return vec
-end
 
 function eqVec(vecA, vecB)
     return vecA.x == vecB.x and vecA.y == vecB.y and vecA.z == vecB.z
@@ -3827,7 +2670,6 @@ function worldPosToLocPos(owpX, owpY, owpZ, wpX, wpY, wpZ)
 end
 
 -- > returns true if point is within range -returns false if it is on the outside
-local previousResult
 local previousCubic
 local rangeOfOld = -1
 
@@ -3863,65 +2705,10 @@ function isWithinCircle(circleRange, xCoord, zCoord)
 end
 
 -- >Function estimates the relative Position of a Piece to another by comparing ther Coordinates
-function piecePositionComperator(myPos, PiecePos, cubicsize)
-
-    -- [1]=--front
-    -- [2]=--rear
-    -- [3]=--side left
-    -- [4]=	--side right
-    -- [5]=	--up
-    -- [6]=	--low
-
-    if withinRange(myPos.y, PiecePos.y, cubicsize) == true then
-
-        if withinRange(myPos.x, PiecPos.x, cubicsize) == true then -- Piece is on the side
-            if myPos.z > piecePos.z then
-                return 3
-            else
-                return 4
-            end
-        else -- Piece is either in front or behind
-            if myPos.x > piecePos.x then
-                return 2
-            else
-                return 1
-            end
-        end
-    else -- pos is either above or below the layer 
-        if myPos.y > PiecePos.y then
-            return 6
-        else
-            return 5
-        end
-    end
-end
 
 -- > Checks wether a Point is within a six sided polygon
-function sixPointInsideDetAlgo(x1, y1, x2, y2, x3, y3, x4, y4, x5, y5, x6, y6,
-                               xPoint, yPoint)
-    detSum = 0
-    for i = 0, 6, 1 do
-        tempdet = 0.5 *
-                      ((x((i + 1) % 7)) * (y((i + 2) % 7)) + (x((i + 2) % 7)) *
-                          (y((i + 1) % 7)))
-        detSum = detSum + tempdet
-    end
-
-    if detSum >= 0 then return false end
-
-    return true
-end
 
 -- >Rotates a point around another Point
-function rotationMatrix(x, y, zx, zy, degInRad)
-    x = x - zx
-    y = y - zy
-    tempX = (math.cos(degInRad) * x) + ((-1.0 * math.sin(degInRad)) * y)
-    y = (math.sin(degInRad) * x + (math.cos(degInRad)) * y)
-    x = tempX + zx
-    y = y + zy
-    return x, y
-end
 
 -- >Checks wether a point is within a triangle
 function pointWithinTriangle(x1, y1, x2, y2, x3, y3, xt, yt)
@@ -3948,12 +2735,6 @@ function pointWithinTriangle(x1, y1, x2, y2, x3, y3, xt, yt)
     return oddNodes
 end
 
-function distanceToLine(P1, P2, APos)
-    return math.abs((P2.y - P1.y) * APos.x - (P2.x - P1.x) * APos.y +
-                        (P2.x * P1.y) - (P2.y * P1.x)) /
-               math.sqrt((P2.y - P1.y) * (P2.y - P1.y) + (P2.x - P1.x) *
-                             (P2.x - P1.x));
-end
 -- >returns the absolute distance on negative and positive values
 function absDistance(valA, valB) 
     if Signum(valA) == Signum(valB) then
@@ -3964,22 +2745,7 @@ function absDistance(valA, valB)
 end
 
 
-function ShowAssert(p)
-    assert(p)
-    if type(p) ~= "number" then
-        if type(p) == "table" then echoPieceTable(p) end
-        assert(false, "Not an number in ShowAssert got "..type(p).." instead")
-    end
-    Show(p)
-end
 
-function showTAssert(p)
-    assert(p)
-    if type(p) ~= "table" then
-        assert(false, "Not an table in showTAssert got "..type(p).." instead")
-    end
-    showT(p)
-end
 
 
 
@@ -3993,13 +2759,6 @@ function HideAssert(p)
     Hide(p)
 end
 
-function hideTAssert(p)
-    assert(p)
-    if type(p) ~= "table" then
-        assert(false, "Not an table in hideTAssert")
-    end
-    hideT(p)
-end
 
 
 -- functions
@@ -4009,10 +2768,6 @@ function mirror(value)
     return value
 end
 
-function normalizeVec(pVec)
-    avg = math.sqrt(pVec.x ^ 2 + pVec.y ^ 2 + pVec.z ^ 2)
-    return {x = pVec.x / avg, y = pVec.y / avg, z = pVec.z / avg}
-end
 
 -- >returns the 2 norm of a vector
 function distance(x, y, z, xa, ya, za)
@@ -4038,17 +2793,7 @@ function distance(x, y, z, xa, ya, za)
     end
 end
 
-function getUnitVariable(unitID, varname)
-    env = Spring.UnitScript.GetScriptEnv(unitID)
 
-    if env and env.varname then return env.varname end
-end
-
-function setParent(unitID, child)
-    env = Spring.UnitScript.GetScriptEnv(child)
-
-    if env then env.parent = unitID end
-end
 
 function distanceUnitToPoint(ed, x, y, z)
     ex, ey, ez = Spring.GetUnitPosition(ed)
@@ -4061,26 +2806,10 @@ function distanceUnitToPoint(ed, x, y, z)
 end
 
 -- > distance piece to piece in a unit
-function distancePieceToPiece(unitID, pieceA, pieceB)
-    ax, ay, az = Spring.GetUnitPiecePosDir(unitID, pieceA)
-    ex, ey, ez = Spring.GetUnitPiecePosDir(unitID, pieceB)
-    return distance(ex, ey, ez, ax, ay, az)
-end
 
 -- > distance from a UnitPiece to another Units Center
-function distancePieceToUnit(unitID, Piece, targetID)
-    ex, ey, ez = Spring.GetUnitPiecePosDir(unitID, Piece)
-    tx, ty, tz = Spring.GetUnitPosition(targetID)
-    return distance(ex, ey, ez, tx, ty, tz)
-end
 
 -- > get two unit distVector
-function vectorUnitToUnit(idA, idB)
-    x, y, z = Spring.GetUnitPosition(idA)
-    xb, yb, zb = Spring.GetUnitPosition(idB)
-
-    return Vector:new(x - xb, y - yb, z - zb)
-end
 
 function distanceOfUnitToPoint(ud, x, y, z)
     if not y and x.x then x, y, z = x.x, x.y, x.z end
@@ -4133,14 +2862,6 @@ function distanceUnitToUnit(idA, idB)
 end
 
 -- > gives a close hunch at the distance and avoids expensive sqrt math by using herons Algo
-function approxDist(x, y, z, digitsPrecision)
-    resultSoFar = x * x + y * y + z * z
-    lastResult = resultSoFar
-    for i = 1, digitsPrecision do
-        lastResult = (lastResult + resultSoFar / lastResult) / 2
-    end
-    return lastResult
-end
 
 -- > increment a value 
 function inc(value) return value + 1 end
@@ -4254,7 +2975,6 @@ function say(LineNameTimeT, timeToShowMs, NameColour, TextColour, OptionString,
         return
     end
 
-    local spGetUnitPosition = Spring.GetUnitPosition
     if not GG.Dialog then GG.Dialog = {} end
 
     lineBuilder = ""
@@ -4412,11 +3132,6 @@ function addAscii(str)
 end
 
 -- > creates a table of pieces with name
-function makeTableOfNames(name, startnr, endnr)
-    T = {}
-    for i = startnr, endnr, 1 do T[#T + 1] = name .. i end
-    return T
-end
 
 -- > chreates from a examplestring a string of length
 function stringBuilder(length, sign)
@@ -4502,16 +3217,6 @@ function echo(stringToEcho, ...)
     end
 end
 
-function echoTypeTable(t, UnitDefs)
-    tableString = "{"
-    for k,v in pairs(t) do
-        if UnitDefs[k] then
-        pair = UnitDefs[k].name .."->".. k
-        tableString = tableString .."\n"..pair
-        end
-    end
-echo(tableString.."\n}")
-end
 
 function conditionalEcho(active, message )
     if active then
@@ -4534,10 +3239,6 @@ end
 -- Section: VFS
 -- ======================================================================================
 
-function getFilesInPath(path, endingPattern)
-    assert(VFS)
-    return VFS.DirList(path, endingPattern)
-end
 
 -- ======================================================================================
 -- Section: Random 
@@ -4620,14 +3321,6 @@ function getSafeRandom(T, default)
     return T[rkey], rkey
 end
 
-function getRandomElementRing(T)
-    dice = sanitizeRandom(1, #T)
-    for i = dice, #T do if T[i] then return T[i] end end
-
-    for i = 1, dice do if T[i] then return T[i] end end
-    echo("getRandomElementRing: No elements in table")
-    assert(not true)
-end
 
 function sanitizeRandom(lowerBound, UpperBound)
     if lowerBound >= UpperBound then return lowerBound end
@@ -4670,39 +3363,8 @@ function addInputToSeed(...)
 end
 
 -- > Seed random
-function seedRandom()
-    seed = 0
-    l_playerList = Spring.GetPlayerList()
-    for i = 1, #l_playerList do
-        name, active, spectator, teamID, allyTeamID, pingTime, cpuUsage, country, rank, customPlayerKeys =
-            Spring.GetPlayerInfo(l_playerList[i])
-    end
-    seed = math.bit_xor(seed,
-                        addInputToSeed(name, active, spectator, teamID,
-                                       allyTeamID, pingTime, cpuUsage, country,
-                                       rank, customPlayerKeys))
-
-    teamList = Spring.GetTeamList()
-    for i = 1, #teamList do
-        x, y, z = Spring.GetTeamStartPosition(teamList[i])
-        seed = math.bit_xor(seed, x, y, z)
-    end
-
-    dirX, dirY, dirZ, strength, normDirX, normDirY, normDirZ = Spring.GetWind()
-    seed = math.bit_xor(seed, addInputToSeed(dirX, dirY, dirZ, strength,
-                                             normDirX, normDirY, normDirZ))
-    seed = math.bit_xor(seed, middleSquareWeylSequence(seed))
-
-    math.randomseed(seed)
-
-end
 
 -- > Execute Random Function in Table
-function randTableFunc(Table)
-    Table = shuffleT(Table)
-    randElement = math.random(1, table.getn(Table))
-    return Table[randElement]()
-end
 
 function deterministicElement(nr, Table)
     if #Table == 1 then return Table[1] end
@@ -4779,24 +3441,6 @@ function fairRandom(identifier, diffDistance) -- chance to get true
 end
 
 -- >a Fairer random Function that selects of a table everyNthElement at least candidatesInInterval Number many elements
-function randFairT(T, candidatesInInterval, everyNthElement)
-    Ta = {}
-    if candidatesInInterval >= everyNthElement then
-        echo("randFairT error");
-        return {}
-    end
-
-    for i = 1, #T, everyNthElement do
-        internalCount = 0
-        for j = i, i + everyNthElement do
-            if randChance((internalCount / candidatesInInterval) * 100) == true then
-                Ta[#Ta + 1] = T[j]
-                internalCount = internalCount + 1
-            end
-        end
-    end
-    return Ta
-end
 
 function randChance(likeLihoodInPercent)
     return (math.random(1, 100) <= likeLihoodInPercent)
@@ -4815,13 +3459,6 @@ end
 function maRa() return math.random(0, 1) == 1 end
 
 -- >Returns trinary logic result
-function raNil()
-    if math.random(0, 1) == 1 then
-        return maRa()
-    else
-        return
-    end
-end
 
 -- >Randomizes a Vector
 function randVec(boolStayPositive)
@@ -4842,18 +3479,8 @@ function randVec(boolStayPositive)
 end
 
 -- >Sanitizing RandomIntervall -cause brando has electrolytes
-function cbrandoVal(LowLimit, UpLimit)
-    upLim = UpLimit or LowLimit + 1
-    if LowLimit >= upLim then LowLimit = upLim - 1 end
-    return math.ceil(math.random(LowLimit, UpLimit))
-end
 
 -- >Sanitizing RandomIntervall -cause brando has electrolytes
-function brandoVal(LowLimit, UpLimit)
-    upLim = UpLimit or LowLimit + 1
-    if LowLimit >= upLim then LowLimit = upLim - 1 end
-    return math.random(LowLimit, UpLimit)
-end
 
 function iRand(start, fin)
     if not fin or fin < start then fin = start + 1 end
@@ -4871,12 +3498,6 @@ function rsh(value,shift)
     return math.floor(value/2^shift) % 2^24
 end
 
-local function mix32(a)
-    a = bit.bxor(a, bit.rshift(a, 13))
-    a = bit.band((a * 1274126177), 0xFFFFFFFF)
-    a = bit.bxor(a, bit.rshift(a, 16))
-    return a
-end
 
 function DeterministicRandom(unitID)
     local x, y, z = Spring.GetUnitPosition(unitID)
@@ -4897,12 +3518,6 @@ end
 
 
 -- > Executes a random Function from a table of functions
-function randFunc(...)
-    local arg = {...}
-    if not arg then return end
-    index = sanitizeRandom(1, #arg)
-    return arg[index]()
-end
 
 -- ======================================================================================
 -- Arithmetic operations
@@ -4969,26 +3584,10 @@ function Parabel(x, A, B, yOffset, xShift, invert)
     return invSign * (A * ((x + xShift) ^ 2) + B) + yOffset
 end
 
-function ANHINEG(value)
-    if value < 0 then value = M(value) end
-    return value
-end
 
-function PP(value)
-    value = value + 1
-    return value
-end
 
 -- Bit Operators -Great Toys for the BigBoys
-function SR(value, shift)
-    reSulTan = math.bit_bits(value, shift)
-    return reSulTan
-end
 
-function SL(value, shift)
-    reSulTan = math.bit_bits(value, M(shift))
-    return reSulTan
-end
 
 function AND(value1, value2)
     reSulTan = math.bit_and(value1, value2)
@@ -5000,39 +3599,10 @@ function OR(value1, value2)
     return reSulTan
 end
 
-function XOR(value1, value2)
-    reSulTan = math.bit_xor(value1, value2)
-    return reSulTan
-end
 
-function INV(value)
-    reSulTanane = math.bit_inv(value)
-    return value
-end
 
 -- > increments in a ring
-function ringcrement(index, upValue, LowValue)
 
-    if index + 1 > upValue then
-        index = LowValue;
-        return index
-    end
-
-    return index + 1
-end
-
-function getInTable(T, fun)
-    value = -math.huge
-    if fun == math.min then 
-        value = math.huge
-    end
-    for k,v in pairs(T) do
-        if v == fun(v, value) then
-            value = v 
-        end
-    end
-    return value
-end
 
 -- > takes a given position and the dir of a surface and calculates the vector by which the vector is reflectd,
 -- if fall in angle == escape angle
@@ -5119,42 +3689,8 @@ function XRotate(Deg)
     }
 end
 
-function ZRotate(Deg)
-    return {
-        [1] = {[1] = math.cos(Deg), [2] = math.sin(Deg) * -1, [3] = 0},
-        [2] = {[1] = math.sin(Deg), [2] = math.cos(Deg), [3] = 0},
-        [3] = {[1] = 0, [2] = 0, [3] = 1}
-    }
-end
 
-function rotateUnitAroundUnit(centerID, rotatedUnit, degree)
-    ax, ay, az = Spring.GetUnitPosition(centerID)
-    bx, by, bz = Spring.GetUnitPosition(rotatedUnit)
-    vx, vz = bx - ax, bz - az
-    vx, vz = Rotate(vx, vz, math.rad(degree))
 
-    Spring.SetUnitPosition(rotatedUnit, ax + vx, az + vz)
-end
-
-function rotateVecDegX(vec, DegX)
-    tempDegRotY = math.asin(vec.x / (math.sqrt(vec.x ^ 2 + vec.z ^ 2)))
-
-    -- y-axis
-    vec = vec3MulMatrice3x3(vec, YRotate(tempDegRotY * -1))
-
-    tempDegRotZ = math.asin(vec.y / math.sqrt(vec.x ^ 2 + vec.z ^ 2))
-    -- z-axis
-    vec = vec3MulMatrice3x3(vec, YRotate(tempDegRotZ * -1))
-    -- actual Rotation around the x-axis
-    vec = vec3MulMatrice3x3(vec, XRotate(DegX))
-
-    -- undo z-axis
-    vec = vec3MulMatrice3x3(vec, YRotate(tempDegRotZ))
-
-    -- undo y-axis
-    vec = vec3MulMatrice3x3(vec, YRotate(tempDegRotY))
-    return vec
-end
 
 -- >RotationMatrice for allready Normalized Values
 function RotateAroundPoint(x, z, Rad, Px, Pz)
@@ -5166,10 +3702,6 @@ function RotateAroundPoint(x, z, Rad, Px, Pz)
     return (x * cosinus + z * -sinus) + Px, (x * sinus + z * cosinus) + Pz
 end
 
-function delayedSpin(pieceName, axis, value, speeds, restTime)
-    Sleep(restTime)
-    Spin(pieceName, axis, value, speeds)
-end
 
 -- ======================================================================================
 -- Deprecated VectorOperations 
@@ -5186,18 +3718,6 @@ end
 
 function lerp(a, b, t)
     return a + (b - a) * t
-end
-function lerpTable(table1, table2, t)
-    -- Ensure tables have the same size
-    assert(#table1 == #table2, "Tables must be of the same size. Is ".. #table1.. "vs ".. #table2)
-
-    local result = {}
-
-    for i = 1, #table1 do
-        result[i] = lerp(table1[i], table2[i], t)
-    end
-
-    return result
 end
 
 
@@ -5305,24 +3825,14 @@ function subVector(v1, v2)
     end
 end
 
-function applyForce(force, force2) return addVector(force, force2) end
 
 function normVector(v)
     l = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
     return {x = v.x / l, y = v.y / l, z = v.z / l}
 end
 
-function sumNormVector(v)
-    sum = math.abs(v.x) + math.abs(v.y) + math.abs(v.z)
-    return {x = v.x / sum, y = v.y / sum, z = v.z / sum}
-end
 
-function VDotProduct(V1, V2)
-    if not V1 or not V2 then return nil end
-    return DotProduct(V1.x, V1.y, V1.z, V2.x, V2.y, V2.z)
-end
 
-function Vabs(Vectors) return distance(Vectors.x, Vectors.y, Vectors.z) end
 
 function Vcross(V1, V2)
     if not V1 or not V2 then return nil end
@@ -5335,15 +3845,7 @@ function DotProduct(x, y, z, ax, ay, az) return x * ax + y * ay + az * z end
 
 -- ======================================================================================
 -- > gets a Vector from a Piece
-function getVectorPieceRelPos(unitID, piece)
-    ex, ey, ez = Spring.GetUnitPiecePosition(unitID, piece)
-    return Vector:new(ex, ey, ez)
-end
 -- > gets a Vector from a Piece
-function getVectorPieceAbsPos(unitID, piece)
-    ex, ey, ez = Spring.GetUnitPiecePosDir(unitID, piece)
-    return Vector:new(ex, ey, ez)
-end
 
 -- > old Vector constructor- uses lib_type constructor
 function makeVector(x, y, z) return {x = x, y = y, z = z} end
@@ -5359,149 +3861,35 @@ function getUnitPositionV(id)
     end
 end
 
-function rangeClampVector(vector, range)
-    vector = vector.normalized()
-    vector = vector * range
-    return vector
-end
 -- ======================================================================================
 -- Filter Functions
 -- ======================================================================================
 
 -- >filtersOutUnitsOfType. Uses a Cache, if handed one to return allready Identified Units
-function removeUnitsOfTypeInT(T, UnitTypeTable, Cache)
-    if type(UnitTypeTable) == "number" then
-        copyOfType = UnitTypeTable;
-        UnitTypeTable = {}
-        UnitTypeTable[copyOfType] = true
-    end
-
-    if Cache then
-        returnTable = {}
-        for num, id in pairs(T) do
-            if (Cache[id] and Cache[id] == false) or
-                UnitTypeTable[Spring.GetUnitDefID(id)] == nil then
-                Cache[id] = false
-                returnTable[#returnTable + 1] = id
-            else
-                Cache[id] = true
-            end
-        end
-        return returnTable, Cache
-
-    else
-        local returnTable = {}
-        for num, id in pairs(T) do
-            defID = Spring.GetUnitDefID(id)
-            if not UnitTypeTable[defID] then
-                returnTable[#returnTable + 1] = id
-            end
-        end
-        return returnTable
-    end
-end
 
 -- >filtersOutUnitsOfType. Uses a Cache, if handed one to return allready Identified Units
-function getUnitsOfTypeInT(T, UnitTypeTable, Cache)
-    if type(UnitTypeTable) == "number" then
-        copyOfType = UnitTypeTable;
-        UnitTypeTable = {}
-        UnitTypeTable[copyOfType] = true
-    end
 
-    if Cache then
-        returnTable = {}
-        for num, id in pairs(T) do
-            if Cache[id] and Cache[id] == true or T[id] and
-                UnitTypeTable[Spring.GetUnitDefID(id)] then
-                Cache[id] = true
-                returnTable[#returnTable + 1] = id
-            else
-                Cache[id] = false
-            end
-        end
-        return returnTable, Cache
-
-    else
-        local returnTable = {}
-        for num, id in pairs(T) do
-            defID = Spring.GetUnitDefID(id)
-            if UnitTypeTable[defID] then
-                returnTable[#returnTable + 1] = id
-            end
-        end
-        return returnTable
-    end
-end
-
-function getUnarmedInT(T)
-    return getUnitDefIdsWithProperty(T, "canFight")
-end
 
 -- >filters Out TransportUnits
-function getTransportsInT(T)
-    return getUnitDefIdsWithProperty(T, "isTransport")
-end
 
 function isTransport(id)
     def = Spring.GetUnitDefID(id)
     return UnitDefs[def].isTransport
 end
 -- >filters Out Immobile Units
-function getImmobileInT(T, UnitDefs)
-    return getUnitDefIdsWithProperty(T, "isImmobile")
-end
 
 -- >filters Out Immobile Units
-function removeImmobileInT(T)
-    filterTable =  getUnitDefIdsWithProperty(T, "isImmobile")
-    return removeDictFromDict(T, filterTable)
-end
 
-function removeBuildingInT(T, UnitDefs)
-    returnTable = {}
-
-    for num, id in pairs(T) do
-        def = Spring.GetUnitDefID(id)
-
-        if UnitDefs[def] and UnitDefs[def].isBuilding == false then
-            returnTable[#returnTable + 1] = id
-        end
-    end
-    return returnTable
-
-end
 
 -- > filters Out Buildings
-function getBuildingInT(T, UnitDefs)
-    return getUnitDefIdsWithProperty(T, "isBuilding")
-end
 
 -- > filters Out Builders
-function getBuilderInT(T)
-    return getUnitDefIdsWithProperty(T, "isBuilder")
-end
 
 -- > filters Out Mobile Builders
-function getMobileBuildersInT(T)
-    return getUnitDefIdsWithProperty(T, "isMobileBuilder")
-end
 
-function getStaticBuildersInT(T)
-    return getUnitDefIdsWithProperty(T, "isStaticBuilder")
-end
 
-function getFactorysInT(T)
-    return getUnitDefIdsWithProperty(T, "isFactory")
-end
 
-function getExtractorsInT(T)
-    return getUnitDefIdsWithProperty(T, "isExtractor")
-end
 
-function getGroundUnitsInT(T)
-    return getUnitDefIdsWithProperty(T, "isGroundUnit")
-end
 
 function getUnitDefIdsWithProperty(T, propertyName)
 
@@ -5557,75 +3945,14 @@ end
 -- ======================================================================================
 
 -- > consumes a resource if available 
-function consumeAvailableRessource(typeRessource, amount, teamID,
-                                   boolConsumeAllAvailable)
-    boolConsumeAllAvailable = boolConsumeAllAvailable or false
-    typeRessource = string.lower(typeRessource)
-    if "m" == typeRessource or "metal" == typeRessource then
-        currentLevel = Spring.GetTeamResources(teamID, "metal")
-        if amount > currentLevel and boolConsumeAllAvailable == false then
-            return false
-        end
-
-        if Spring.UseTeamResource(teamID, "metal",
-                                  math.min(amount, currentLevel)) then
-            return true
-        end
-    end
-
-    if "energy" == typeRessource or "e" == typeRessource then
-        currentLevel = Spring.GetTeamResources(teamID, "energy")
-        if amount > currentLevel and boolConsumeAllAvailable == false then
-            return false
-        end
-
-        if Spring.UseTeamResource(teamID, "energy",
-                                  math.min(amount, currentLevel)) then
-            return true
-        end
-    end
-    return false
-end
 
 -- > consumes a resource if available 
-function consumeAvailableRessourceUnit(unitID, typeRessource, amount)
-    teamID = Spring.GetUnitTeam(unitID)
-    typeRessource = string.lower(typeRessource)
-    if "m" == typeRessource or "metal" == typeRessource then
-        currentLevel = Spring.GetTeamResources(teamID, "metal")
-        if amount > currentLevel then return false end
-
-        if Spring.UseUnitResource(unitID, "m", amount) then return true end
-    end
-
-    if "e" == typeRessource or  "energy" == typeRessource then
-        currentLevel = Spring.GetTeamResources(teamID, "energy")
-        if amount > currentLevel then return false end
-
-        if Spring.UseUnitResource(unitID, "e", amount) then return true end
-    end
-    return false
-end
 
 -- ======================================================================================
 -- Section: Unit Commands
 -- ======================================================================================
 --> Do all damage in circle
-function doDamageToAllUnitsInRange(x,z, range, damage, filterFunction)
-    return foreach(
-            getAllInCircle(x, z, range),
-            function(id)
-                if not filterFunction or filterFunction(id) then
-                    Spring.AddUnitDamage(id, damage)
-                    return id
-                end
-            end
-            )
-end
 
-function spawnProjectile( weaponDefID,  projectileParams)
-    return Spring.SpawnProjectile (  weaponDefID,  projectileParams )
-end
 
 --> Set Unit permanent flying
 function setUnitNeverLand(unitID, boolNeverLand)
@@ -5701,15 +4028,6 @@ function GetCurrentMoveGoal(unitID)
       end
 end
 
-function GetMoveGoal(unitID)
-    CommandTable = Spring.GetUnitCommands(unitID, 1)
-      if CommandTable and CommandTable[1] and  (command.id < 0 or command.id == CMD.MOVE)  then
-              gx,_, gz = GetCommandPos(CommandTable[1])             
-                  if gx and gx ~= -10 or gz and gz ~= -10 then
-                    return gx, gz 
-                end
-      end
-end
 
 function GetCommandPos(command)   --- get the command position
   if command.id < 0 or command.id == CMD.MOVE or command.id == CMD.REPAIR or command.id == CMD.RECLAIM or
@@ -5827,26 +4145,7 @@ function sampleKeyFromDicct(T, ...)
     end
 end
 
-function delayedCommand(id, command, target, option, framesToDelay)
-    persPack = {framesToDelay = framesToDelay}
-    function delay(evtID, frame, persPack, startFrame)
-        if frame >= startFrame + persPack.framesToDelay then
-            Command(id, command, target, option)
-            return nil, persPack
-        end
 
-        return frame + 10, persPack
-    end
-
-    GG.EventStream:CreateEvent(delay, persPack,
-                               Spring.GetGameFrame() + framesToDelay - 1)
-
-end
-
-function getUnitPosAsTargetTable(id)
-  x,y,z = Spring.GetUnitPosition(id)
-  return {x=x, y=y, z= z}
-end
 
 function isTransported(unitID)
     transporterID = Spring.GetUnitTransporter(unitID)
@@ -5966,27 +4265,7 @@ function getUnitVariableEnv(unitID, ValueName)
 
 end
 
-function getUnitValueEnv(unitID, ValueName)
-    env = Spring.UnitScript.GetScriptEnv(unitID)
 
-    if env and env.UnitScript.GetUnitValue then
-        local cob = env.UnitScript.COB
-        return Spring.UnitScript.CallAsUnit(unitID,
-                                            Spring.UnitScript.GetUnitValue,
-                                            cob[ValueName])
-    end
-end
-
-function setUnitValueEnv(unitID, ValueName, value)
-    env = Spring.UnitScript.GetScriptEnv(unitID)
-
-    if env and env.UnitScript.GetUnitValue then
-        local cob = env.UnitScript.COB
-        return Spring.UnitScript.CallAsUnit(unitID,
-                                            Spring.UnitScript.SetUnitValue,
-                                            cob[ValueName], value)
-    end
-end
 
 function setFireState(unitID, fireState)
     assert(unitID)
@@ -6042,48 +4321,6 @@ end
 
 
 -- > make a CEG CLOUD
-function CEG_CLOUD(cegname, size, pos, lifetime, nr, densits, plifetime, swing,
-                   speedInFrames)
-    local spCEG = Spring.SpawnCEG
-    quarter = math.ceil(plifetime / 4)
-    it = 1
-    pT = {}
-    for i = 1, nr do
-        pT[i] = {
-            x = math.random(-size, size),
-            y = math.random(-size, size) * 0.5,
-            z = math.random(-size, size)
-        }
-    end
-
-    while lifetime > 0 do
-        frame = Spring.GetGameFrame()
-
-        for i = it, nr, it do
-            -- between every particle that isnt first and last
-            if i ~= 1 and i ~= nr then
-                if i == 1 then
-                    fx, fy, fz = getMidPoint(pT[nr], pT[2])
-                else
-                    fx, fy, fz = getMidPoint(pT[nr - 1], pT[1])
-                end
-                pT[i].x, pT[i].y, pT[i].z =
-                    swingPointOutFromCenterByFrame(fx, fy, fz, frame, swing,
-                                                   speedInFrames)
-            else
-                fx, fy, fz = getMidPoint(pT[i - 1], pT[i + 1])
-                pT[i].x, pT[i].y, pT[i].z =
-                    swingPointOutFromCenterByFrame(fx, fy, fz, frame, swing,
-                                                   speedInFrames)
-            end
-            spCEG(cegname, pT[i].x, pT[i].y, pT[i].z, math.random(0, 1),
-                  math.random(0, 1), math.random(0, 1), 0, 0)
-        end
-        it = (it % 4) + 1
-        lifetime = lifetime - quarter
-        Sleep(quarter)
-    end
-end
 
 function speed(distanceToCover, timeInMs)
     if timeInMs == 0 then return 0 end
@@ -6165,69 +4402,9 @@ function spawnCegAtUnit(unitID, cegname, xoffset, yoffset, zoffset, dx, dy, dz)
 end
 
 -- > spawn a ceg on the map above ground
-function markPosOnMap(x, y, z, colourname, boolGadget)
-
-    h = Spring.GetGroundHeight(x, z)
-    if h > y then y = h end
-    for i = 1, 5 do
-        Spring.SpawnCEG(colourname, x, y + 10, z, 0, 1, 0, 50, 0)
-        if not boolGadget then Sleep(200) end
-    end
-end
 
 
 -- > creates a ceg, that traverses following its behavioural function
-function cegDevil(cegname, x, y, z, rate, lifetimefunc, endofLifeFunc,
-                  boolStrobo, range, damage, behaviour)
-    endofLifeFunc = endofLifeFunc or function(x, y, z) end
-    boolStrobo = boolStrobo or false
-    range = range or 20
-    damage = damage or 0
-    knallfrosch = function(x, y, z, counter, v)
-        if counter % 120 < 60 then -- aufw�rts
-            if v then
-                return x * v.x, y * v.y, z * v.z, v
-            else
-                return x, y, z, {
-                    x = (math.random(10, 14) / 10) * randSign(),
-                    y = math.random(1, 2),
-                    z = (math.random(10, 14) / 10) * randSign()
-                }
-            end
-        elseif Spring.GetGroundHeight(x, z) - y < 10 then -- rest
-            return x, y, z
-        else -- fall down
-            if v and v.y < 0 then
-                return x * v.x, y * v.y, z * v.z, v
-            else
-                return x, y, z, {
-                    x = (math.random(10, 11) / 10) * randSign(),
-                    y = math.random(1, 2),
-                    z = (math.random(10, 14) / 10) * randSign()
-                }
-            end
-        end
-    end
-    functionbehaviour = behaviour or knallfrosch
-    Time = 0
-    local SpawnCeg = Spring.SpawnCEG
-    v = makeVector(0, 0, 0)
-
-    while lifetimefunc(Time) == true do
-        x, y, z, v = functionbehaviour(x, y, z, Time, v)
-
-        if boolStrobo == true then
-            d = randVec()
-            SpawnCeg(cegname, x, y, z, d.x, d.y, d.z, range, damage)
-        else
-            SpawnCeg(cegname, x, y, z, 0, 1, 0, range, damage)
-        end
-
-        Time = Time + rate
-        Sleep(rate)
-    end
-    if endofLifeFunc then endofLifeFunc(x, y, z) end
-end
 
 -- New Unsorted code TODO Sortme
 
@@ -6241,20 +4418,7 @@ function getBelowPow2(value)
     return it, n
 end
 
-function arePlayersInSameAllyTeam(playerA, playerB)
-    _, _, _, ateamID, aallyTeamID, _, _, _, _, _ = Spring.GetPlayerInfo(playerA)
-    _, _, _, bteamID, ballyTeamID, _, _, _, _, _ = Spring.GetPlayerInfo(playerB)
 
-    return ateamID ~= bteamID and aallyTeamID ~= ballyTeamID
-end
-
-function getMapCenter(Game)
-    assert(Game)
-    assert(Game.mapX)
-    assert(Game.mapY)
-    mapCenter = {x = Game.mapX / 2, z = Game.mapY / 2}
-    return mapCenter
-end
 
 function frameToMs(frames) return frameToS(frames) * 1000; end
 
@@ -6274,10 +4438,6 @@ function assertInDict(T,  Key)
      assert(T[Key], Key.. " not in ".. (toString(T)))                        
 end
 
-function deserializeStringToTable(str)
-  local f = loadstring(str)
-  return f()
-end
 
 function getPieceName(unitID, pieceID)
     pieceID_NameMap=Spring.GetUnitPieceList(unitID) 
@@ -6366,38 +4526,6 @@ function houseAddDestructionTable(OrgT, Level, pID, x, z, y)
     return OrgT
 end
 
-function houseDestroyWithDestructionTable(LevelPieces, maxSpeed, id)
-	-- conditionalEcho(GG.lib_boolDebug, "Destroyed house animation") -- TODO find out why scrapheap has vertices going to infinity
-	hideAll(id)
-	speed= 9.8
-    scale = 10
-	for i=#LevelPieces, 1, -1 do
-		for k= 1, #LevelPieces[i] do
-			Show(LevelPieces[i][k])
-			Move(LevelPieces[i][k], y_axis, 0, speed * scale)
-			turnPieceRandDir(LevelPieces[i][k], 0.1)
-		end
-		Sleep(i*1000)
-        WaitForMoves(LevelPieces[i])
-	end
-	
-	while(speed < maxSpeed)do
-		speed = math.min(speed + 9.8, maxSpeed)
-		for i=#LevelPieces, 1, -1 do
-			for k= 1, #LevelPieces[i] do
-				Move(LevelPieces[i][k], y_axis, 0, speed)
-			end
-		end
-		Sleep(1000)
-	end
-	Sleep(5000)
-	for i=#LevelPieces, 1, -1 do
-		WaitForMoves(LevelPieces[i])
-		hideT(LevelPieces[i])
-	end
-	-- echo("End house destruction")
-    return 1
-end
 
 function getEngineVersion()
      if Engine and Engine.version then
@@ -6455,8 +4583,6 @@ function find_closest_position(positions, vector_start, vector_direction)
 end
 
 function GetRayIntersectPiecesPosition(unitID, RoofTopPieces, vector_position, vector_direction)
-	local RooftopClosestPiece = -1
-	local RooftopMinDistance = math.huge
 	local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
 	positions = {}
 	foreach(RoofTopPieces,

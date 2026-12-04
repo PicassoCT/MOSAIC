@@ -237,9 +237,6 @@ local function GetTextWidth(text)
 end
 
 
-local function CalcTextHeight(text)
-  return activeFont.specs.height
-end
 
 
 --------------------------------------------------------------------------------

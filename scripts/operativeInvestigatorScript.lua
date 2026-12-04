@@ -218,8 +218,6 @@ function closeCombatOS()
     end
 end
 
-local boolTurning = false
-local boolTurnLeft = false
 local boolDecoupled = false
 local boolFlying = false
 local boolAiming = false

@@ -36,8 +36,6 @@ local bladeSpeedMultiplier = 0.2
 local playSounds = true
 local leftclick = 'LuaUI/sounds/tock.wav'
 local resourceclick = 'LuaUI/sounds/buildbar_click.wav'
-local middleclick = 'LuaUI/sounds/buildbar_click.wav'
-local rightclick = 'LuaUI/sounds/buildbar_rem.wav'
 
 local bgcorner = ":l:LuaUI/images/bgcorner.png"
 local barbg = ":l:LuaUI/images/resbar.dds"
@@ -51,7 +49,6 @@ local vsx, vsy = gl.GetViewSizes()
 local widgetScale = (0.80 + (vsx*vsy / 6000000))
 local xPos = vsx*relXpos
 local currentWind = 0
-local currentTidal = 0
 local gameStarted = false
 
 local glTranslate = gl.Translate
@@ -61,7 +58,6 @@ local glPopMatrix = gl.PopMatrix
 local glTexture = gl.Texture
 local glRect = gl.Rect
 local glTexRect = gl.TexRect
-local glText = gl.Text
 local glRotate = gl.Rotate
 local glCreateList = gl.CreateList
 local glCallList = gl.CallList
@@ -98,7 +94,6 @@ local resbarArea = {metal={}, energy={}}
 local resbarDrawinfo = {metal={}, energy={}}
 local shareIndicatorArea = {metal={}, energy={}}
 local dlistResbar = {metal={}, energy={}}
-local energyconvArea = {}
 local windArea = {}
 local rejoinArea = {}
 local buttonsArea = {}
@@ -148,7 +143,6 @@ local showRejoinUI = false --//variable:indicate whether UI is shown or hidden.
 
 local CATCH_UP_THRESHOLD = 10 * Game.gameSpeed -- only show the window if behind this much
 local UPDATE_RATE_F = 10 -- frames
-local MOVING_AVG_COUNT = 30 -- update periods
 
 local UPDATE_RATE_S = UPDATE_RATE_F / Game.gameSpeed
 local serverFrame
@@ -958,7 +952,6 @@ end
 local uiOpacitySec = 0
 local sec = 0
 local sec2 = 0
-local secComCount = 0
 local t = UPDATE_RATE_S
 local blinkDirection = true
 local blinkProgress = 0
@@ -1341,7 +1334,6 @@ function widget:DrawScreen()
         dlistQuit = nil
     end
 	if showQuitscreen ~= nil then
-		local fadeoutBonus = 0
 		local fadeTime = 0.2
 		local fadeProgress = (now - showQuitscreen) / fadeTime
 		if fadeProgress > 1 then fadeProgress = 1 end

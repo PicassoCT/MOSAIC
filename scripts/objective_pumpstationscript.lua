@@ -17,16 +17,6 @@ x_axis=1
 y_axis = 2
 z_axis= 3
 randf = math.random
-function unfoldPiece(pID)
-    val = math.random(50, 500)
-    Sleep(val)
-    StopSpin(pID, 1, 5)
-    StopSpin(pID, 2, 5)
-    StopSpin(pID, 3, 5)
-    reset(pID, 2.5)
-    val = math.random(-360, 360)
-    Turn(pID, y_axis, math.rad(val), 5)
-end
 SmokeStem = piece("SmokeStem")
 local function animateGasCloud(pieces)
  
@@ -92,11 +82,6 @@ end
 
 SIG_FLAME = 2
 SIG_WIND = 4
-local function resetZ(t, speed)
-    for i=1,#t do
-        Move(t[i], 3, 0, speed)
-    end
-end
 
 
 Flame = piece("Flame1")
@@ -241,12 +226,6 @@ function burning()
     end
 end
 
-function flameController()
-    Signal(SIG_FLAME)
-    SetSignalMask(SIG_FLAME)
-
-   
-end
 
 function flameSpin()
     Signal(SIG_FLAME)

@@ -340,9 +340,6 @@ local baseBuildOptions = {}
 local function updateBuildOptions(unitDefID)
     if unitDefID == nil then
         baseBuildOptions = {}
-        local alreadyCheckedDefIDs = {}
-        local uncheckedDict = {}
-        local checkedDict = {}
       --prepare the unchecked Dictionary filling it with Constructors and Factorys
         for u,_ in pairs(myConstructors) do
 	    local defID = GetUnitDefID(u)

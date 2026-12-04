@@ -30,7 +30,6 @@ else
     -----------------------------------------------------------------
 
     local spGetUnitDefID = Spring.GetUnitDefID
-    local spGetUnitPieceList = Spring.GetUnitPieceList
     local spGetVisibleUnits = Spring.GetVisibleUnits
     local spGetUnitTeam = Spring.GetUnitTeam
     local spGetTeamColor = Spring.GetTeamColor
@@ -40,7 +39,6 @@ else
     local glUnitPieceMultMatrix = gl.UnitPieceMultMatrix
     local glUnitPiece = gl.UnitPiece
     local glTexture = gl.Texture
-    local glDepthTest               = gl.DepthTest
     local glCulling                 = gl.Culling
     local glBlending                = gl.Blending
     local GL_BACK                   = GL.BACK

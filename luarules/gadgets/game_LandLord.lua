@@ -478,7 +478,6 @@ if (gadgetHandler:IsSyncedCode()) then
     --------------------------------------------------------------------------------
 
 
-    local gWaterOffSet = 0 --global WaterOffset
     local UPDATE_FREQUNECY = 4200
     local increaseRate = 0.01 --reSetMe to 0.001
     --------------------------------------------------------------------------------
@@ -486,7 +485,6 @@ if (gadgetHandler:IsSyncedCode()) then
     boolFirst = true
 
     --Table contains all the WaterLevelChanging Units
-    local WaterLevelChangingUnitsTable = {}
     --Table contains all Units who perform Terraforming - and thus need to be informed of rising waterLevels
     local LandLordTable = {}
 
@@ -698,7 +696,6 @@ if (gadgetHandler:IsSyncedCode()) then
     function TerraInFormTable()
         if LandLordTable ~= nil and table.getn(LandLordTable) ~= 0 then
 
-            local ME = {}
 
             local FMS = futureMapSize
             local incRate = increaseRate

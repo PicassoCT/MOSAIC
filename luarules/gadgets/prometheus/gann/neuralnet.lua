@@ -114,7 +114,6 @@ function NeuralNetwork:train(data, outputs)
     -- Propagate the errors backward
     for i = #self,2,-1 do
         -- i = layer. We skip the inputs layer
-        local tempResults = {}
         for j = 1,#(self[i]) do
             -- j = Neuron
             if i == #self then

@@ -19,24 +19,11 @@ end
 --------------------------------------------------------------------------------
 
 -- gui elements
-local window0
 local window01
-local gridWindow0
-local gridWindow1
-local windowImageList
-local window1
-local window2
-local window3
-local window4
 
 function widget:Initialize()
 	Chili = WG.Chili
 
-	local function ToggleOrientation(self)
-		local panel = self:FindParent"layoutpanel"
-		panel.orientation = ((panel.orientation == "horizontal") and "vertical") or "horizontal"
-		panel:UpdateClientArea()
-	end
 	command = "SetGameState:!"
 	reset = "ResetGameState"
 

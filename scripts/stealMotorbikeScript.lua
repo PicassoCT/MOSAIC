@@ -21,7 +21,6 @@ function stealVehicle()
     local recruitmentRange = GameConfig.espionage.recruitment.range
     local spGetUnitTeam = Spring.GetUnitTeam
     local spGetUnitDefID = Spring.GetUnitDefID
-    local spGetUnitPosition = Spring.GetUnitPosition
     local spDestroyUnit = Spring.DestroyUnit
     waitTillComplete(unitID)
     StartThread(lifeTime, unitID, 15000, true, false)
