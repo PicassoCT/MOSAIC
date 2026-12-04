@@ -7,7 +7,7 @@ local function near(a,b) assert(math.abs(a-b)<1e-8, tostring(a)..' ~= '..tostrin
 local function harness()
     local h = {frame=0, x=0, z=0, vx=0, vy=0, vz=1, team=1, mass=1800,
         topSpeed=126, targets={}, hits={}, impulses={}, slows={}, tasks={}, scans=0,
-        firestate=1, mounted=true, sleeps={}}
+        firestate=1, mounted=true, sleeps={}, moveReads=0, massReads=0, profileReads=0}
     local settings = dofile('luarules/configs/truck_shove.lua')
     h.settings = settings
     local definitions = {
@@ -51,9 +51,9 @@ local function harness()
         GetUnitVelocity=function() return h.vx,h.vy,h.vz end,
         GetUnitPiecePosDir=function(id,piece) assert(id==1 and piece==8);return h.x,8,h.z+30 end,
         GetGameFrame=function() return h.frame end,
-        GetUnitMoveTypeData=function() return {maxSpeed=h.topSpeed} end,
-        GetUnitRulesParam=function(id,key) assert(key=='vehicle_total_mass');return h.profileMass end,
-        GetUnitMass=function(id) return id==1 and h.mass or h.targets[id].mass end,
+        GetUnitMoveTypeData=function() h.moveReads=h.moveReads+1;return {maxSpeed=h.topSpeed} end,
+        GetUnitRulesParam=function(id,key) assert(key=='vehicle_total_mass');h.profileReads=h.profileReads+1;return h.profileMass end,
+        GetUnitMass=function(id) if id==1 then h.massReads=h.massReads+1;return h.mass end;return h.targets[id].mass end,
         GetUnitsInSphere=function(x,y,z,radius)
             near(x,h.x);near(y,8);near(z,h.z+30);assert(radius==25)
             h.scans=h.scans+1
@@ -163,6 +163,26 @@ assert(strength(1800,150,100)>strength(1800,75,100))
 assert(strength(1800,126,100)>strength(1800,126,1000))
 near(strength(90000,126,100,1800),strength(1800,126,100))
 assert(strength(90000,126,100)<=4)
+
+-- Uncontested driving and allied bystanders do not read source physics data.
+h=harness();h.controller.Start();h.step(60)
+assert(h.scans>0 and h.moveReads==0 and h.massReads==0 and h.profileReads==0)
+h.add(2,{team=1});h.step(9)
+assert(h.moveReads==0 and h.massReads==0 and h.profileReads==0)
+-- Multiple victims use one live source read per pulse, in stable ID order.
+h.add(5);h.add(3);h.profileMass=3600;h.topSpeed=150;h.step(3)
+assert(#h.hits==2 and h.hits[1].id==3 and h.hits[2].id==5)
+assert(h.moveReads==1 and h.profileReads==1 and h.massReads==0)
+near(h.impulses[1].z,h.settings.ImpulseSpeed(3600,150,100))
+h.targets[3]=nil;h.targets[5]=nil;h.step(6)
+assert(h.moveReads==1,'empty pulse read source physics')
+h.add(7);h.profileMass=900;h.topSpeed=75;h.step(3)
+near(h.impulses[3].z,h.settings.ImpulseSpeed(900,75,100))
+assert(h.moveReads==2 and h.profileReads==2,'source physics was cached across pulses')
+for _,field in ipairs({'mass','topSpeed'}) do
+    h=harness();h[field]=0;h.add(2);h.controller.Start();h.step(36)
+    assert(#h.hits==0 and #h.slows==0,'invalid source physics caused an impact')
+end
 
 -- Both real script callbacks start/stop the controller and retain wheel hooks.
 for _,path in ipairs({'scripts/Truckscript.lua','scripts/LongTruckscript.lua'}) do

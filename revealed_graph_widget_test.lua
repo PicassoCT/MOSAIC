@@ -3,6 +3,7 @@
 local frame, hidden, dead = 100, false, {}
 local callback, text, vertices = nil, {}, {}
 local currentColor, currentMode
+local refreshRequests=0
 local function finite(n) return type(n) == 'number' and n == n and math.abs(n) < math.huge end
 widget = {}
 GL = {LINES=1, LINE_STRIP=2, LINE_LOOP=3, SRC_ALPHA=4, ONE_MINUS_SRC_ALPHA=5, TRIANGLE_FAN=6}
@@ -10,6 +11,10 @@ Game = {mapName="Dhubai", mapSizeX=8192, mapSizeZ=8192}
 local culture = "international"
 UnitDefs = {[1]={name="operativeasset",speed=2}, [2]={name="protagonsafehouse",speed=0,isBuilding=true}}
 Spring = {
+    SendLuaRulesMsg=function(msg)
+        assert(msg=="request_revealed_locations" and callback)
+        refreshRequests=refreshRequests+1
+    end,
     GetGameRulesParam=function(key) assert(key=="culture"); return culture end,
     GetGameFrame=function() return frame end,
     GetUnitIsDead=function(id) return dead[id] or false end,
@@ -17,8 +22,8 @@ Spring = {
     IsGUIHidden=function() return hidden end,
     GetMouseState=function() return 0,0 end,
 }
--- Deliberately no unit position, command, or LuaRules APIs: rendering must use
--- only the disclosed positions and must never modify simulation state.
+-- Only a refresh request is allowed; rendering uses disclosed positions and
+-- must never issue unit commands or query undisclosed positions.
 widgetHandler = {
     RegisterGlobal=function(_,_,name,fn) assert(name=='RevealedGraphChanged'); callback=fn end,
     DeregisterGlobal=function(_,name) assert(name=='RevealedGraphChanged'); callback=nil end,
@@ -51,7 +56,7 @@ local function payload(x)
 end
 dofile('luaui/widgets_mosaic/gui_RevealedGraph.lua')
 widget:Initialize()
-assert(callback)
+assert(callback and refreshRequests==1)
 callback(payload(1200))
 draw()
 frame=130; draw()
@@ -115,6 +120,7 @@ single(11,false)
 assert(has('TEL +0145-16978/9998'))
 widget:Shutdown(); assert(callback==nil)
 widget={}; dofile('luaui/widgets_mosaic/gui_RevealedGraph.lua'); widget:Initialize()
+assert(refreshRequests==2,"UI reload did not request the unchanged graph")
 single(11,false); assert(has('TEL +0145-16978/9998'))
 for _,value in ipairs({"arabic","western","asian","international","unknown"}) do
     culture=value; single(11,false)

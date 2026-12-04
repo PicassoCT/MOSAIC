@@ -2,11 +2,17 @@
 -- The real camera, glyph metrics and depth behaviour still need a Recoil check.
 local captured, rects, textDraws, widthCalls, sent = {}, {}, {}, 0, {}
 local color = {1,1,1,1}
+local upperCalls = 0
 local env = setmetatable({
     widget={}, WG={}, GL={SRC_ALPHA=1,ONE_MINUS_SRC_ALPHA=2},
     LUAUI_DIRNAME="luaui/", UnitDefs={[1]={name="civilian_arab0",height=32}},
 }, {__index=_G})
+env.string=setmetatable({upper=function(value)
+    upperCalls=upperCalls+1;return string.upper(value)
+end},{__index=string})
 env.Spring={
+    GetSelectedUnits=function() return {} end,
+    GetSelectedUnitsCount=function() return 0 end,
     IsUnitIcon=function() return false end,
     IsUnitInView=function() return true end,
     GetTeamColor=function() return 1,1,1 end,
@@ -88,8 +94,17 @@ for _,line in ipairs(textDraws) do
     end
 end
 assert(sawRecent,"latest generated text was not drawn")
-local widths=widthCalls; redraw()
+local widths, uppers=widthCalls, upperCalls; redraw()
+assert(upperCalls==uppers,"unchanged marker labels were reformatted")
 assert(widthCalls==widths,"unchanged speech was unnecessarily rewrapped")
+
+-- Renaming updates the cached label without changing the observation record.
+env.WG.ObservedCivilianUnits[10].name="New Name"
+redraw();assert(upperCalls==uppers+2,"renamed marker did not refresh its labels")
+local sawName=false
+for _,draw in ipairs(textDraws) do if draw.str:find("NEW NAME",1,true) then sawName=true end end
+assert(sawName,"renamed marker still displays its cached old name")
+uppers=upperCalls;redraw();assert(upperCalls==uppers)
 
 -- Stress the strict box limits, including generated words with no whitespace.
 lines={{name="Citizen Ten",text=string.rep("A",600)}}
@@ -109,5 +124,11 @@ assert(not redraw(),"expired or invisible speech still generated a box")
 env.widget:KeyRelease(127)
 assert(not env.WG.ObservedCivilianUnits[10],"Delete did not clear observation markers")
 assert(sent[#sent]=="SET_UNTRACKED:10","Delete did not notify LuaRules")
+uppers=upperCalls
+env.widget:KeyRelease(111);redraw()
+assert(upperCalls==uppers+2,"clearing markers retained stale label data")
+env.widget:UnitDestroyed(10)
+uppers=upperCalls;env.widget:KeyRelease(111);redraw()
+assert(upperCalls==uppers+2,"destroyed unit retained stale label data")
 env.widget:Shutdown()
 print("PASS in-world observation: marker anchoring, 75% opacity, icon-relative bounds, wrapping, caching, expiry and clearing")
