@@ -10,6 +10,7 @@ local function section(a,b)
     return source:sub(first,assert(source:find(b,first+#a,true))-1)
 end
 local function scenario(reconstruction, invisibleCrane)
+    local rules, shadowUpdates={},0
     local names, states, children, groups, selected, events={}, {}, {}, {}, {}, {}
     local workers, current, now={},nil,0
     local function piece(name)
@@ -60,7 +61,9 @@ local function scenario(reconstruction, invisibleCrane)
     local env=setmetatable({unitID=1,x_axis=1,y_axis=3,z_axis=2,_x_axis=1,
         piece=piece, boolDoneShowing=false, toShowDict=selected,
         pieceName_pieceNr=names,TablesOfPiecesGroups=groups,
-        GG={ManualRenderedBuildingWithWindowsVisiblePieces={}},Icon=piece('Icon'),
+        GG={MarkBuildingShadowVolumeDirty=function(id)
+            assert(id==1);shadowUpdates=shadowUpdates+1
+        end},Icon=piece('Icon'),
         SetRadiancePlaceables=function()end,
         maRa=function()return invisibleCrane end,randSign=function()return 1 end,
         lecho=function()end,
@@ -108,7 +111,7 @@ local function scenario(reconstruction, invisibleCrane)
     end
     env.WaitForMoves=function()env.Sleep(50)end
     env.Spring={UnitScript={},GetUnitPieceMap=function()return names end,
-        SetUnitRulesParam=function()end,
+        SetUnitRulesParam=function(id,key,value)assert(id==1);rules[key]=value end,
         GetUnitPieceInfo=function(_,p)return {children=children[p]}end}
     local native=env.Spring.UnitScript
     for _,name in ipairs({'Move','Turn','Spin','StopSpin'})do native[name]=env[name]end
@@ -164,6 +167,11 @@ local function scenario(reconstruction, invisibleCrane)
         clearance=true;advance(30000)
     end
     advance(5000)
+    assert(shadowUpdates==1,'construction did not invalidate building shadows')
+    assert(rules.mosaic_window_piece_count>0 and rules.mosaic_window_revision>0,
+        'construction did not publish visible window geometry')
+    assert(env.GG.ManualRenderedBuildingWithWindowsVisiblePieces==nil,
+        'construction recreated the retired window renderer table')
     local spun,shoulderTargets={},{}
     local oscillations=0
     for _,e in ipairs(events)do
