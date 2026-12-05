@@ -1,6 +1,6 @@
 local BioWeaponsPayload = Abstract:New{
-	name 				= "Bio Rocket Payload (transport to launcher)",
-	description 		= "Snythetic Virus / Nano-tech Plague / Genocidefungi",
+	name 				= "Bio Rocket Payload (launcher / standoff)",
+	description 		= "Snythetic Virus / Nano-tech Plague / Genocidefungi; deliver to a launcher, or install on a Nimrod, airport or spaceport. Standoff withdraws mobile Protagon military; missile defences remain. Defusal: two godrods after 45s, on host and original factory.",
 	maxDamage           = 5000,
 	mass                = 5000,
 	buildtime			= 5*60,

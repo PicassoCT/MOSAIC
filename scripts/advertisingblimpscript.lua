@@ -101,6 +101,7 @@ function advertisingLoop()
 
 
     while true do
+        while GG.CityPSAUntil and Spring.GetGameFrame() < GG.CityPSAUntil do Sleep(1000) end
         soundFile = advertisingFilePath.."advertisement"..math.random(1,maxSoundFiles)..".ogg"
         loudness= 1.0
         hours, minutes, seconds, percent = getDayTime()
@@ -114,7 +115,7 @@ function advertisingLoop()
         halfRestTime = math.ceil(restTime/2)
 
         Sleep(halfRestTime)
-        if randChance(12.5) then
+        if randChance(12.5) and (not GG.CityPSAUntil or Spring.GetGameFrame() >= GG.CityPSAUntil) then
             specials[math.random(1,#specials)](unitID)
         end
         Sleep(halfRestTime)

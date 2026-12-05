@@ -82,6 +82,11 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spPlaySoundFile = Spring.PlaySoundFile
 local spSetGameRulesParam = Spring.SetGameRulesParam
 
+local function concludeGame(winners)
+    if GG.LaunchRetaliation and GG.LaunchRetaliation.HoldGameOver(winners) then return end
+    spGameOver(winners)
+end
+
 function setGlobalGameState(state)
     GG.GlobalGameState = state
     spSetGameRulesParam("GlobalGameState:", state)
@@ -136,7 +141,7 @@ local GameStateMachine = {
                         -- only once a surviving missile reaches its deadline.
                         local winnerAllyTeamID = select(6, spGetTeamInfo(teamID, false))
                         if winnerAllyTeamID ~= nil then
-                            spGameOver({winnerAllyTeamID})
+                            concludeGame({winnerAllyTeamID})
                             return GameConfig.game.states.gameOver
                         end
                     end
@@ -287,7 +292,7 @@ local function CheckGameOver()
         winners = CheckSharedAllyVictoryEnd()
     end
 
-    if winners then spGameOver(winners) end
+    if winners then concludeGame(winners) end
 end
 
 local function KillTeamsZeroUnits()
@@ -342,27 +347,30 @@ function constantCheck(frame)
                     step =data.steps
                        -- Spring.Echo("Launcher "..launcherID.." has "..step .." of "..GameConfig.military.launcher.readySteps.." steps to go")
                     if launcherID and step >= GameConfig.military.launcher.readySteps and  data.payload then
-                        id = createUnitAtUnit(teamID, "launchedicbm",
+                        local rocketID = createUnitAtUnit(teamID, "launchedicbm",
                                               launcherID, 0, 70, 0)
-                        if not LaunchedRockets[teamID] then
-                            LaunchedRockets[teamID] = {}
-                        end
-                        LaunchedRockets[teamID][id] = frame
-                        foreach(getAllNearUnit(launcherId, 200),
-                            function(ad)
-                                defID = spGetUnitDefID(ad)
-                                if not wreckageTypeTable[defID] and not (ad == id ) then
-                                   spDestroyUnit(id, true, false)
+                        if rocketID then
+                            if GG.LaunchRetaliation then
+                                GG.LaunchRetaliation.Register(launcherID, rocketID, frame)
+                            end
+                            LaunchedRockets[teamID] = LaunchedRockets[teamID] or {}
+                            LaunchedRockets[teamID][rocketID] = frame
+                            -- Clear launch debris without accidentally destroying
+                            -- the new missile or detonating the consumed launcher.
+                            foreach(getAllNearUnit(launcherID, 200), function(nearbyID)
+                                local nearbyDefID = spGetUnitDefID(nearbyID)
+                                if nearbyID ~= rocketID and nearbyID ~= launcherID
+                                    and not wreckageTypeTable[nearbyDefID] then
+                                    spDestroyUnit(nearbyID, true, false)
                                 end
                             end)
-                        if doesUnitExistAlive(launcherID) then
-                            spDestroyUnit(launcherID, false, true)
+                            if doesUnitExistAlive(launcherID) then
+                                spDestroyUnit(launcherID, false, true)
+                            end
+                            GG.Launchers[teamID][launcherID] = nil
+                            GG.GameStateMachine.Timer = frame
+                            setGlobalGameState(GameConfig.game.states.postLaunch)
                         end
-
-                        GG.Launchers[teamID][launcherID] = nil
-
-                        GG.GameStateMachine.Timer = frame
-                        setGlobalGameState(GameConfig.game.states.postLaunch)
                     end
                 end
             end
@@ -428,7 +436,7 @@ function gadget:GameFrame(frame)
     -- only do a check in slowupdate
     if frame > 1 and (frame % 16) == 0 then
 
-        constantCheck(frame)
+        if GG.GlobalGameState ~= GameConfig.game.states.gameOver then constantCheck(frame) end
         newGlobalGameState = GG.GameStateMachine[GG.GlobalGameState](frame) 
         if GG.GlobalGameStateOverride then --permanent overwrite for debugging
             newGlobalGameState =GG.GlobalGameStateOverride

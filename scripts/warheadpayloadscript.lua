@@ -4,8 +4,10 @@ include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 
 TablesOfPiecesGroups = {}
-local defuseCapableUnitTypes = getDefusalCapableTypeTable(Unitdefs)
+local defuseCapableUnitTypes = getDefusalCapableTypeTable(UnitDefs)
 local GameConfig = getGameConfig()
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitDefID = Spring.GetUnitDefID
 
 local TruckTypeTable = getCultureUnitModelTypes(GameConfig.game.culture, "truck", UnitDefs)
 local LoadableTruckTypeTable = getLoadAbleTruckTypes(UnitDefs, GameConfig.game.culture)
@@ -19,7 +21,7 @@ boolIsAITeam = isTeamAITeam(Spring.GetUnitTeam(unitID))
 BaseRotor = piece"BaseRotor1"
 
  function attachPayload(payLoadID, id)
-    if payLoadID then
+    if payLoadID and Spring.GetUnitRulesParam(payLoadID, "standoff_mounted") ~= 1 then
        pieceMap = Spring.GetUnitPieceMap(id)
        assert(pieceMap["attachPoint"], "Truck has no attachpoint")
        Spring.UnitAttach(id, payLoadID, pieceMap["attachPoint"])
@@ -259,7 +261,7 @@ function registerBombLocationAndProducer(unitID)
                 local Location = {}
                 Location.x, Location.y, Location.z = Spring.GetUnitBasePosition(unitID)
                 Location.teamID = Spring.GetUnitTeam(unitID)
-                Location.radius = GetUnitDefRealRadius(unitID)
+                Location.radius = GetUnitDefRealRadius(spGetUnitDefID(unitID))
 
                 local revealedUnits = {}
 				if GG.PayloadParents then
@@ -292,8 +294,10 @@ function getOperatorsNearby(unitID)
 				   function(id)			
 					   defID = spGetUnitDefID(id)
 					   pTeamID = spGetUnitTeam(id) 
-					   if defuseCapableUnitTypes[defID] then
-						  if pTeamID == myTeamID then
+					   if defuseCapableUnitTypes[defID] and (not GG.EyeForAnEye
+                           or GG.EyeForAnEye.CanDefuse(unitID, id)) then
+						  if pTeamID == myTeamID or (Spring.GetUnitRulesParam(unitID, "standoff_mounted") == 1
+                              and Spring.AreTeamsAllied(pTeamID, myTeamID)) then
 						  	Allies[#Allies+1] = id
 						  else
 							Enemies[#Enemies+1] = id
@@ -425,7 +429,9 @@ defuseStatesMachine = {
 						end
 
 						if persPack.defuseTimeMs <= 0 then --"defused"
-							-- show Graph
+							-- Resolve the public doctrine before destruction reaches UnitDestroyed.
+                            if GG.EyeForAnEye then GG.EyeForAnEye.Defused(unitID, Enemies[1]) end
+                            -- show Graph
 							 registerBombLocationAndProducer(unitID)
 							-- Reward Defuser Team
 							GG.Bank:TransferToTeam(GameConfig.military.payloads.defusedRewardMoney, Spring.GetUnitTeam(Enemies[1]), Enemies[1], {r=255,g=255,b=255})
@@ -495,7 +501,8 @@ function defuseStateMachine()
 	  currentState = newState
 	 -- echo("defuseStatesMachine alive: with "..currentState)
 	  Sleep(100)
-     	if not Spring.GetUnitTransporter(unitID) then
+        if Spring.GetUnitRulesParam(unitID, "standoff_mounted") ~= 1
+            and not Spring.GetUnitTransporter(unitID) then
       	 --detect transports nearby and autoload
       	 boolLoaded = false
       	 foreach(getAllNearUnit(unitID, 75),

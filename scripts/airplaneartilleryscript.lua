@@ -54,6 +54,25 @@ local function alive()
     return not stopped and Spring.ValidUnitID(unitID) and not Spring.GetUnitIsDead(unitID)
 end
 
+local function standoffRestricted()
+    return GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(unitID)
+end
+
+-- Preserve the finite flight allowance while this exact aircraft is withdrawn.
+-- Only coroutine paths call this helper; weapon callbacks merely decline fire.
+local function waitForStandoff()
+    if not standoffRestricted() then return 0 end
+    local start = Spring.GetGameFrame()
+    while alive() and standoffRestricted() do Sleep(100) end
+    local elapsed = Spring.GetGameFrame()-start
+    if elapsed > 0 and glideStarted then
+        glideStarted, glideDeadline = glideStarted+elapsed, glideDeadline+elapsed
+        Spring.SetUnitRulesParam(unitID,"icarus_glide_start_frame",glideStarted,{inlos=true})
+        Spring.SetUnitRulesParam(unitID,"icarus_glide_end_frame",glideDeadline,{inlos=true})
+    end
+    return elapsed
+end
+
 local function setPhase(nextPhase)
     if phase == nextPhase then return end
     phase = nextPhase
@@ -281,6 +300,7 @@ function IcarusProjectileCreated(projectileID)
 end
 
 local function releaseExpiredBomb()
+    waitForStandoff()
     if released or not alive() then return true end
     local x,y,z = Spring.GetUnitPosition(unitID)
     local vx,vy,vz = Spring.GetUnitVelocity(unitID)
@@ -344,6 +364,7 @@ local function foldClearance(ground,vx,vy,vz)
 end
 
 checkClearance = function(frame)
+    if standoffRestricted() then return false end
     if exhausted or stopped or released then return false end
     if not glideStarted then return true end
     frame = frame or Spring.GetGameFrame()
@@ -384,6 +405,7 @@ local function glideLifetime()
     prepareAttack()
     while not stopped and not released do
         Sleep(sleepFrames*FRAME_MS)
+        waitForStandoff()
         if stopped or released then return end
         local frame = Spring.GetGameFrame()
         local safe,requiredAGL = checkClearance(frame)
@@ -429,6 +451,11 @@ local function revealUnfold()
     for _, sabot in pairs(pieces.Sabot or {}) do spinRand(sabot,15,50) end
     local climbed, step = 0, 250
     while climbed < 2048 and alive() do
+        if waitForStandoff() > 0 then
+            x,y,z = Spring.GetUnitPosition(unitID)
+            y = y-climbed
+            launchTop = y+2048
+        end
         if Spring.GetUnitIsStunned(unitID) then
             Sleep(100)
         else
@@ -462,6 +489,7 @@ local function revealUnfold()
         wings = "folded"
     end
     if not alive() then return end
+    waitForStandoff()
     Spring.MoveCtrl.Disable(unitID)
     Spring.MoveCtrl.SetAirMoveTypeData(unitID,"wantedHeight",cruiseHeight)
     -- StartMoving enters native takeoff/flying even without a player order.
@@ -506,6 +534,7 @@ function script.QueryWeapon1() return Base end
 function script.AimWeapon1() return nativeReady and wings == "folded" end
 
 function script.BlockShot1(targetID,userTarget)
+    if standoffRestricted() then return true end
     if not nativeReady or stopped or released or committed or exhausted or orderDirty
         or not userTarget or not isDesignation(currentOrder) or Spring.GetUnitIsStunned(unitID) then
         return true

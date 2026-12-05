@@ -1,6 +1,6 @@
 local PotemkinPayload = Abstract:New{
-	name 				= "Potemkin Payload (transport to launcher)",
-	description 		= "fake Warhead",
+	name 				= "Potemkin Payload (launcher / standoff)",
+	description 		= "fake Warhead; deliver to a launcher, or install on a Nimrod, airport or spaceport. Standoff withdraws mobile Protagon military; missile defences remain. Defusal: two godrods after 45s, on host and original factory.",
 	maxDamage           = 5000,
 	mass                = 5000,
 	buildtime			= 5*60,

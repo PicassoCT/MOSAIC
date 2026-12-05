@@ -23,6 +23,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     }
     local morphs=VFS.Include("luarules/configs/side_morph_defs/"..(side=="antagon" and "Antagon" or "Protagon")..".lua")
     local morphOptions=morphs[safe] or {}
+    local standoffPolicy=VFS.Include("luarules/configs/eye_for_an_eye.lua")
+    local standoffMilitary={}
+    for name in pairs(standoffPolicy.mobileMilitary) do
+        if UnitDefNames[name] and not standoffPolicy.defensiveExceptions[name] then
+            standoffMilitary[UnitDefNames[name].id]=true
+        end
+    end
     local frame=0
     local owned,ready,counts={}, {}, {}
     local pending,orders,settings,missions,visited,blockedSites={}, {}, {}, {}, {}, {}
@@ -59,7 +66,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return (q or 0)>0
     end
     local function available(id)
-        return ready[id] and not gadget.betrayalContacts[id]
+        return ready[id] and Spring.GetUnitRulesParam(id,"standoff_withdrawing")~=1
+            and not gadget.betrayalContacts[id]
             and Spring.GetUnitRulesParam(id,"betrayal_runner")~=1 and not Spring.GetUnitTransporter(id)
     end
     local function send(id,cmd,params,job,force)
@@ -88,6 +96,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     local function count(name) return counts[name] or 0 end
     local function canBuild(id,defID)
+        if Spring.GetGameRulesParam and Spring.GetGameRulesParam("standoff_active")==1
+            and side=="protagon" and standoffMilitary[defID] then return false end
         for _,opt in ipairs((definition(id) or {}).buildOptions or {}) do if opt==defID then return true end end
         return false
     end

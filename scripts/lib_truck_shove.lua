@@ -111,6 +111,7 @@ return function(id, defID)
             oldX, oldZ = x, z
             local states = Spring.GetUnitStates(id)
             local moving = vx * fx + vz * fz > settings.minimumForwardSpeed and distance > 0
+                and not (GG and GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(id))
                 and not Spring.GetUnitIsStunned(id) and not Spring.GetUnitTransporter(id)
                 and (not states or states.firestate ~= 0)
             if not moving then

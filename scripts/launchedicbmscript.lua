@@ -8,6 +8,12 @@ TablesOfPiecesGroups = {}
 local gameConfig = getGameConfig()
 
 function script.Create()
+    -- Launch is a public event. Fixed/orbital defences must be able to acquire
+    -- the rocket even when mobile forces (and their sensors) have withdrawn.
+    Spring.SetUnitAlwaysVisible(unitID, true)
+    for _, allyTeam in ipairs(Spring.GetAllyTeamList()) do
+        Spring.SetUnitLosState(unitID, allyTeam, {los=true, prevLos=true, radar=true, contRadar=true})
+    end
     generatepiecesTableAndArrayCode(unitID)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
     StartThread(launchMotion)

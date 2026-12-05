@@ -816,4 +816,51 @@ In there, they are those holidays last forever. And its not bound to one game et
 
 It was during the start of the "Great migration to nowhere" - that we finally goto see the true layout of things. Fertilizer is natural gas, natural gas is what drives the 
 AI data center turbines. Turns out - the datacenter pays better for the gas, so when goods are rare, some get there- and others get nowhere. 
-Most of them, when the starving started, got maybe a 100 km from there homes. Into the mega camps- and well there they rest today.
+Most of them, when the starving started, got maybe a 100 km from there homes. Into the mega camps- and well there what remains of them rests today.
+They could have died at home, they could have died peacefully. But there is always a clever one- someobody who sees the holding pans at the meat factory for what they are.
+Somebody who warns the cattle, ruining the sausage.
+
+
+[Production brief: Eye for an Eye — city PSA recordings]
+
+Produce THREE separate Ogg Vorbis (.ogg) announcements. Aim for 8–15 seconds each;
+maximum 20 seconds INCLUDING any opening chime, pauses and closing sound.
+Use the existing city public-address voice: calm, official and intelligible.
+Mono, 44.1 or 48 kHz is suitable. Avoid long silence at either end.
+
+Put the files directly in:
+/home/picasso/.spring/games/Mosaic.sdd/sounds/civilian/standoff/
+
+1. activated.ogg — broadcast when a warhead is publicly installed on a Nimrod,
+   airport or spaceport and the Eye for an Eye standoff begins.
+   Suggested spoken text:
+   "Attention. Eye for an Eye doctrine is now in effect. Mobile Protagon military
+   forces must disarm and withdraw from the city. Fixed missile defences and
+   interception satellites remain operational."
+
+2. defused.ogg — broadcast immediately after a Protagon operative defuses the
+   installed warhead. Two delayed godrod strikes target the installation site
+   and the warhead's original production site. This replaces the ordinary
+   standoff-ended announcement; do not concatenate both recordings.
+   Suggested spoken text:
+   "Attention. The standoff warhead has been disarmed. Orbital retaliation is
+   inbound at the installation and its production site. Evacuate both marked
+   areas immediately. Protagon forces are cleared to return."
+
+3. ended.ogg — broadcast when the standoff ends without successful defusal,
+   for example because its host or warhead was destroyed or captured.
+   Suggested spoken text:
+   "Attention. The Eye for an Eye standoff has ended. Withdrawn Protagon forces
+   are cleared to return. Military production may resume. Follow current city
+   emergency instructions."
+
+Do NOT record a numerical countdown: the on-screen timer supplies the current
+escape window (initial tuning: 45 seconds before godrod deployment). Do not say
+that peace has returned or that a missile launch has been cancelled. The launcher
+phases remain authoritative and can continue while the standoff coexists.
+No separate recording is needed for each host building or warhead type.
+
+Launcher reply rule: every successful launcher ignition separately schedules a
+single godrod at its launch site after 20 seconds, even if the missile is later
+intercepted and even without a standoff. The existing launch sound and a visible
+launch-site countdown cover this event; no fourth PSA recording is required.

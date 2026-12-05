@@ -35,9 +35,10 @@ function howToBuildTheBombWatcher()
     while true do
         buildID = Spring.GetUnitIsBuilding(unitID)
         if buildID then
-            waitTillComplete(builID)
-			if doesUnitExistAlive(builID) == true then
-			GG.PayloadParents[buildID] = unitID
+            waitTillComplete(buildID)
+			if doesUnitExistAlive(buildID) == true then
+			GG.PayloadParents = GG.PayloadParents or {}
+            GG.PayloadParents[buildID] = GG.PayloadParents[buildID] or unitID
 			end
         end
     Sleep(50)

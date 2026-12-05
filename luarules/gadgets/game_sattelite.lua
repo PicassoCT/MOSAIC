@@ -30,6 +30,7 @@ local antiDefID = UnitDefNames["satelliteanti"].id
 local godrodDefID = UnitDefNames["satellitegodrod"].id
 local shrapnelDefID = UnitDefNames["satelliteshrapnell"].id
 local nooneDefID = UnitDefNames["noone"].id
+local icbmDefID = UnitDefNames.launchedicbm and UnitDefNames.launchedicbm.id
 local operationalSatelliteTypes = {[scanDefID]=true, [antiDefID]=true, [godrodDefID]=true}
 
 local gaiaTeamID = Spring.GetGaiaTeamID()
@@ -354,8 +355,9 @@ end
 local function setInterceptTarget(unitID, targetID)
     local data = Satellites[unitID]
     local targetData = Satellites[targetID]
+    local missile = icbmDefID and spGetUnitDefID(targetID) == icbmDefID
     if not data or data.utype ~= antiDefID or
-        not targetData or targetData.utype == shrapnelDefID or
+        (not missile and (not targetData or targetData.utype == shrapnelDefID)) or
         not hostile(spGetUnitTeam(unitID), spGetUnitTeam(targetID)) then
         return false
     end
@@ -371,7 +373,7 @@ local function setInterceptTarget(unitID, targetID)
         )
     end
 
-    if targetData.direction ~= data.direction and tx then
+    if not missile and targetData.direction ~= data.direction and tx then
         data.pendingDirection = targetData.direction
         data.pendingTrack = clamp(
             crossTrack(targetData.direction, tx, tz),
@@ -396,8 +398,9 @@ local function updateInterceptGuidance(unitID, data)
 
     local targetID = data.interceptTarget
     local targetData = Satellites[targetID]
-    if not alive(targetID) or not targetData or
-        targetData.utype == shrapnelDefID or
+    local missile = icbmDefID and spGetUnitDefID(targetID) == icbmDefID
+    if not alive(targetID) or (not missile and (not targetData or
+        targetData.utype == shrapnelDefID)) or
         not hostile(spGetUnitTeam(unitID), spGetUnitTeam(targetID)) then
         data.interceptTarget = nil
         data.pendingDirection = nil
@@ -414,7 +417,7 @@ local function updateInterceptGuidance(unitID, data)
         trackLimit(data.direction) - ENTRY_MARGIN
     )
 
-    if targetData.direction ~= data.direction then
+    if not missile and targetData.direction ~= data.direction then
         data.pendingDirection = targetData.direction
         data.pendingTrack = clamp(
             crossTrack(targetData.direction, tx, tz),
@@ -664,6 +667,7 @@ local function requestGodRodStrike(unitID, x, z)
 end
 
 local function canGodRodFire(unitID)
+    if GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(unitID) then return false end
     local data = Satellites[unitID]
     local target = data and data.godrod
     if not data or not target or data.state ~= "flying" then
@@ -836,7 +840,8 @@ function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams)
 
     if unitDefID == antiDefID and cmdID == CMD.ATTACK then
         local targetID = cmdParams and cmdParams[1]
-        if type(targetID) == "number" and Satellites[targetID] then
+        if type(targetID) == "number" and (Satellites[targetID]
+            or (icbmDefID and spGetUnitDefID(targetID) == icbmDefID)) then
             setInterceptTarget(unitID, targetID)
         end
         return false
@@ -863,6 +868,12 @@ function gadget:AllowWeaponTarget(attackerID, targetID, weaponNum, weaponDefID, 
     local parentID = GG.NooneParent[attackerID]
     local targetData = Satellites[targetID]
     local parentData = parentID and Satellites[parentID]
+    -- A launched ICBM has no satellite track. Engage it with native laser
+    -- damage/range/LOS, without the sacrificial satellite-versus-satellite kill.
+    if icbmDefID and spGetUnitDefID(targetID) == icbmDefID then
+        return parentData ~= nil and parentData.state == "flying"
+            and hostile(spGetUnitTeam(parentID), spGetUnitTeam(targetID)), priority
+    end
     local allowed = parentData and
         parentData.interceptTarget == targetID and
         targetData and
@@ -891,6 +902,8 @@ function gadget:GameFrame(frame)
     for unitID, data in pairs(Satellites) do
         if not alive(unitID) then
             Satellites[unitID] = nil
+        elseif Spring.GetUnitRulesParam(unitID, "standoff_parked") == 1 then
+            -- The doctrine owns reserve positioning until these same units return.
         elseif data.utype == shrapnelDefID then
             if frame % 30 == 0 then makeOrbitPublic(unitID) end
             updateDebris(unitID, data)

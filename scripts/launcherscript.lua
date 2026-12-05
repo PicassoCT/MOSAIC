@@ -111,6 +111,7 @@ function isNotDamaged(id)
 end
 
 function payloadCheck(id)
+    if Spring.GetUnitRulesParam(id, "standoff_mounted") == 1 then return false end
     defID = spGetUnitDefID(id)   
     if payLoadTypes[defID] or payLoadTypes[defID] then
         if isNotDamaged(id) then
