@@ -11,6 +11,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local assembly=side.."assembly"
     local gaia=Spring.GetGaiaTeamID()
     local adaptation=VFS.Include("luarules/gadgets/prometheus/adaptation.lua")(teamID,gaia,caps)
+    local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side)
+    local containmentPolicy=VFS.Include("luarules/configs/prometheus/containment.lua")
     local counters={
         air={"ground_truck_rocket","ground_turret_rocket","air_copter_mg","ground_walker_mg"},
         armor={"air_copter_antiarmor","ground_walker_drone"},
@@ -216,10 +218,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local params={}
         if not definition(id).isFactory then
             if not h then return false end
-            params={h.pos.x,Spring.GetGroundHeight(h.pos.x,h.pos.z),h.pos.z,0}
+            params={h.pos.x,Spring.GetGroundHeight(h.pos.x,h.pos.z),h.pos.z,h.facing or 0}
         end
         if send(id,-def.id,params,"produce "..name) then
-            pending[id]={target=name,source=definition(id).id,house=h and h.id,expires=frame+1800}
+            pending[id]={target=name,source=definition(id).id,house=h and h.id,
+                containment=h and h.containment,expires=frame+1800}
             counts[name]=count(name)+1
             reserve(def.metalCost,def.energyCost)
             diagnostics.economy="building "..name
@@ -453,18 +456,49 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         return best
     end
+    local function fortify()
+        if side~='protagon' then return end
+        local context={frame=frame,home=home,houses=houses,targets=targets,servers=count('propagandaserver'),
+            metal=budgetM,energy=budgetE,reserveMetal=diagnostics.reserveMetal or 0,
+            reserveEnergy=diagnostics.reserveEnergy or 0,builders={},guards={},structures={},pending={},
+            build=build,move=move,risk=risk}
+        for _,p in pairs(pending) do if p.containment then context.pending[p.containment]=true end end
+        for _,id in ipairs(owned) do
+            local def=definition(id)
+            local pos=def and position(id)
+            if pos then
+                if containmentPolicy.structureNames[def.name] then
+                    context.structures[#context.structures+1]={id=id,name=def.name,pos=pos,ready=ready[id]}
+                elseif available(id) and not pending[id] then
+                    if def.name==operative and not productionBusy(id) then
+                        context.builders[#context.builders+1]={id=id,pos=pos}
+                    elseif containmentPolicy.guardNames[def.name] then
+                        local hp,maxHP=Spring.GetUnitHealth(id)
+                        if hp and maxHP and hp>=maxHP*.6 and risk(pos,500)<3 then
+                            context.guards[#context.guards+1]={id=id,pos=pos}
+                        end
+                    end
+                end
+            end
+        end
+        for _,t in ipairs(threats) do
+            if distance(t.pos,home)<900^2 and Spring.GetUnitTeam(t.id)~=gaia then context.emergency=true;break end
+        end
+        containment.Update(context)
+        diagnostics.containment=containment.status
+    end
     local function tactics()
         diagnostics.tactics="waiting: reconnaissance / local superiority"
         local assignments={}
         local fighters={}
         for _,id in ipairs(owned) do
             local def=definition(id)
-            if available(id) and mobile(def) and not pending[id] and not busy(id) then
+            if available(id) and not containment.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
                 -- idle operatives get real orders; base construction remains
                 -- reserved while its order is active.
                 if def.name==operative or def.name=="operativeasset" then fighters[#fighters+1]=id
                 elseif not specialistNames[def.name] and #(def.weapons or {})>0 then fighters[#fighters+1]=id end
-            elseif available(id) and mobile(def) and not pending[id] then
+            elseif available(id) and not containment.Reserved(id) and mobile(def) and not pending[id] then
                 -- Ongoing tactical orders are revisited for defence and retreat.
                 local job=orders[id] and orders[id].job or ""
                 if job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat") then fighters[#fighters+1]=id end
@@ -537,7 +571,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         adaptation.Observe(targets,home,frame)
         adaptation.Update(frame)
         caps=adaptation.Caps()
-        economy();recon();tactics()
+        economy();recon();fortify();tactics()
         if frame>=nextReport then
             nextReport=frame+900
             local readyCount=0
@@ -546,6 +580,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .." queued_total="..diagnostics.queued.." rejected_total="..diagnostics.rejected.."; economy="..diagnostics.economy
                 .."; economy blocker="..(diagnostics.economyBlocker or "none")
                 .."; recon="..diagnostics.recon.."; tactics="..diagnostics.tactics
+                .."; containment="..(diagnostics.containment or containment.status)
                 .."; response_tier="..adaptation.tier.." opponent_victories="..adaptation.opponentVictories
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
                 .." metal="..math.floor(Spring.GetTeamResources(teamID,"metal") or 0)
@@ -566,13 +601,16 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         adaptation.Damaged(id,damage,paralyzer,attackerTeam,eventFrame())
     end
     function S.EnemyDestroyed(id,defID,t,attacker,attackerDef,attackerTeam)
+        containment.Invalidate(id)
         adaptation.EnemyDestroyed(id,attackerTeam,eventFrame())
     end
     function S.UnitTaken(id)
+        containment.Invalidate(id)
         adaptation.Forget(id)
         pending[id],orders[id],settings[id],missions[id]=nil,nil,nil,nil
     end
     function S.UnitDestroyed(id,defID)
+        containment.Invalidate(id)
         adaptation.Lost(id,UnitDefs[defID or 0],eventFrame())
         pending[id],orders[id],settings[id],missions[id]=nil,nil,nil,nil
     end
