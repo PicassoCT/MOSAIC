@@ -17,6 +17,8 @@ SIG_LOUDNESOVERRIDE = 2
 
 function showAndTell()
     showAll(unitID)
+    local closeDefense = (Spring.GetUnitPieceMap(unitID) or {}).closeDefense
+    if closeDefense ~= nil then Hide(closeDefense) end
     if TablesOfPiecesGroups["LightEmit"] then
         hideT(TablesOfPiecesGroups["LightEmit"])
     end

@@ -185,6 +185,8 @@ boolLaunch = false
 
 function script.Create()
 
+    local closeDefense = (Spring.GetUnitPieceMap(unitID) or {}).closeDefense
+    if closeDefense ~= nil then Hide(closeDefense) end
     Spring.SetUnitNoSelect(unitID, true)
     x, y, z = Spring.GetUnitPosition(unitID)
     Spring.SetUnitMoveGoal(unitID, x - 20, y, z)

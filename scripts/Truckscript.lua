@@ -85,6 +85,8 @@ end
 
 function showAndTell()
     showAll(unitID)
+    -- Weapon locator only; hiding its mesh preserves its position for the shove.
+    if map.closeDefense ~= nil then Hide(map.closeDefense) end
     Hide(center)
     if TablesOfPiecesGroups["TowGuys"] then
         hideT(TablesOfPiecesGroups["TowGuys"])
