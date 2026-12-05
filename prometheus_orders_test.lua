@@ -37,6 +37,7 @@ local function definitions()
         'units/shared/chasis/air/copter/air_copter_mg.lua',
         'units/shared/chasis/ground/turret/groundturret.lua',
         'units/shared/chasis/ground/wheels/Truck.lua','units/shared/abstracts/Icons.lua',
+        'units/shared/CheckPoint.lua','units/shared/Brehmerwall.lua',
     }
     local raw={}
     for _,path in ipairs(paths) do for name,def in pairs(loadIn(path,e)) do raw[name]=def end end
@@ -50,7 +51,8 @@ local function definitions()
         local r=raw[name];local id=#defs+1
         local d={id=id,name=name,metalCost=r.buildcostmetal or 0,energyCost=r.buildcostenergy or 0,
             speed=(r.maxvelocity or 0)*30,isFactory=r.yardmap~=nil and (r.maxvelocity or 0)==0 and (r.workertime or 0)>0,
-            canFly=r.canfly,canCloak=r.cancloak,customParams=r.customparams or {},weapons=r.weapons or {},buildOptions={}}
+            canFly=r.canfly,canCloak=r.cancloak,customParams=r.customparams or {},weapons=r.weapons or {},buildOptions={},
+            xsize=(r.footprintx or 1)*2,zsize=(r.footprintz or 1)*2}
         defs[id]=d;byName[name]=d
     end
     local function stub(name,speed,weapons)
@@ -108,7 +110,9 @@ local function world(side)
         GetUnitLosState=function(id) return {los=w.units[id] and w.units[id].los} end,
         GetUnitTransporter=function() return nil end,
         GetTeamStartPosition=function() return 500,0,500 end,
-        GetGroundHeight=function() return 0 end,
+        GetGroundHeight=function(x,z) return w.height and w.height(x,z) or 0 end,
+        GetUnitBlocking=function(id) return w.units[id]~=nil end,
+        Pos2BuildPos=function(_,x,_,z) return math.floor(x/16+.5)*16,0,math.floor(z/16+.5)*16 end,
         GetTeamResources=function(t,r) return r=='metal' and w.metal or w.energy,40000,0,20 end,
         AreTeamsAllied=function(a,b) return a==b end,
         TestBuildOrder=function() return w.buildable and 2 or 0 end,
@@ -440,4 +444,46 @@ do
     w.add(81,'air_copter_mg',2,650,500);w.tick(92)
     local attack=assert(w.has(20,30));eq(attack.params[1],81)
 end
-print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec')
+-- Protagon boundary construction uses the authenticated order bridge and the
+-- actual investigator menu; tactics must not replace its guard's FIGHT order.
+do
+    local w=world('protagon')
+    w.client.Game.mapSizeX=2048;w.client.Game.mapSizeZ=2048
+    w.server.Game.mapSizeX=2048;w.server.Game.mapSizeZ=2048
+    names.house_asian1.xsize=16;names.house_asian1.zsize=16
+    w.height=function(x,z)
+        if x>=960 and x<1088 and not (z>=384 and z<768 or z>=1280 and z<1664) then return -20 end
+        return 10
+    end
+    w.add(10,'operativeinvestigator',1,512,512)
+    w.add(11,'operativeinvestigator',1,640,512)
+    for i,name in ipairs({'protagonsafehouse','protagonsafehouse','propagandaserver','propagandaserver','protagonassembly'}) do
+        w.add(19+i,name,1,256,256+i*128)
+        w.units[19+i].queue={{id=999}} -- Existing production remains reserved.
+    end
+    w.add(30,'ground_truck_mg',1,512,800);w.add(31,'ground_walker_mg',1,400,1300)
+    for i,x in ipairs({256,512,768,896,1152,1280,1536,1792}) do w.add(100+i,'house_asian1',0,x,128) end
+    local frame=6002
+    for i=1,100 do
+        w.tick(frame)
+        if w.has(-names.checkpoint.id) then break end
+        frame=frame+90
+    end
+    local first=assert(w.has(-names.checkpoint.id),'containment never submitted a checkpoint through the bridge')
+    assert(first.id==10 or first.id==11)
+    w.created(200,'checkpoint',first.id,first.params[1],first.params[3])
+    frame=frame+90;w.tick(frame)
+    local second
+    for _,o in ipairs(w.orders) do if o.cmd==-names.checkpoint.id and o~=first then second=o end end
+    assert(second,'second crossing missing')
+    w.created(201,'checkpoint',second.id,second.params[1],second.params[3])
+    frame=frame+90;w.tick(frame)
+    local wall=assert(w.has(-names.brehmerwall.id),'walls never followed completed checkpoints')
+    assert(wall.params[4]==0,'wall orientation lost in command submission')
+    local last={}
+    for _,o in ipairs(w.orders) do last[o.id]=o end
+    assert(last[30] and last[30].cmd==16 or last[31] and last[31].cmd==16,
+        'normal tactics overwrote the checkpoint guard')
+    assert(w.server.gadget.commandAudit[1].rejected==0,'fortification orders rejected by authenticated bridge')
+end
+print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec and guarded containment')
