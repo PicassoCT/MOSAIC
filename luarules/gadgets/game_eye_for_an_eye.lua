@@ -203,6 +203,9 @@ end
 local function park(id, record)
     if record.parked then return end
     record.parked = true
+    if record.parent and state.withdrawn[record.parent] then
+        record.exit = state.withdrawn[record.parent].exit
+    end
     record.blocking = {Spring.GetUnitBlocking(id)}
     for _, sensor in ipairs(sensors) do
         record.sensors[sensor] = spGetUnitSensorRadius(id, sensor) or 0
@@ -239,6 +242,13 @@ local function restore(id, record)
     state.withdrawn[id] = nil
     if not alive(id) then return end
     if record.parked then
+        if record.parent and not spGetUnitTransporter(id) then
+            -- A transport can die while its released cargo survives. Bring that
+            -- cargo back itself instead of leaving it below the reserve point.
+            record.parent = nil
+            record.exit = record.exit or {x=record.x,y=record.y,z=record.z}
+            move.Enable(id)
+        end
         if not record.parent then
             local x,y,z = returnPosition(id, record)
             move.SetPosition(id,x,y,z)
@@ -414,8 +424,8 @@ end
 function gadget:AllowUnitCloak(id)
     return not state.active or (state.active.host ~= id and state.active.warhead ~= id)
 end
-function gadget:AllowWeaponTarget(attacker)
-    return not restricted(attacker)
+function gadget:AllowWeaponTarget(attacker, target, weaponNum, weaponDefID, priority)
+    return not restricted(attacker), priority
 end
 function gadget:UnitPreDamaged(id, defID, team, damage, paralyzer, weapon, projectile, attacker)
     local record = state.withdrawn[id]
