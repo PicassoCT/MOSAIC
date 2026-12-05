@@ -188,3 +188,10 @@ test('real warhead defusal callback completes doctrine before destroying the mou
  eq(w.units[10].dead,true);eq(w.rules.standoff_announcement,2);eq(#e.GG.EyeForAnEyeState.strikes,2)
  eq(w.rules.standoff_active,0)
 end)
+
+test('surviving cargo returns even if its reserve transport was destroyed',function()
+ local w=fixture();w:install();w:tick(2700)
+ w.e.Spring.DestroyUnit(30);w.units[31].parent=nil;w.units[31].y=-10000
+ w.e.Spring.DestroyUnit(20)
+ eq(w.units[31].rules.standoff_parked,0);assert(w.units[31].y>=0)
+end)
