@@ -7,6 +7,7 @@ local D = {
     satellitegodrod = 3,
     satelliteshrapnell = 4,
     noone = 5,
+    launchedicbm = 6,
 }
 
 UnitDefNames = {}
@@ -340,3 +341,20 @@ assert(w.sensors[10].los == 500,
     "scan feed must recover after ECM leaves and spoof expires")
 
 print("orbital tracks: direct steering, downtime, interception, Godrod, debris and spoofing PASS")
+
+-- A launched ICBM is not registered in Satellites and must use ordinary laser
+-- damage, not the satellite sacrifice path. The defence survives the exchange.
+add(401,D.satelliteanti,1,1000,1000)
+gadget:UnitCreated(401,D.satelliteanti,1)
+tick(w.frame+1)
+add(402,D.noone,1,1000,1000); GG.NooneParent[402]=401
+add(403,D.launchedicbm,2,1000,1000)
+assert(GG.Orbital.SetInterceptTarget(401,403),"ICBM cannot be selected as intercept target")
+assert(gadget:AllowWeaponTarget(402,403,1,0,1),"ICBM rejected by satellite filter")
+assert(not GG.Orbital.ResolveAntiSatelliteStrike(401,402,403),"ICBM must not use instant satellite kill")
+assert(doesUnitExistAlive(401) and doesUnitExistAlive(403))
+tick(w.frame+1)
+assert(gadget:AllowWeaponTarget(402,403,1,0,1),"guidance invalidated missile target")
+w.units[403].team=1
+assert(not gadget:AllowWeaponTarget(402,403,1,0,1),"friendly ICBM accepted")
+print("PASS native ICBM interception remains available without satellite registration")

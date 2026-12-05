@@ -11,7 +11,7 @@ local function world()
         for id,t in pairs(w.teams) do if ally==nil or t.ally==ally then result[#result+1]=id end end
         table.sort(result);return result
     end
-    local config={game={
+    local config={military={launcher={readySteps=2}},game={
         states={normal='normal',launchLeak='launchleak',anarchy='anarchy',postLaunch='postlaunch',
             gameOver='gameover',pacification='pacification'},
         phaseTimers={interceptionFrames=30,panicSpreadFrames=30,pacificationFrames=30},
@@ -39,6 +39,8 @@ local function world()
             SetGameRulesParam=function(key,value) w.published=value end,
             GetTeamUnitsSorted=function() return {[1]={100}} end,
             KillTeam=function() error('unexpected elimination during missile test') end,
+            GetUnitDefID=function(id) return id==200 and 2 or 1 end,
+            DestroyUnit=function(id) w.missiles[id]=nil end,
             Echo=noop,PlaySoundFile=noop,
         },
     }
@@ -108,3 +110,37 @@ test('normal GameFrame publishes gameover with the correct alliance only once',f
     w.frame=48;w.g:GameFrame(48);assert(#w.wins==1)
 end)
 print('PASS '..count..' missile-victory scenarios')
+
+test('launcher result is decided on time while retaliation defers only engine GameOver',function()
+    local w=world();w:launch(3,42)
+    local held
+    w.env.GG.LaunchRetaliation={HoldGameOver=function(winners) held=winners;return true end}
+    assert(w:step(31)=='gameover');assert(held[1]==0 and #w.wins==0)
+end)
+test('successful ignition registers reply before removing launcher; blast excludes its own missile',function()
+    local w=world();local e=w.env
+    w.missiles[100]={alive=true};w.missiles[200]={alive=true}
+    e.GG.Launchers={[3]={[100]={steps=2,payload=1}}}
+    e.createUnitAtUnit=function(team,name,launcher)
+        assert(team==3 and name=='launchedicbm' and launcher==100)
+        w.missiles[300]={alive=true};return 300
+    end
+    e.getAllNearUnit=function(id,radius) assert(id==100 and radius==200);return {100,200,300} end
+    e.foreach=function(list,fn) for _,v in ipairs(list) do fn(v) end end
+    local calls=0
+    e.GG.LaunchRetaliation={Register=function(launcher,rocket,frame)
+        assert(launcher==100 and rocket==300 and frame==32 and w.missiles[launcher].alive);calls=calls+1
+    end}
+    e.constantCheck(32)
+    assert(calls==1 and w.missiles[300].alive and not w.missiles[100] and not w.missiles[200])
+    assert(e.LaunchedRockets[3][300]==32 and e.GG.GlobalGameState=='postlaunch')
+    e.constantCheck(48);assert(calls==1)
+end)
+test('failed unit creation retains launcher and does not create launch records or retaliation',function()
+    local w=world();local e=w.env;w.missiles[100]={alive=true}
+    e.GG.Launchers={[3]={[100]={steps=2,payload=1}}}
+    e.createUnitAtUnit=function() return nil end
+    e.GG.LaunchRetaliation={Register=function() error('reply on failed launch') end}
+    e.constantCheck(32)
+    assert(e.GG.Launchers[3][100] and w.missiles[100].alive and not e.LaunchedRockets[3])
+end)
