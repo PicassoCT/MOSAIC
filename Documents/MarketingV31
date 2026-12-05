@@ -834,9 +834,9 @@ Put the files directly in:
 1. activated.ogg — broadcast when a warhead is publicly installed on a Nimrod,
    airport or spaceport and the Eye for an Eye standoff begins.
    Suggested spoken text:
-   "Attention. Eye for an Eye doctrine is now in effect. Mobile Protagon military
-   forces must disarm and withdraw from the city. Fixed missile defences and
-   interception satellites remain operational."
+   "Attention. By depositing a WMD near a rapid-transpid point - the Eye for an Eye doctrine is now in effect. 
+    As demanded by the aggressors- mobile military units will withdraw from the cities premises. 
+    Launching the WMD - will result in retaliation! Lets not do anything rash and stupid!"
 
 2. defused.ogg — broadcast immediately after a Protagon operative defuses the
    installed warhead. Two delayed godrod strikes target the installation site
@@ -845,22 +845,17 @@ Put the files directly in:
    Suggested spoken text:
    "Attention. The standoff warhead has been disarmed. Orbital retaliation is
    inbound at the installation and its production site. Evacuate both marked
-   areas immediately. Protagon forces are cleared to return."
+   areas immediately. Military re-occupation of the citys premises is imminent."
 
 3. ended.ogg — broadcast when the standoff ends without successful defusal,
    for example because its host or warhead was destroyed or captured.
    Suggested spoken text:
-   "Attention. The Eye for an Eye standoff has ended. Withdrawn Protagon forces
-   are cleared to return. Military production may resume. Follow current city
-   emergency instructions."
+   "Attention. The Eye for an Eye standoff has now ended! Coalition forces
+   are cleared to return and will provide the stability and peace necessary! The aggressors are on the run!
+   Follow current city emergency instructions - until stability resumes."
 
 Do NOT record a numerical countdown: the on-screen timer supplies the current
 escape window (initial tuning: 45 seconds before godrod deployment). Do not say
 that peace has returned or that a missile launch has been cancelled. The launcher
 phases remain authoritative and can continue while the standoff coexists.
 No separate recording is needed for each host building or warhead type.
-
-Launcher reply rule: every successful launcher ignition separately schedules a
-single godrod at its launch site after 20 seconds, even if the missile is later
-intercepted and even without a standoff. The existing launch sound and a visible
-launch-site countdown cover this event; no fourth PSA recording is required.
