@@ -4,7 +4,7 @@ include "lib_mosaic.lua"
 
 myTeamID = Spring.GetUnitTeam(unitID)
 
-function script.Created()
+function script.Create()
     Spring.SetUnitAlwaysVisible(unitID, true)
     Spring.SetUnitNoSelect(unitID, true)
     Spring.MoveCtrl.Enable(unitID,true)

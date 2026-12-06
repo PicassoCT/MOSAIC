@@ -346,8 +346,8 @@ end
 
 -- Function to generate detailed conversations
 local function generate_conversation(idA, idB, groupName)
-    firstName1, lastName1 = getDeterministicCultureNames( idA, UnitDefs, GG.GameConfig.game.culture)
-    firstName2, lastName2 = getDeterministicCultureNames( idB, UnitDefs, GG.GameConfig.game.culture)
+    local firstName1, lastName1 = getDeterministicCultureNames( idA, UnitDefs, GG.GameConfig.game.culture)
+    local firstName2, lastName2 = getDeterministicCultureNames( idB, UnitDefs, GG.GameConfig.game.culture)
     -- Conversational roles
     local calmPerson = firstName1 .. " " .. lastName1..":"
     local panickyPerson = firstName2 .. " " .. lastName2..":"
@@ -361,8 +361,8 @@ local function generate_conversation(idA, idB, groupName)
         "Long life ".. groupName,
         "Swordfish ?"
     }
-    name, family = getDeterministicCultureNames( idA+idB, UnitDefs, GG.GameConfig.game.culture)
-    traitor = name.." sold us out. Never should have trusted a ".. family.." ! Fuck!"
+    local name, family = getDeterministicCultureNames( idA+idB, UnitDefs, GG.GameConfig.game.culture)
+    local traitor = name.." sold us out. Never should have trusted a ".. family.." ! Fuck!"
     -- Conversation topics and sentences
     local coverBlown = {
         traitor,
@@ -389,8 +389,8 @@ local function generate_conversation(idA, idB, groupName)
     }
 
    
-    killInstruction = name.." needs to be taken care off. The ".. family .." needs to learn a lesson. Im sorry you have to do it."
-    killInstructionAlt = name.." needs to be taken care off. Yes, all of them. We need to send a message."
+    local killInstruction = name.." needs to be taken care off. The ".. family .." needs to learn a lesson. Im sorry you have to do it."
+    local killInstructionAlt = name.." needs to be taken care off. Yes, all of them. We need to send a message."
     local eliminateTraitors = {
         "Eliminate any traitors within our ranks. They know too much.",
         killInstruction,
@@ -423,7 +423,7 @@ local function generate_conversation(idA, idB, groupName)
     -- Generating conversation
     local conversation = {}
     -- Add environmental detail at the start
-    table.insert(conversation, random_sentence(environmentalDetails))
+    table.insert(conversation, random_sentence(backgroundNoise))
 
     -- Add Stage Zero: Mundane activity
     table.insert(conversation, panickyPerson .. random_sentence(mundaneActivities))
@@ -519,8 +519,8 @@ function getTeamNameIsAntagon(id)
     end
 end
 
-function startRevealedUnitsChatEventStream(idA, idB)
-    boolValidConversation = false
+function startRevealedUnitsChatEventStream(idA, idB, retainAfterOriginDeath)
+    local boolValidConversation = false
     if not GG.DiscoveredUnitConversationPartners then GG.DiscoveredUnitConversationPartners = {}end
     if not GG.DiscoveredUnitConversationPartners[idA] then 
         GG.DiscoveredUnitConversationPartners[idA] = {}
@@ -534,13 +534,14 @@ function startRevealedUnitsChatEventStream(idA, idB)
     if not boolValidConversation then return end
     
 
-    teamName = getTeamNameIsAntagon(idA)
+    local teamName = getTeamNameIsAntagon(idA)
 
 
     local conversationHash = idA + idB
     local persPack =  {
         idA = idA, 
         idB = idB, 
+        retainAfterOriginDeath = retainAfterOriginDeath,
         startFrame = Spring.GetGameFrame(),
         rate = 5 * 30,
         index = 1,
@@ -558,7 +559,11 @@ function startRevealedUnitsChatEventStream(idA, idB)
                         local idB = persPack.idB
                         if not doesUnitExistAlive(persPack.idA) then
                             GG.DiscoveredUnitConversationPartners[idA] = nil
-                            return nil, persPack
+                            if not persPack.retainAfterOriginDeath then return nil, persPack end
+                            -- These lines were intercepted before the raided
+                            -- site was destroyed. Anchor them to its surviving
+                            -- contact; never send a dead unit to the world UI.
+                            idA = idB
                         end 
                         if not doesUnitExistAlive(persPack.idB)then
                             if GG.DiscoveredUnitConversationPartners[idA] then GG.DiscoveredUnitConversationPartners[idA][idB] = nil end

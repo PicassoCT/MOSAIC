@@ -91,10 +91,16 @@ if (gadgetHandler:IsSyncedCode()) then
             local evtID = due[i]
             local event = GG.EventStream[evtID]
             if event then
-                local nextFrame, persPack = event.action(evtID, frame,
+                local ok, nextFrame, persPack = pcall(event.action, evtID, frame,
                     event.persPack, event.startFrame)
+                if not ok then
+                    -- The due bucket has already been removed. One broken
+                    -- callback must not strand every later event in it.
+                    GG.EventStream[evtID] = nil
+                    Spring.Echo('[EventStream] callback '..evtID..' failed: '..tostring(nextFrame))
+                end
                 -- A callback may cancel itself or another queued event.
-                if GG.EventStream[evtID] == event then
+                if ok and GG.EventStream[evtID] == event then
                     if nextFrame then
                         nextFrame = ScheduleFrame(nextFrame, frame)
                         event.persPack = persPack

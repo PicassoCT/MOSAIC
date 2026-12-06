@@ -454,208 +454,30 @@ end
 
 nrDoors = 0
 nrWalls = 0
-lx_axis = 1
-ly_axis = 2
-lz_axis = 3
--- This model's exported local axes are non-standard; walls and doors rotate
--- correctly around local Z, not world-up Y.
-turnAxis = z_axis
+local raidRooms
+local roomBuildSerial = 0
 
-local roomLayouts = {
-    {
-        -- Offset L-room plus a side chamber.
-        walls = {
-            {-0.38, -0.02, 90},
-            {-0.10, -0.34, 0},
-            { 0.34,  0.18, 90},
-            { 0.10,  0.38, 0}
-        },
-        doors = {
-            {-0.08, 0.02, 90},
-            { 0.26, 0.02, 0}
-        }
-    },
-    {
-        -- Two staggered rooms connected by a bent corridor.
-        walls = {
-            {-0.34, -0.24, 90},
-            {-0.10,  0.02, 0},
-            { 0.34,  0.24, 90},
-            { 0.08, -0.38, 0},
-            { 0.12,  0.40, 0}
-        },
-        doors = {
-            {-0.08, -0.18, 0},
-            { 0.18,  0.18, 90}
-        }
-    },
-    {
-        -- T-junction: three distinct sight lines, no single safe corner.
-        walls = {
-            { 0.00, -0.30, 0},
-            { 0.00,  0.28, 0},
-            {-0.34,  0.04, 90},
-            { 0.34, -0.06, 90}
-        },
-        doors = {
-            { 0.00, 0.00, 90},
-            { 0.22, 0.30, 0}
-        }
-    },
-    {
-        -- Apartment-like central partition with two flanking rooms.
-        walls = {
-            {-0.42,  0.02, 90},
-            { 0.42, -0.02, 90},
-            {-0.10, -0.34, 0},
-            { 0.12,  0.34, 0},
-            { 0.00,  0.00, 90}
-        },
-        doors = {
-            {-0.02, -0.10, 90},
-            { 0.02,  0.18, 0}
-        }
-    }
-}
-
-function plopElementUp(pieceID, height, speed)
-    Move(pieceID, ly_axis, 0, 0)
-    WMove(pieceID, ly_axis, height + 50, speed)
-    Sleep(250)
-    WMove(pieceID, ly_axis, height, speed)
-end
-
-local function normalizedArenaPosition(
-    normalizedX,
-    normalizedZ,
-    xMin,
-    xMax,
-    zMin,
-    zMax,
-    pieceScale
-)
-    local centerX = (xMin + xMax) * 0.5
-    local centerZ = (zMin + zMax) * 0.5
-    local halfX = (xMax - xMin) * 0.5
-    local halfZ = (zMax - zMin) * 0.5
-
-    return
-        (centerX + normalizedX * halfX) * pieceScale,
-        (centerZ + normalizedZ * halfZ) * pieceScale
-end
-
-local function placeArenaPiece(
-    pieceID,
-    layoutEntry,
-    xMin,
-    xMax,
-    zMin,
-    zMax,
-    pieceScale
-)
-    if not pieceID or not layoutEntry then return end
-
-    local px, pz = normalizedArenaPosition(
-        layoutEntry[1],
-        layoutEntry[2],
-        xMin, xMax, zMin, zMax,
-        pieceScale
-    )
-
-    Move(pieceID, lx_axis, px, 0)
-    Move(pieceID, lz_axis, pz, 0)
-    Turn(pieceID, turnAxis, math.rad(layoutEntry[3] or 0), 0)
-    Show(pieceID)
-    StartThread(plopElementUp, pieceID, 50, 250)
-
-    return px, pz
-end
-
-local function placeDoorPosts(
-    doorIndex,
-    px,
-    pz,
-    rotationDegrees,
-    postOffset
-)
-    local postA = DoorPost[(doorIndex - 1) * 2 + 1]
-    local postB = DoorPost[(doorIndex - 1) * 2 + 2]
-    if not postA or not postB then return end
-
-    local rotation = math.rad(rotationDegrees or 0)
-    local dx = math.cos(rotation) * postOffset
-    local dz = math.sin(rotation) * postOffset
-
-    Move(postA, lx_axis, px - dx, 0)
-    Move(postA, lz_axis, pz - dz, 0)
-    Move(postB, lx_axis, px + dx, 0)
-    Move(postB, lz_axis, pz + dz, 0)
-    Turn(postA, turnAxis, rotation, 0)
-    Turn(postB, turnAxis, rotation, 0)
-    Show(postA)
-    Show(postB)
+local function raiseRoomLayout(serial, height)
+    -- Move the assembled room as one object; child posts do not get lifted twice.
+    for i = 0, 10 do
+        if serial ~= roomBuildSerial then return end
+        raidRooms.Raise(height * math.sin(math.pi * i / 10) * 0.35)
+        Sleep(25)
+    end
+    if serial == roomBuildSerial then raidRooms.Raise(0) end
 end
 
 function placeWallAndDoors()
-    hideT(Wall)
-    resetT(Wall)
-    hideT(Door)
-    resetT(Door)
-    hideT(DoorPost)
-    resetT(DoorPost)
-    hideT(OutPost)
-    resetT(OutPost)
-
-    local xMax, xMin, zMax, zMin = getPlayingFieldMaxMinUnit()
-    local pieceScale = 0.85 * 12 * 2
-    local layout = roomLayouts[math.random(1, #roomLayouts)]
-
-    nrWalls = math.min(#Wall, #layout.walls)
-    nrDoors = math.min(#Door, #layout.doors)
-
-    for i = 1, nrWalls do
-        local wallEntry = layout.walls[i]
-        placeArenaPiece(
-            Wall[i],
-            wallEntry,
-            xMin, xMax, zMin, zMax,
-            pieceScale
-        )
-
-        -- OutPost pairs are the model's wall endpoints used for line-of-fire.
-        -- If they are children of Wall they follow the transform; showing them
-        -- keeps the visible posts consistent with the blocking segment.
-        local postA = OutPost[(i - 1) * 2 + 1]
-        local postB = OutPost[(i - 1) * 2 + 2]
-        if postA then Show(postA) end
-        if postB then Show(postB) end
+    if not raidRooms then
+        -- Native include prepends the unit-script header's local Hide/Show bindings.
+        local rooms = include("lib_raid_rooms.lua")
+        raidRooms = rooms.New(unitID, TablesOfPiecesGroups)
     end
-
-    local arenaSpan = math.min(
-        math.abs(xMax - xMin),
-        math.abs(zMax - zMin)
-    ) * pieceScale
-    local postOffset = math.max(8, arenaSpan * 0.035)
-
-    for i = 1, nrDoors do
-        local doorEntry = layout.doors[i]
-        local px, pz = placeArenaPiece(
-            Door[i],
-            doorEntry,
-            xMin, xMax, zMin, zMax,
-            pieceScale
-        )
-
-        if px and pz then
-            placeDoorPosts(
-                i,
-                px,
-                pz,
-                doorEntry[3],
-                postOffset
-            )
-        end
-    end
+    local plan = raidRooms.Place(math.random(1, 4))
+    nrWalls, nrDoors = #plan.walls, #plan.doors
+    roomBuildSerial = roomBuildSerial + 1
+    raidRooms.Raise(0)
+    StartThread(raiseRoomLayout, roomBuildSerial, plan.wallHeight)
 end
 
 function testTwoUnits(id, ad)
@@ -666,26 +488,8 @@ function testTwoUnits(id, ad)
 end
 
 function isLineOfFireFree(x, z, tx, tz)
-    for i = 1, nrWalls do
-        local wall1 = OutPost[(i - 1) * 2 + 1]
-        local wall2 = OutPost[(i - 1) * 2 + 2]
-        if wall1 and wall2 then
-            local w1x, _, w1z = Spring.GetUnitPiecePosDir(unitID, wall1)
-            local w2x, _, w2z = Spring.GetUnitPiecePosDir(unitID, wall2)
-            if w1x and w2x then
-                local intersectionX = get_line_intersection(
-                    x, z, tx, tz,
-                    w1x, w1z, w2x, w2z
-                )
-                if intersectionX then return false end
-            end
-        end
-    end
-
-    return true
+    return not raidRooms or raidRooms.ClearShot(x, z, tx, tz)
 end
-
-ringUpOffset = 0
 
 function ringringUpOffset()
     boolOldRoundEnd = not boolRoundEnd
@@ -782,7 +586,8 @@ function registerPlaceUnit(idToRegister, boolIsObjctive)
     -- Spring.Echo("xMax,xMin,zMax,zMin, height", xMax, xMin, zMax, zMin, height)
     rx = math.min(xMax, math.max(xMin, rx))
     rz = math.min(zMax, math.max(zMin, rz))
-    ry = math.max(ry, height)
+    -- Client aim/placement coordinates never choose the arena's elevation.
+    ry = height
     Spring.MoveCtrl.SetPosition(idToRegister, rx, ry, rz)
 end
 

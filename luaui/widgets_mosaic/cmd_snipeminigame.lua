@@ -17,6 +17,7 @@ end
 local raidIconDefID = nil
 local snipeIconDefID = nil
 local houseTypeTable = {}
+local houseFamilies = {house_arab=true, house_western=true, house_asian=true}
 local spTraceScreenRay = Spring.TraceScreenRay
 local spIsAboveMiniMap = Spring.IsAboveMiniMap
 local spGetSelectedUnits = Spring.GetSelectedUnits
@@ -32,7 +33,7 @@ function widget:Initialize()
             snipeIconDefID = k
         end
 
-        if (v.customParams or {}).house_asian_base or string.find(v.name,"house_arab0") or string.find(v.name,"house_western0") or string.find(v.name,"house_asian0") then
+        if (v.customParams or {}).house_asian_base or houseFamilies[v.name:match("^(house_%a+)%d+$")] then
             houseTypeTable[k] = k
         end
     end
@@ -96,7 +97,11 @@ function widget:MousePress(x, y, button)
         --does not trace down to icon_raid - selects house instead.. even with house set to unselect
 		if houseTypeTable[defID] or  defID == raidIconDefID then
 		--make houses transparent
-		if houseTypeTable[defID]  then
+		if defID == raidIconDefID then
+            unitID = Spring.GetUnitRulesParam(unitID, "raid_house_id")
+            if not unitID then return end
+        end
+        if unitID then
 		
 		
     		--Spring.Echo("Mouse Press on MiniGameBoard of type".. UnitDefs[defID].name)

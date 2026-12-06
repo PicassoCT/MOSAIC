@@ -1341,6 +1341,7 @@ function filterEventsUniqueByTime(filterTable, identifier, timeInFrames)
         return filterTable, true
     end
 
+    filterTable[identifier] = Spring.GetGameFrame()
     return filterTable, boolFilteredOut
 end
 

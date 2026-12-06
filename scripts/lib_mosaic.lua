@@ -3432,7 +3432,7 @@ end
         end
     end
 
-    function registerRevealedUnitLocation(unitID)
+    function registerRevealedUnitLocation(unitID, retainIntercepts)
         assert(unitID)
         assert(type(unitID) == "number")
         assert(doesUnitExistAlive(unitID))
@@ -3440,13 +3440,13 @@ end
         local Location = {}
         Location.x, Location.y, Location.z = Spring.GetUnitBasePosition(unitID)
         Location.teamID = Spring.GetUnitTeam(unitID)
-        Location.radius = GetUnitDefRealRadius(unitID) or 50
+        Location.radius = GetUnitDefRealRadius(Spring.GetUnitDefID(unitID)) or 50
         Location.revealedUnits = {}
         Location.endFrame = Spring.GetGameFrame() + GG.GameConfig.espionage.raids.revealedGraphLifetimeFrames
 
         local parent = getParentOfUnit(Location.teamID, unitID)
         if parent and doesUnitExistAlive(parent) then
-            startRevealedUnitsChatEventStream(unitID, parent)
+            startRevealedUnitsChatEventStream(unitID, parent, retainIntercepts)
             Location.revealedUnits[parent] = {}
             x,y,z = Spring.GetUnitPosition(parent)
             Location.revealedUnits[parent].pos = {x=x,y=y,z=z}
@@ -3462,7 +3462,7 @@ end
         if children and count(children) > 0 then
             for childID, _ in pairs(children) do
                 if childID and doesUnitExistAlive(childID) then
-                    startRevealedUnitsChatEventStream(unitID, childID)
+                    startRevealedUnitsChatEventStream(unitID, childID, retainIntercepts)
                     Location.revealedUnits[childID] = {}
                     x,y,z = Spring.GetUnitPosition(childID)
                     Location.revealedUnits[childID].pos = {x=x,y=y,z=z}

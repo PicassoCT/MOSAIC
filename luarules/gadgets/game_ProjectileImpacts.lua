@@ -14,6 +14,7 @@ if (gadgetHandler:IsSyncedCode()) then
     VFS.Include("scripts/lib_OS.lua")
     VFS.Include("scripts/lib_UnitScript.lua")
     VFS.Include("scripts/lib_mosaic.lua")
+    VFS.Include("scripts/lib_staticstring.lua")
     local raidExposure = VFS.Include("luarules/gadgets/include/raid_exposure.lua")(Spring, GG)
 
     function gadget:AllowUnitCloak(id)
@@ -374,11 +375,13 @@ if (gadgetHandler:IsSyncedCode()) then
                                        paralyzer, weaponDefID, attackerID,
                                        attackerDefID, attackerTeam,
                                        iconUnitTypeName, civilianHouseID)
-        boolRaidedEmptyHouse = (raidedSafeHouseOrHouse_ID == civilianHouseID )
+        local boolRaidedEmptyHouse = (raidedSafeHouseOrHouse_ID == civilianHouseID )
 
         conditionalEcho(boolDebugProjectile,"Raid: EventStream  Called")
 
         local postRaidCleanup = function(persPack, reason)
+                                    if persPack.boolRaidHasEnded then return end
+                                    persPack.boolRaidHasEnded = true
                                     raidExposure.End(persPack.interrogatorID)
                                    spEcho(stringFormat("[Raid] end target=%s house=%s raider=%s body=%s icon=%s reason=%s",
                                         tostring(persPack.raidedSafeHouseOrHouse_ID), tostring(persPack.civilianHouseID),
@@ -396,6 +399,7 @@ if (gadgetHandler:IsSyncedCode()) then
                                        Command(persPack.attackerID, "stop")
                                     end  
 
+                                    if persPack.basePlateID then GG.myParent[persPack.basePlateID] = nil end
                                     if persPack.basePlateID and doesUnitExistAlive(persPack.basePlateID) then
                                        spDestroyUnit(persPack.basePlateID, false, true)
                                     end
@@ -437,6 +441,7 @@ if (gadgetHandler:IsSyncedCode()) then
             raidExposure.Begin(attackerID)
             -- Stun
             local raidFunction = function(persPack)
+            if persPack.boolRaidHasEnded then return true, persPack end
             boolDebugProjectile = true
            -- conditionalEcho(boolDebugProjectile,"raidEventStream  Ongoing")
 
@@ -449,6 +454,11 @@ if (gadgetHandler:IsSyncedCode()) then
                         GG.raidStatus[persPack.IconID].boolInterogationComplete = true
                     end
                     postRaidCleanup(persPack, "target_or_host_destroyed")
+                    return true, persPack
+                end
+
+                if spGetUnitTeam(persPack.raidedSafeHouseOrHouse_ID) ~= persPack.targetTeam then
+                    postRaidCleanup(persPack, "target_owner_changed")
                     return true, persPack
                 end
 
@@ -490,7 +500,6 @@ if (gadgetHandler:IsSyncedCode()) then
                         GG.raidStatus[persPack.IconID].state = raidStates.Aborted
                         GG.raidStatus[persPack.IconID].boolInterogationComplete = true
                     end
-                    persPack.boolRaidHasEnded = true
                     postRaidCleanup(persPack, "raider_out_of_range")
                     return true, persPack
                 end
@@ -529,6 +538,7 @@ if (gadgetHandler:IsSyncedCode()) then
                         conditionalEcho(boolDebugProjectile,"Raid: Registering RaidIcon to raidedSafeHouseOrHouse_ID "..persPack.raidedSafeHouseOrHouse_ID )
 
                         assert(GG.HouseRaidIconMap[persPack.civilianHouseID])
+                        Spring.SetUnitRulesParam(persPack.IconID, "raid_house_id", persPack.civilianHouseID, {public=true})
 
                         GG.raidStatus[persPack.IconID] = GG.raidStatus[persPack.IconID] or {}
                         GG.raidStatus[persPack.IconID].boolInterogationComplete = false
@@ -595,13 +605,14 @@ if (gadgetHandler:IsSyncedCode()) then
                         raidStateLocal.result == raidResultStates.AggressorWins       
                         then
                         conditionalEcho(boolDebugProjectile,"Raid: was succesfull - childs of " .. persPack.raidedSafeHouseOrHouse_ID .. " are revealed")
-                        unitTeam = spGetUnitTeam(persPack.raidedSafeHouseOrHouse_ID)
-                        children = getChildrenOfUnit(unitTeam, persPack.raidedSafeHouseOrHouse_ID)
-                        parent = getParentOfUnit(unitTeam, persPack.raidedSafeHouseOrHouse_ID)
+                        local unitTeam = spGetUnitTeam(persPack.raidedSafeHouseOrHouse_ID)
+                        local children = getChildrenOfUnit(unitTeam, persPack.raidedSafeHouseOrHouse_ID)
+                        local parent = getParentOfUnit(unitTeam, persPack.raidedSafeHouseOrHouse_ID)
+                        GG.OperativesDiscovered = GG.OperativesDiscovered or {}
+                        registerRevealedUnitLocation(persPack.raidedSafeHouseOrHouse_ID, true)
                         GG.Bank:TransferToTeam(
                             GameConfig.espionage.interrogation.propagandaPriceMoney,
                             persPack.attackerTeam, persPack.attackerID)
-                        registerRevealedUnitLocation(persPack.raidedSafeHouseOrHouse_ID)
                         for childID, v in pairs(children) do
                             if doesUnitExistAlive(childID) == true then
                                 spGiveOrderToUnit(childID, CMD.CLOAK, {}, {})
@@ -620,8 +631,7 @@ if (gadgetHandler:IsSyncedCode()) then
                                 {raider=persPack.attackerID,raider_team=persPack.attackerTeam})
                         end
                         spDestroyUnit(persPack.raidedSafeHouseOrHouse_ID, false, true)
-                        postRaidCleanup(persPack)
-                        persPack.boolRaidHasEnded = true
+                        postRaidCleanup(persPack, "aggressor_won")
                         return true, persPack
                     end
                 end
@@ -633,13 +643,19 @@ if (gadgetHandler:IsSyncedCode()) then
             -- A unit-bound stream silently ends when its target dies, skipping
             -- restoration and leaving the icon behind. The raid owns its cleanup.
             GG.EventStream:CreateEvent(function(_, frame, pack)
-                local done = raidFunction(pack)
+                local ok, done = pcall(raidFunction, pack)
+                if not ok then
+                    spEcho("[Raid] callback failed: "..tostring(done))
+                    postRaidCleanup(pack, "script_error")
+                    return nil
+                end
                 if done then return nil end
                 return frame + 31, pack
             end, {
                 interrogatorID = attackerID,
                 raidedSafeHouseOrHouse_ID = raidedSafeHouseOrHouse_ID,
                 suspectDefID = unitDefID,
+                targetTeam = unitTeam,
                 attackerTeam = attackerTeam,
                 attackerID = attackerID,
                 houseTypeTable = houseTypeTable,
@@ -950,6 +966,14 @@ if (gadgetHandler:IsSyncedCode()) then
             return
         end
 
+        local occupant = GG.houseHasSafeHouseTable[houseID]
+        if occupant and doesUnitExistAlive(occupant) then
+            local defenderTeam = spGetUnitTeam(occupant)
+            if defenderTeam == attackerTeam or Spring.AreTeamsAllied(defenderTeam, attackerTeam) then
+                return damage
+            end
+        end
+
         filterUnitDamageEvents, boolFileredOut =  filterEventsUniqueByTime(filterUnitDamageEvents,""..houseID.."_"..unitID, 100*30 )
         if boolFileredOut then return end
 
@@ -967,7 +991,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
         -- Interrogation -- and not already Interrogated
         if ( RaidAbleType[unitDefID]) and
-            currentlyInterrogationRunning(unitID, attacker) == false then
+            currentlyInterrogationRunning(unitID, attackerID) == false then
             conditionalEcho(boolDebugProjectile,"Raid of " .. UnitDefs[unitDefID].name.. " id: ".. unitID)
             stunUnit(unitID, 2.0)
             raidEventStreamFunction(unitID, unitDefID, unitTeam,

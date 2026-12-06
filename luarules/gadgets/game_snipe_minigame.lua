@@ -35,7 +35,6 @@ if gadgetHandler:IsSyncedCode() then
     local raidStates = getRaidStates()
     local raidResultStates = getRaidResultStates()
     local gaiaTeamID = Spring.GetGaiaTeamID()
-    local safeHouseTypeTable = getSafeHouseTypeTable(UnitDefs)
     local GameConfig = getGameConfig()
 
     local spGetUnitPosition = Spring.GetUnitPosition
@@ -47,6 +46,7 @@ if gadgetHandler:IsSyncedCode() then
     local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
 
     local allRunningRaidRounds = {}
+    local pendingRaidIcons = {}
     local playerSniperIcons = {}
     local placedByPlayer = {}
 
@@ -67,8 +67,6 @@ if gadgetHandler:IsSyncedCode() then
     local mathRandom = math.random
     local spGetPlayerInfo = Spring.GetPlayerInfo
     local spGetTeamInfo = Spring.GetTeamInfo
-    local spGetTeamList = Spring.GetTeamList
-    local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
     local spSetUnitCloak = Spring.SetUnitCloak
     local spSetUnitNeutral = Spring.SetUnitNeutral
     local spSetUnitNoSelect = Spring.SetUnitNoSelect
@@ -129,37 +127,11 @@ if gadgetHandler:IsSyncedCode() then
 
     local function getDefenderTeam(raidIconID, attackerTeam, oldDefenderTeam)
         if oldDefenderTeam ~= nil then return oldDefenderTeam end
-
-        local attackerAllyTeam = spGetUnitAllyTeam(raidIconID)
-        local plausibleDefenderTeams = {}
-
-        foreach(getAllNearUnit(raidIconID, 100), function(id)
-            if not id then return end
-
-            local defID = spGetUnitDefID(id)
-            local teamID = spGetUnitTeam(id)
-            local allyTeamID = spGetUnitAllyTeam(id)
-            if safeHouseTypeTable[defID] and
-                teamID ~= attackerTeam and
-                teamID ~= gaiaTeamID and
-                attackerAllyTeam ~= allyTeamID then
-                plausibleDefenderTeams[#plausibleDefenderTeams + 1] = teamID
-            end
-        end)
-
-        if #plausibleDefenderTeams == 1 then
-            return plausibleDefenderTeams[1]
-        elseif #plausibleDefenderTeams > 1 then
-            return plausibleDefenderTeams[mathRandom(1, #plausibleDefenderTeams)]
+        local houseID = getRaidHouseID(raidIconID)
+        local targetID = houseID and (GG.houseHasSafeHouseTable or {})[houseID]
+        if targetID and doesUnitExistAlive(targetID) then
+            return spGetUnitTeam(targetID)
         end
-
-        local teamList = spGetTeamList()
-        for i = 1, #teamList do
-            if teamList[i] ~= gaiaTeamID and teamList[i] ~= attackerTeam then
-                return teamList[i]
-            end
-        end
-
         return gaiaTeamID
     end
 
@@ -283,6 +255,7 @@ if gadgetHandler:IsSyncedCode() then
         end
 
         local side = roundRunning[teamSelected]
+        if side.PlacedFigures[unitID] then return true end
         if side.Points <= 0 then
             if GG.UnitsToKill and GG.UnitsToKill.PushKillUnit then
                 GG.UnitsToKill:PushKillUnit(unitID)
@@ -535,11 +508,12 @@ if gadgetHandler:IsSyncedCode() then
 
         updatePointData(raidIconID, roundRunning)
 
-        local exhaustedWinner, exhaustedRound, exhaustedState, exhaustedGameOver =
-            resolvePointExhaustion(raidIconID, roundRunning)
-        if exhaustedGameOver then
-            return exhaustedWinner, exhaustedRound,
-                exhaustedState, exhaustedGameOver
+        -- Committed figures must fight and earn their points before budget
+        -- exhaustion is decided. Only a round without combat can end here.
+        if (aggressorPlaced == 0 and defenderPlaced == 0 and neutralPlaced == 0)
+            or (roundRunning.emptyHouseFirstRound and aggressorPlaced == 0) then
+            local winner, round, state, ended = resolvePointExhaustion(raidIconID, roundRunning)
+            if ended then return winner, round, state, ended end
         end
 
         -- If a populated safehouse disappears after the first-round citizen
@@ -879,7 +853,13 @@ if gadgetHandler:IsSyncedCode() then
     function gadget:UnitCreated(unitID, unitDefID, unitTeam)
         if unitDefID == raidIconDefID then
             GG.raidStatus[unitID] = GG.raidStatus[unitID] or {}
-            newRound(unitID, unitTeam, true)
+            -- CreateUnit invokes this before the impact gadget can publish the
+            -- icon-to-house link. Wait for that link instead of guessing a team.
+            if getRaidHouseID(unitID) then newRound(unitID, unitTeam, true)
+            else
+                pendingRaidIcons[unitID] = unitTeam
+                setPublicRaidState(unitID, raidStates.OnGoing)
+            end
         elseif unitDefID == snipeIconDefID then
             -- The old code accidentally passed the UnitDef ID here.
             setUnitHidden(unitID)
@@ -897,6 +877,7 @@ if gadgetHandler:IsSyncedCode() then
                 roundRunning.NeutralFigures[unitID] = nil
             end
         elseif unitDefID == raidIconDefID then
+            pendingRaidIcons[unitID] = nil
             local roundRunning = allRunningRaidRounds[unitID]
             if roundRunning then
                 killAllPlacedObjects(roundRunning)
@@ -961,7 +942,7 @@ if gadgetHandler:IsSyncedCode() then
 
             local unitID = spCreateUnit(
                 "snipeicon",
-                x, y, z,
+                x, select(2, spGetUnitPosition(raidIconID)), z,
                 1,
                 teamID
             )
@@ -1029,7 +1010,8 @@ if gadgetHandler:IsSyncedCode() then
             local roundRunning =
                 allRunningRaidRounds[selected.raidIconID]
             if not roundRunning or
-                roundRunning.phase ~= PhasePlacement then
+                roundRunning.phase ~= PhasePlacement or
+                getIconProgress(selected.raidIconID) >= revealProgress then
                 playerSniperIcons[playerID] = nil
                 return
             end
@@ -1054,7 +1036,7 @@ if gadgetHandler:IsSyncedCode() then
             Command(
                 selected.unitID,
                 "attack",
-                { x, y, z },
+                { x, select(2, spGetUnitPosition(selected.raidIconID)), z },
                 stringSub(msg, 1, 7) == "POSROT|" and {"shift"} or {}
             )
 
@@ -1066,6 +1048,13 @@ if gadgetHandler:IsSyncedCode() then
 
     function gadget:GameFrame(frame)
         if frame % 30 == 0 then
+            for iconID, teamID in pairs(pendingRaidIcons) do
+                if not doesUnitExistAlive(iconID) then pendingRaidIcons[iconID] = nil
+                elseif getRaidHouseID(iconID) then
+                    pendingRaidIcons[iconID] = nil
+                    newRound(iconID, teamID, true)
+                end
+            end
             checkRoundEnds()
         end
     end
