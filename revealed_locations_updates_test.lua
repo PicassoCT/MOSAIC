@@ -1,6 +1,7 @@
 -- Exercise both sides of the production gadget: deltas, lifecycle and reloads.
 local frame, serialized, sends, delivered = 0, 0, {}, {}
 local positions, dead, actions = {}, {}, {}
+local teams,defs = {[42]=1,[43]=1}, {[42]=7,[43]=8}
 local consumer = false
 local GG = {}
 local synced, unsynced
@@ -22,6 +23,8 @@ local function loadGadget(isSynced)
         VFS={Include=function() end},
         Spring={
             GetGameFrame=function() return frame end,
+            GetUnitTeam=function(id)return teams[id]end,
+            GetUnitDefID=function(id)return defs[id]end,
             GetUnitPosition=function(id)
                 local p=positions[id];if p then return p[1],p[2],p[3] end
             end,
@@ -68,6 +71,8 @@ local loc={x=10,y=0,z=20,radius=50,teamID=1,endFrame=10000,
 GG.RevealedLocations={[7]=loc}
 step();assert(serialized==2 and #sends==3)
 assert(delivered[#delivered][1].revealedUnits[42].pos.x==100)
+assert(GG.RevealedGraphSnapshot[1].revealedUnits[42].teamID==1)
+assert(GG.RevealedGraphSnapshot~=GG.RevealedLocations,'AI must consume the serialized public snapshot')
 for i=1,10 do step() end
 assert(serialized==2 and #sends==3,'stationary graph was serialized or delivered again')
 -- In-place changes, nested deletions, false values and replacement tables matter.
@@ -85,7 +90,7 @@ consumer=true;synced:RecvLuaMsg('request_revealed_locations');step()
 assert(serialized==5 and #delivered==deliveries+1)
 assert(delivered[#delivered][1].revealedUnits[42].name=='Renamed')
 -- An unsynced-gadget reload also requests the current cached snapshot.
-unsynced:Shutdown();assert(next(actions)==nil)
+unsynced:Shutdown();assert(next(actions)==nil and GG.RevealedGraphSnapshot==nil)
 unsynced=loadGadget(false);unsynced:Initialize();step()
 assert(serialized==5 and #delivered==deliveries+2)
 
@@ -104,4 +109,12 @@ positions[43]=nil;step();assert(serialized==10 and next(delivered[#delivered])==
 positions[43]={1,2,3};loc.revealedUnits[43]={name='Back'}
 GG.RevealedLocations={loc};step();assert(serialized==11)
 GG.RevealedLocations={};step();assert(serialized==12 and next(delivered[#delivered])==nil)
+assert(next(GG.RevealedGraphSnapshot)==nil,'AI must discard deleted reveals')
+consumer=false;loc.revealedUnits[43]={name='Captured'};GG.RevealedLocations={loc}
+step();assert(GG.RevealedGraphSnapshot[1].revealedUnits[43].teamID==1,'AI needs reveals with the UI disabled')
+teams[43]=2;defs[43]=9;step()
+local captured=GG.RevealedGraphSnapshot[1].revealedUnits[43]
+assert(captured.teamID==2 and captured.defID==9,'graph must refresh ownership and morph identity')
+loc.endFrame=frame+3;step()
+assert(next(GG.RevealedGraphSnapshot)==nil,'AI must discard expired reveals without a UI consumer')
 print('PASS: unchanged reveals skip serialization/sends; mutation, movement, death, expiry, clearing and UI/gadget reload refreshes remain live')

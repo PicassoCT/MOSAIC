@@ -139,7 +139,7 @@ local function world(side)
     local cmd={STOP=0,MOVE=10,ATTACK=20,FIGHT=16,LOAD_UNITS=75,UNLOAD_UNITS=81,FIRE_STATE=45,MOVE_STATE=50,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
     local client,server
     local function realm(synced)
-        local e=setmetatable({}, {__index=_G});e._G=e;e.gadget={};e.CMD=cmd;e.Spring={}
+        local e=setmetatable({}, {__index=_G});e._G=e;e.gadget={};e.CMD=cmd;e.Spring={};e.GG={}
         for k,v in pairs(spring) do e.Spring[k]=v end
         e.UnitDefs=defs;e.UnitDefNames=names;e.Game={mapSizeX=8192,mapSizeZ=8192}
         e.gadgetHandler={IsSyncedCode=function() return synced end,UpdateCallIn=function() end,
@@ -233,6 +233,7 @@ do
     assert(w.has(20,10),'operative starts raid')
     w.units[10].rules.raid_active=1
     w.units[10].queue={};w.orders={}
+    w.units[21]=nil;w.add(100,'house_asian1',0,1200,500)
     w.tick(3692)
     for _,order in ipairs(w.orders) do assert(order.id~=10,'active raid must survive its original investigation timeout') end
     w.units[10].hp=20;w.tick(3782)
@@ -711,4 +712,65 @@ do
     w.tick(6002)
     assert(w.has(-names.ground_walker_mg.id,22),'security recruitment starved by full skirmish roster')
 end
-print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec, containment and launch security')
+-- Public graph links justify a raid even when the occupant has never been
+-- visible. Parent links win equal-distance choices; expired/allied links do not.
+for _,side in ipairs({'protagon','antagon'}) do
+    for _,state in ipairs({'active','expired','allied','missing'}) do
+        local w=world(side);w.metal=0;w.energy=0
+        local op=side=='protagon' and 'operativeinvestigator' or 'operativepropagator'
+        local enemy=side=='protagon' and 'antagonassembly' or 'protagonassembly'
+        w.add(10,op,1,500,500)
+        w.add(20,side..'safehouse',1,2000,2000);w.add(21,'propagandaserver',1,3000,3000)
+        w.add(100,'house_asian1',0,600,500);w.add(101,'house_asian1',0,400,500)
+        w.add(40,enemy,2,600,500);w.units[40].los=false;w.units[40].cloaked=true
+        w.add(41,enemy,2,400,500);w.units[41].los=false;w.units[41].cloaked=true
+        local original=w.client.Spring.GetUnitPosition
+        w.client.Spring.GetUnitPosition=function(id)assert(id~=40 and id~=41,'graph must not query hidden occupants');return original(id)end
+        w.client.GG.RevealedGraphSnapshot=state~='missing' and {{teamID=2,endFrame=state=='expired' and 1 or 9000,
+            revealedUnits={
+                [40]={defID=names[enemy].id,teamID=state=='allied' and 1 or 2,boolIsParent=true,pos={x=600,y=0,z=500}},
+                [41]={defID=names[enemy].id,teamID=state=='allied' and 1 or 2,boolIsParent=false,pos={x=400,y=0,z=500}},
+            }}} or {}
+        w.tick(2)
+        if state=='active' then
+            eq(assert(w.has(20,10),'graph must trigger a raid').params[1],100,'prefer the revealed parent host')
+            w.orders={};w.units[10].queue={};w.tick(92)
+            assert(not w.has(20,10),'graph must respect the existing investigation reservation')
+        else assert(not w.has(20,10),'unavailable graph must not disclose a hidden production site: '..state) end
+    end
+end
+-- A graph-only building approach loses its raid priority at expiry; there is
+-- no visual production evidence to extend it for another evidence lifetime.
+do
+    local w=world('protagon');w.metal=0;w.energy=0
+    w.add(10,'operativeinvestigator',1,500,500)
+    w.add(20,'protagonsafehouse',1,2000,2000);w.add(21,'propagandaserver',1,3000,3000)
+    w.add(100,'house_asian1',0,900,500)
+    w.client.GG.RevealedGraphSnapshot={{teamID=2,endFrame=90,revealedUnits={
+        [40]={defID=names.antagonassembly.id,teamID=2,pos={x=900,y=0,z=500}}}}}
+    w.tick(2);eq(assert(w.has(10,10),'approach graph-only building').params[1],900)
+    w.units[10].x=800;w.orders={};w.tick(92)
+    assert(not w.has(20,10),'expired graph must not leave persistent hidden production evidence')
+end
+-- A mobile graph contact is approached by position until actual LOS allows a
+-- unit-targeted attack. Deleting the graph removes its interception priority.
+do
+    local w=world('protagon');w.metal=0;w.energy=0
+    w.add(10,'operativeasset',1,500,500)
+    w.add(20,'protagonsafehouse',1,2000,2000);w.add(21,'propagandaserver',1,3000,3000)
+    w.add(40,'operativepropagator',2,900,500);w.units[40].los=false;w.units[40].cloaked=true
+    w.client.GG.RevealedGraphSnapshot={{teamID=2,endFrame=9000,revealedUnits={
+        [40]={defID=names.operativepropagator.id,teamID=2,pos={x=900,y=0,z=500}}}}}
+    w.tick(2)
+    eq(assert(w.has(10,10),'assassin must intercept a graph contact').params[1],900)
+    assert(not w.has(20,10),'graph alone must not issue an attack on a hidden unit')
+    w.units[10].x=800;w.units[40].los=true;w.units[40].cloaked=false;w.orders={};w.tick(92)
+    eq(assert(w.has(20,10),'LOS must permit direct attack').params[1],40)
+    w.units[40].los=false;w.units[40].cloaked=true;w.client.GG.RevealedGraphSnapshot={}
+    w.orders={};w.units[10].queue={};w.tick(182)
+    assert(not w.has(20,10),'removed contact must not remain a hidden attack target')
+    for _,order in ipairs(w.orders) do
+        assert(order.cmd~=10 or order.params[1]~=900,'removed graph must not keep issuing interception orders')
+    end
+end
+print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec, containment, launch security and revealed networks')
