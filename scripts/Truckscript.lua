@@ -24,7 +24,8 @@ local attachPoint = piece "attachPoint"
 local myTeamID = Spring.GetUnitTeam(unitID)
 local boolGaiaUnit = myTeamID == Spring.GetGaiaTeamID()
 
-local truckTypeTable = getCultureUnitModelTypes(GameConfig.game.culture,
+-- Player-built civilian carriers keep their boarding behaviour in every culture.
+local truckTypeTable = getCultureUnitModelTypes(Cultures.international,
                                                 "truck", UnitDefs)
 local boolIsCivilianTruck = (truckTypeTable[unitDefID] ~= nil)
 -- The parade reuses these rigid carriers in every city culture. Their model

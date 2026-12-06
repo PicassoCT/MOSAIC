@@ -12,6 +12,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local gaia=Spring.GetGaiaTeamID()
     local adaptation=VFS.Include("luarules/gadgets/prometheus/adaptation.lua")(teamID,gaia,caps)
     local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side)
+    local objectivePolicy=VFS.Include("luarules/configs/prometheus/objectives.lua")
+    local launchProgram=VFS.Include("luarules/gadgets/prometheus/launch_program.lua")(side,objectivePolicy)
+    local productionIntel=VFS.Include("luarules/gadgets/prometheus/production_intel.lua")(objectivePolicy)
+    local raidJobs={}
     local containmentPolicy=VFS.Include("luarules/configs/prometheus/containment.lua")
     local counters={
         air={"ground_truck_rocket","ground_turret_rocket","air_copter_mg","ground_walker_mg"},
@@ -44,7 +48,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local nextReport=0
     local home={x=Game.mapSizeX/2,z=Game.mapSizeZ/2}
     local economicNames={[safe]=true,propagandaserver=true,[assembly]=true}
+    for name in pairs(objectivePolicy.infrastructure) do economicNames[name]=true end
     local specialistNames={[operative]=true,operativeasset=true,civilianagent=true,air_copter_scoutlett=true}
+    specialistNames[objectivePolicy.transport]=true
+    specialistNames[objectivePolicy.payload]=true
     local function definition(id) return UnitDefs[Spring.GetUnitDefID(id) or -1] end
     local function alive(id) return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) end
     local function position(id)
@@ -89,6 +96,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return false
     end
     local function productionBusy(id)
+        if raidJobs[id] and frame<raidJobs[id].expires then return true end
         if pending[id] then return true end
         if not busy(id) then return false end
         local job=orders[id] and orders[id].job or ""
@@ -165,12 +173,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 local def=definition(id)
                 local pos=position(id)
                 if def and pos then
-                    if neutral and house(def) then houses[#houses+1]={id=id,pos=pos} end
+                    if neutral and house(def) then houses[#houses+1]={id=id,pos=pos,def=def} end
                     if visible and not Spring.GetUnitIsCloaked(id) then
                         local power=math.max(1,(def.metalCost or 100)/500)
                         if #(def.weapons or {})>0 then threats[#threats+1]={id=id,pos=pos,power=power,def=def} end
                         local value=economicNames[def.name] and 8 or (def.name:find("safehouse") and 10 or 3)
-                        if def.name=="propagandaserver" or def.name=="launcher" then value=12 end
+                        value=objectivePolicy.productionValues[def.name] or value
                         if def.name:find("operative") then value=10 end
                         targets[#targets+1]={id=id,pos=pos,value=value,def=def,kind="enemy"}
                     elseif neutral then
@@ -178,9 +186,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         local destroyed=Spring.GetUnitRulesParam(id,"objective_destroyed")==1
                         if defender~=nil then
                             local ours=(defender==1)==(side=="protagon")
-                            if (not ours and not destroyed) or (ours and destroyed) then
+                            -- The objective gadget flips the beneficiary when it creates a destroyed marker.
+                            if not ours then
                                 targets[#targets+1]={id=id,pos=pos,value=6+(Spring.GetUnitRulesParam(id,"objective_income") or 0),
-                                    def=def,kind="objective"}
+                                    def=def,kind="objective",restore=destroyed,restoreRadius=Spring.GetUnitRulesParam(id,"objective_restore_radius") or 220}
                             end
                         elseif Spring.GetUnitRulesParam(id,"objective_security_site") and
                             (function() local l=Spring.GetUnitLosState(id,allyTeamID);return l==true or (type(l)=="table" and l.los) end)() then
@@ -191,6 +200,16 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
         table.sort(houses,function(a,b) return a.id<b.id end)
+        local ownedSites={}
+        for _,id in ipairs(owned) do
+            if economicNames[definition(id).name] then
+                local p=position(id)
+                for _,h in ipairs(houses) do if p and distance(p,h.pos)<180^2 then ownedSites[h.id]=true end end
+            end
+        end
+        local leads=productionIntel.Observe(targets,houses,frame,ownedSites)
+        diagnostics.productionLeads=#leads
+        for _,lead in ipairs(leads) do targets[#targets+1]=lead end
     end
     local function site(builder)
         local origin=position(builder)
@@ -288,7 +307,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,adaptation.tier))
-        local wantedUpgrade=count("propagandaserver")<desiredServers and "propagandaserver"
+        local wantedUpgrade=launchProgram.Upgrade(count,frame) or count("propagandaserver")<desiredServers and "propagandaserver"
             or (count(assembly)<1+math.floor(adaptation.tier/3) and count("propagandaserver")>=2 and assembly or nil)
         -- Keep one active recruitment hub while another converts. Upgrades
         -- require separate city buildings, not stacking everything at home.
@@ -341,6 +360,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
             end
         end
+        local launchM,launchE=launchProgram.Update({frame=frame,teamID=teamID,owned=owned,ready=ready,
+            count=count,definition=definition,available=available,canBuild=canBuild,build=build,
+            position=position,send=send,funded=function(m,e) return budgetM-m>=reserveMetal and budgetE-e>=reserveEnergy end})
+        reserveMetal,reserveEnergy=math.max(reserveMetal,launchM),math.max(reserveEnergy,launchE)
         diagnostics.reserveMetal,diagnostics.reserveEnergy=reserveMetal,reserveEnergy
         local armored,airborne=0,0
         for _,t in ipairs(threats) do
@@ -448,13 +471,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function selectTarget(p,role,group,assignments,attacker)
         local best,score
         for _,t in ipairs(targets) do
-            local raidable=(t.def.name:find("safehouse") or t.def.name=="propagandaserver" or t.def.name=="launcher" or t.def.name:find("assembly"))
-            local eligible=not role or (role=="raid" and t.kind=="enemy" and raidable)
+            local eligible=t.restore or not role or (role=="raid" and t.kind=="production")
                 or (role=="assassin" and t.kind=="enemy" and t.def.name:find("operative"))
+            -- Suspected civilian hosts are investigated by raid operatives only.
+            if t.kind=='production' and role~='raid' then eligible=false end
             -- Do not send anti-air trucks to shoot a ground building, or
             -- anti-armour gunships to intercept planes they cannot damage.
-            if attacker.name=="ground_truck_rocket" and not t.def.canFly then eligible=false end
-            if attacker.name=="air_copter_antiarmor" and t.def.canFly then eligible=false end
+            if not t.restore and attacker.name=="ground_truck_rocket" and not t.def.canFly then eligible=false end
+            if not t.restore and attacker.name=="air_copter_antiarmor" and t.def.canFly then eligible=false end
             if role and t.def.canFly then eligible=false end
             if eligible and (assignments[t.id] or 0)<(role and 1 or (3+math.floor(adaptation.tier/2))) then
                 local danger=risk(t.pos,650)
@@ -503,12 +527,17 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local fighters={}
         for _,id in ipairs(owned) do
             local def=definition(id)
-            if available(id) and not containment.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
+            local raid=raidJobs[id]
+            local hp,maxHP=Spring.GetUnitHealth(id)
+            if raid and (frame>=raid.expires or not alive(raid.target) or (hp and maxHP and hp<maxHP*.4)) then
+                raidJobs[id]=nil;raid=nil
+            end
+            if available(id) and not raid and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
                 -- idle operatives get real orders; base construction remains
                 -- reserved while its order is active.
                 if def.name==operative or def.name=="operativeasset" then fighters[#fighters+1]=id
                 elseif not specialistNames[def.name] and #(def.weapons or {})>0 then fighters[#fighters+1]=id end
-            elseif available(id) and not containment.Reserved(id) and mobile(def) and not pending[id] then
+            elseif available(id) and not raid and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] then
                 -- Ongoing tactical orders are revisited for defence and retreat.
                 local job=orders[id] and orders[id].job or ""
                 if job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat") then fighters[#fighters+1]=id end
@@ -541,23 +570,37 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         local target=selectTarget(p,role,isOp and 1 or math.min(3+math.floor(adaptation.tier/2),#fighters),assignments,def)
                         if target then
                             assignments[target.id]=(assignments[target.id] or 0)+1
-                            if isOp then
-                                if distance(p,target.pos)>200^2 then
+                            if target.restore then
+                                if distance(p,target.pos)>(target.restoreRadius*.7)^2 then
+                                    local offset=(index%2==0 and -1 or 1)*target.restoreRadius*.25
+                                    move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack restore objective",CMD.MOVE)
+                                else send(id,CMD.STOP,{},"attack restore objective") end
+                                diagnostics.tactics=(Spring.GetTeamResources(teamID,"metal") or 0)>0
+                                    and "paying to restore objective" or "waiting: objective restoration funds"
+                            elseif isOp then
+                                if distance(p,target.pos)>(role=="raid" and objectivePolicy.raidRange or 200)^2 then
                                     if def.canCloak then send(id,CMD.CLOAK,{1},"approach cloak") end
                                     move(id,target.pos,role=="assassin" and "attack covert approach" or "raid approach")
                                 else
                                     if def.canCloak then send(id,CMD.CLOAK,{0},"raid decloak") end
-                                    send(id,CMD.ATTACK,{target.id},role=="assassin" and "attack exposed operative" or "raid exposed network")
+                                    if send(id,CMD.ATTACK,{target.id},role=="assassin" and "attack exposed operative" or "raid exposed network")
+                                        and target.kind=='production' then
+                                        productionIntel.Begin(target.id,frame)
+                                        raidJobs[id]={target=target.id,expires=frame+objectivePolicy.investigationFrames}
+                                    end
                                 end
                             else
                                 -- Successful opponents face larger coordinated groups.
                                 -- Approach from alternating offsets, then engage.
                                 if distance(p,target.pos)>500^2 then
                                     local offset=(index%2==0 and -1 or 1)*(200+adaptation.tier*25)
-                                    move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack flank",CMD.FIGHT)
-                                else send(id,CMD.ATTACK,{target.id},"attack strategic target") end
+                                    move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack flank",CMD.MOVE)
+                                else
+                                    send(id,CMD.ATTACK,{target.id},"attack strategic target")
+                                    if target.kind=='objective' then diagnostics.tactics=target.restore and 'restoring objective' or 'attacking objective' end
+                                end
                             end
-                            diagnostics.tactics="raids / split pressure on exposed targets"
+                            if target.kind~='objective' then diagnostics.tactics="raids / split pressure on exposed targets" end
                         elseif isOp then
                             if busy(id) and orders[id] and orders[id].job=="raid exposed network" then
                                 diagnostics.tactics="waiting: raid resolution"
@@ -590,6 +633,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .." queued_total="..diagnostics.queued.." rejected_total="..diagnostics.rejected.."; economy="..diagnostics.economy
                 .."; economy blocker="..(diagnostics.economyBlocker or "none")
                 .."; recon="..diagnostics.recon.."; tactics="..diagnostics.tactics
+                .."; strategic="..launchProgram.status.." production_leads="..(diagnostics.productionLeads or 0)
+                .." servers="..count('propagandaserver').." assemblies="..count(assembly)
                 .."; containment="..(diagnostics.containment or containment.status)
                 .."; response_tier="..adaptation.tier.." opponent_victories="..adaptation.opponentVictories
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
@@ -612,17 +657,20 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     function S.EnemyDestroyed(id,defID,t,attacker,attackerDef,attackerTeam)
         containment.Invalidate(id)
+        productionIntel.Forget(id)
         adaptation.EnemyDestroyed(id,attackerTeam,eventFrame())
     end
     function S.UnitTaken(id)
         containment.Invalidate(id)
+        productionIntel.Forget(id)
         adaptation.Forget(id)
-        pending[id],orders[id],settings[id],missions[id]=nil,nil,nil,nil
+        pending[id],orders[id],settings[id],missions[id],raidJobs[id]=nil,nil,nil,nil,nil
     end
     function S.UnitDestroyed(id,defID)
         containment.Invalidate(id)
+        productionIntel.Forget(id)
         adaptation.Lost(id,UnitDefs[defID or 0],eventFrame())
-        pending[id],orders[id],settings[id],missions[id]=nil,nil,nil,nil
+        pending[id],orders[id],settings[id],missions[id],raidJobs[id]=nil,nil,nil,nil,nil
     end
     function S.GetDiagnostics() diagnostics.adaptation=adaptation;return diagnostics end
     return S

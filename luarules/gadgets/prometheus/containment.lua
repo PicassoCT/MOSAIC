@@ -240,6 +240,7 @@ return function(side)
         if not plan then
             if not search and context.frame>=nextSearch then
                 search=beginSearch(context);nextSearch=context.frame+policy.retryFrames
+                if not search then M.status='waiting: four blocking city anchors' end
             end
             if search then searchTick(context) end
             if not plan then return end

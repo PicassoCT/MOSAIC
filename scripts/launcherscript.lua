@@ -25,6 +25,8 @@ rocket= piece"Step1"
 payLoadTypes= getLaunchablePayloadTypes(UnitDefs)
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitTeam = Spring.GetUnitTeam
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local allied = {allied=true}
 
 function moveRocketToPos(height,speed)
     Move(RocketAttach, upaxis, height, speed)
@@ -37,6 +39,9 @@ function script.Create()
     if not GG.Launchers then GG.Launchers = {} end
     if not GG.Launchers[teamID] then GG.Launchers[teamID] = {} end
     GG.Launchers[teamID][unitID] = {steps=0}
+    spSetUnitRulesParam(unitID, "launcher_steps", 0, allied)
+    spSetUnitRulesParam(unitID, "launcher_steps_required", GameConfig.military.launcher.readySteps, allied)
+    spSetUnitRulesParam(unitID, "launcher_payload_loaded", 0, allied)
     moveRocketToPos(-rocketHeigth, 0)
     Hide(RocketAttach)
     generatepiecesTableAndArrayCode(unitID)
@@ -89,6 +94,7 @@ function accountForBuiltLauncherSteps()
                     if doesUnitExistAlive(buildID) == true then
                         showT(TablesOfPiecesGroups["Step"], 1, math.min(#TablesOfPiecesGroups["Step"],stepIndex + 1))
                         GG.Launchers[teamID][unitID].steps = GG.Launchers[teamID][unitID].steps + 1
+                        spSetUnitRulesParam(unitID, "launcher_steps", GG.Launchers[teamID][unitID].steps, allied)
                         --Spring.Echo("Launcherstep Complete")
                         Spring.DestroyUnit(buildID, false, true)
                     end
@@ -116,6 +122,7 @@ function payloadCheck(id)
     if payLoadTypes[defID] or payLoadTypes[defID] then
         if isNotDamaged(id) then
             GG.Launchers[teamID][unitID].payload = defID
+            spSetUnitRulesParam(unitID, "launcher_payload_loaded", 1, allied)
             echo("Payload recieved")
             Spring.DestroyUnit(id, true, false)
             return true
