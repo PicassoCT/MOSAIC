@@ -33,6 +33,10 @@ end
 Show=function(p) assert(p);shown[p]=true end
 Hide=function(p) assert(p);shown[p]=nil end
 ShowRadiancePiece=Show;HideRadiancePiece=Hide
+local padLights={}
+SetRadiancePiece=function(p,visible,mode,preset)
+    padLights[p]=visible and {mode=mode,preset=preset} or nil
+end
 showT=function(t) for _,p in pairs(t) do Show(p) end end
 hideT=function(t) for _,p in pairs(t) do Hide(p) end end
 HideRadiancePieces=hideT
@@ -60,6 +64,7 @@ holdsForAllBool=function() return false end
 dofile('scripts/objective_spaceportscript.lua')
 script.Create()
 assert(next(ribbons)==nil,'preparation started exhaust')
+assert(padLights[pieces.Rocket].preset=='spaceport_launchpad','central pad lighting not registered')
 local function count() local n=0;for _ in pairs(ribbons) do n=n+1 end;return n end
 local function checkFueling()
     assert(count()==8 and not ribbons['objective-launch'],'fueling mixed vapor with exhaust')
@@ -151,7 +156,9 @@ checkFueling();resume(again)
 assert(count()==2 and ribbons['objective-launch'] and ribbons['objective-launch-pad'],'second launch failed to reignite')
 local returnAgain=coroutine.create(landBooster);resume(returnAgain,1)
 while not ribbons['spaceport-landing-1-1'] do resume(returnAgain) end
+assert(padLights[pieces.Rocket].mode=='lamp','launch/turnaround removed pad floodlights')
 script.Killed();assert(count()==0,'death retained exhaust')
+assert(not padLights[pieces.Rocket],'death retained pad floodlights')
 local deadLaunch=coroutine.create(launchAnimation);resume(deadLaunch)
 assert(count()==0,'death allowed tank vapor to restart')
 resume(deadLaunch);assert(count()==0,'death allowed launch flames to restart')

@@ -52,7 +52,7 @@ missing=true;empty();missing=false
 frame=41;empty();frame=10
 capture.Receive({},7);empty()
 -- The mood source follows the carrier render position and remains restrained.
-local env=setmetatable({Spring=S,gl=G},{__index=_G})
+local env=setmetatable({Spring=S,gl=G,VFS={Include=dofile}},{__index=_G})
 local chunk
 if setfenv then chunk=assert(loadfile('luaui/widgets_mosaic/include/radiance_objective_sources.lua'));setfenv(chunk,env)
 else chunk=assert(loadfile('luaui/widgets_mosaic/include/radiance_objective_sources.lua','t',env))end

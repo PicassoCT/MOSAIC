@@ -19,7 +19,7 @@ local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local function foreach(t,fn)
     local out={};for _,v in pairs(t) do local r=fn(v);if r~=nil then out[#out+1]=r end end;return out
 end
-local function include(path,env) return loadIn(path,env or environment()) end
+local function include(path,env) return loadIn(path,env or environment({VFS={Include=include}})) end
 
 -- Read the real unit definitions, including their absence of a throwsShadow
 -- flag. Internal engine names come from the definition keys, not display names.
@@ -149,12 +149,13 @@ local function create(id,def,dualModel,built)
     units[id]=u;matrixReads[id]=0
     synced.GG.GlobalPieceCounterArcology={[10]=0,[11]=100,[20]=0,[21]=100}
     local env=environment({unitID=id,unitDefID=def,UnitDefs=defs,Spring=spring,
+        VFS={Include=include},GetSetSharedOneTimeResult=function(_,create) return create() end,
         GG=synced.GG,script={},Game={},piece=function() return -1 end,
         getGameConfig=function() return {city={buildings={maxMegaBuildings=12}}} end,
         getPieceTableByNameGroups=function() return groups end,
         count=count,foreach=foreach,getNthDictElement=function(t,n) return n,t[n] end,
         StartThread=noop,Show=noop,Hide=noop,showT=noop,hideT=noop,hideAll=noop,
-        SetRadiancePlaceables=noop,showTSubSubSpins=function() return {30,40} end,
+        SetRadiancePlaceables=noop,SetRadiancePiece=noop,showTSubSubSpins=function() return {30,40} end,
         showTSubSpins=function() return {30,40} end,
         ViewShadowGameRelevant=function() return false end,
         isNearCityCenter=function() return false end,

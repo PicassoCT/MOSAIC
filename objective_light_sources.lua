@@ -39,7 +39,8 @@ local function unit(scriptName)
         Remove=function(_,slot) smoke[slot]=nil end}
     env.include=function(name)
         if name=='lib_radiance_emitters.lua' or name=='lib_objective_ribbon_flames.lua'
-            or name=='lib_airport_scramjet_flames.lua' then
+            or name=='lib_airport_scramjet_flames.lua' or name=='lib_airport_contrails.lua'
+            or name=='lib_airport_ferry_flight.lua' then
             return loadIn('scripts/'..name,env)
         end
     end
@@ -201,7 +202,7 @@ assert(not lights[groups.Palast[2]] and not lights[e.Base],'unselected palace or
 print('PASS: only the chosen palace variant owns facade floodlights')
 
 local scale=1
-local sourceEnv=setmetatable({Game={gameSpeed=30},Spring={
+local sourceEnv=setmetatable({Game={gameSpeed=30},VFS={Include=dofile},Spring={
     GetUnitDefID=function(id) return id end,
     GetUnitPieceInfo=function() return {min={-20,-10,-5},max={20,10,5}} end,
     GetUnitPieceMatrix=function() return scale,0,0,0, 0,0,scale,0, 0,scale,0,0, 0,0,0,1 end,
@@ -247,3 +248,87 @@ sourceEnv.Spring.GetUnitNoDraw=function() return true end
 assert(not sources.PlaceablesVisible(1),'hidden house leaked lighting')
 assert(#sources.CollectDirect(records,0)==0,'hidden objective leaked direct light')
 print('PASS: imported model scale, placeable cutoff, roof placement under rotation and LOS/nodraw filtering')
+
+-- Fixed launch-pad fixtures use the mesh pivot, not the emitter vertex, and
+-- remain at the stand when the rocket/exhaust animation changes.
+sourceEnv.Spring.GetUnitNoDraw=function() return false end
+sourceEnv.Spring.GetUnitPieceMap=function() return {LaunchCone=7,Rocket=8} end
+sourceEnv.Spring.GetUnitPosition=function() return 100,10,200 end
+sourceEnv.Spring.GetUnitPieceInfo=function(_,piece)
+    assert(piece==7,'launch lights followed the ship instead of its stand')
+    return {min={-10,-10,-5},max={10,10,5}}
+end
+local heading,spin=0,0
+sourceEnv.Spring.GetUnitVectors=function()
+    return {math.sin(heading),0,math.cos(heading)},{0,1,0},{-math.cos(heading),0,math.sin(heading)}
+end
+sourceEnv.Spring.GetUnitPieceMatrix=function()
+    local c,s=math.cos(spin)*scale,math.sin(spin)*scale
+    return c,0,s,0,-s,0,c,0,0,scale,0,0,5,30,7,1
+end
+sourceEnv.Spring.GetUnitPiecePosDir=function() return 9999,9999,9999 end
+scale=1
+local pad=sources.AttachedLights(1,1,'spaceport_launchpad',0)
+assert(#pad==4)
+for _,l in ipairs(pad) do
+    assert(math.abs(l.y-38)<1e-8 and l.range==80,'pad size/height ignored mesh bounds')
+    assert(l.direction[2]>0 and l.color[3]>l.color[1],'pad must illuminate the hull with cool white light')
+    local dx,dz=l.x-105,l.z-207
+    assert(math.abs(dx*dx+dz*dz-25^2)<1e-8,'fixture used the emission vertex instead of model origin')
+    assert(dx*l.direction[1]+dz*l.direction[3]<0,'fixture faces away from the ship')
+end
+spin=math.pi/3
+local spinning=sources.AttachedLights(1,1,'spaceport_launchpad',500)
+for i,l in ipairs(pad) do
+    assert(math.abs(l.x-spinning[i].x)<1e-8 and math.abs(l.z-spinning[i].z)<1e-8,'exhaust rotation moved pad fixtures')
+end
+heading=math.pi/2
+local rotated=sources.AttachedLights(1,1,'spaceport_launchpad',500)
+for i,l in ipairs(pad) do
+    assert(math.abs(rotated[i].x-(100+l.z-200))<1e-8)
+    assert(math.abs(rotated[i].z-(200-(l.x-100)))<1e-8,'pad did not follow spaceport heading')
+end
+scale=2
+local larger=sources.AttachedLights(1,1,'spaceport_launchpad',500)
+assert(larger[1].range==160 and larger[1].radius==pad[1].radius*2,'import scale did not resize lights')
+sourceEnv.Spring.GetUnitIsCloaked=function() return true end
+assert(#sources.AttachedLights(1,1,'spaceport_launchpad',0)==0)
+sourceEnv.Spring.GetUnitIsCloaked=function() return false end
+sourceEnv.Spring.GetSpectatingState=function() return false,false end
+sourceEnv.Spring.GetUnitLosState=function() return {los=false} end
+assert(#sources.AttachedLights(1,1,'spaceport_launchpad',0)==0,'pad leaked through fog')
+print('PASS: launch stand uplights, real pivot, upward aim, scale/heading, stationary exhaust rotation and visibility')
+
+-- Architectural accents are night-only and do not spend geometry work/light
+-- slots during daylight. Fade follows the same clock as the city's neon.
+sourceEnv.Spring.GetUnitLosState=function() return {los=true} end
+sourceEnv.Spring.GetUnitIsCloaked=function() return false end
+scale=1;heading=0;spin=0
+assert(#sources.AttachedLights(1,7,'arcology_facade',0)==0,'noon arcology stayed lit')
+local midnight=sources.AttachedLights(1,7,'arcology_facade',14400)
+local dusk=sources.AttachedLights(1,7,'arcology_facade',9600)
+local dawn=sources.AttachedLights(1,7,'arcology_facade',19200)
+assert(#midnight==4 and #dusk==4 and #dawn==4)
+for i,l in ipairs(midnight) do
+    assert(l.direction[2]>0 and l.range>0 and l.gain==3)
+    assert(dusk[i].gain>0 and dusk[i].gain<l.gain and math.abs(dusk[i].gain-dawn[i].gain)<1e-8)
+    assert(dusk[i].strength<l.strength and dusk[i].x==l.x and dusk[i].z==l.z,'night fade moved fixtures')
+    assert(math.abs(l.x-105)>10 or math.abs(l.z-207)>10,'uplight was buried inside the facade')
+end
+assert(midnight[1].color[1]>midnight[1].color[3] and midnight[3].color[3]>midnight[3].color[1])
+local nightRecords={}
+for id=1,10 do nightRecords[id]={[7]={piece=7,mode='lamp',preset='arcology_facade'}} end
+assert(#sources.CollectDirect(nightRecords,0)==0,'daytime arcologies consumed light slots')
+assert(#sources.CollectDirect(nightRecords,14400)==24,'arcologies exceeded the existing light budget')
+sourceEnv.Spring.GetUnitNoDraw=function() return true end
+assert(#sources.CollectDirect(nightRecords,14400)==0,'hidden arcologies leaked nighttime illumination')
+print('PASS: selected arcology night accents, dawn/dusk fade, facade placement, complementary colors and existing light budget')
+
+sourceEnv.Spring.GetUnitNoDraw=function() return false end
+sourceEnv.Spring.GetGroundHeight=function(x,z) return 50+(x>105 and 4 or 0) end
+local raised=sources.AttachedLights(1,7,'arcology_facade',14400)
+for _,l in ipairs(raised) do
+    assert(l.y>sourceEnv.Spring.GetGroundHeight(l.x,l.z),'buried foundation put a light underground')
+    assert(l.direction[2]>0 and l.range>0)
+end
+print('PASS: arcology fixtures stay above uneven pavement despite buried model foundations')

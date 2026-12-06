@@ -122,7 +122,7 @@ local noop=function() end
 local env=setmetatable({vtolTrafficStarted=true,vtolPieces={[1]=true,[2]=true},
     TableOfPiecesGroups={},Spring={GetUnitPieceMap=function() return {VTOL1=1,VTOL2=2,Rocket=3} end},
     reset=function(id) resetPieces[id]=true end,resetAll=function() error('live traffic reset') end,
-    WaitForTurns=noop,WaitForMoves=noop,showT=noop,Show=noop,Move=noop,HideRocket=noop}, {__index=_G})
+    WaitForTurns=noop,WaitForMoves=noop,showT=noop,Show=noop,Move=noop,HideRocket=noop,SetRadiancePiece=noop}, {__index=_G})
 local setupChunk=assert(loadstring(setup));setfenv(setupChunk,env);setupChunk();env.initialSetup()
 assert(resetPieces[3] and not resetPieces[1] and not resetPieces[2], 'rocket cycle reset airborne VTOLs')
 print('PASS: nose-first arrivals/departures, long visible flights, transformed/scaled berths, soft touchdown, clear-pad lift, reset, bounded traffic and rocket-launch takeoff lockout')

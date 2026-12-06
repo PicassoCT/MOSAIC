@@ -2,13 +2,16 @@
 -- cached include chunks, then execute each in its own unit environment.
 local function read(path)local f=assert(io.open(path));local s=f:read('*a');f:close();return s end
 local header=CLOUD_TEST_HEADER or read('gamedata/unit_script_header.lua')
+local spaceport=read('scripts/objective_spaceportscript.lua')
+local padSetup=assert(spaceport:match('(    Show%(SpaceHarbour%).-)    Move%(CapsuleCrane'))
+local padDeath=assert(spaceport:match('(function script.Killed%([^\n]*\n.-\nend)'))
 local cache,records,shown,lights={},{},{},{}
 local defs={[1]={name='cloud unit',customParams={cloud_piece_volumes=1}},[2]={customParams={}}}
 local function makeUnit(id,kind,enabled)
     local map=kind=='pump' and {Smoke1=1,Explosion1=2,FlameA1=3,Tank=4}
         or {ArenaSmoke=1,GroundGases=2,LaunchCone=3,SpaceHarbour=4,
             CrawlerBooster1=5,CrawlerBooster2=6,CrawlerBooster3=7,CrawlerMain=8,
-            RocketCrawler=9,LoadCraneNight=10,PickUpBoosterNight=11,FireFlower002=12}
+            RocketCrawler=9,LoadCraneNight=10,PickUpBoosterNight=11,FireFlower002=12,Rocket=13}
     local env={unitID=id,unitDefID=enabled and 1 or 2,UnitDefs=defs,script={}}
     setmetatable(env,{__index=_G});env._G=env
     local function key(p)return id..':'..p end
@@ -36,6 +39,11 @@ function script.radiance(p,on) if on then ShowRadiancePieces(p) else HideRadianc
 function script.all(on) if on then showAll() else hideAll() end end
 function script.shutdown()clouds.Shutdown()end
 ]]
+    if kind=='spaceport' then
+        source=source..'\nlocal SpaceHarbour,Rocket=4,13\nfunction script.setupPad()\n'..padSetup..'\nend\n'
+            ..'local cloudPieces=clouds\nlocal coldVapor={Shutdown=function()end}\n'
+            ..'local launchFlame,landingFlames=coldVapor,coldVapor\n'..padDeath
+    end
     env.KIND=kind
     if not enabled then source='script.show=Show;script.hide=Hide' end
     local chunk=assert(loadstring(header..'\n'..source));setfenv(chunk,env);chunk()
@@ -73,6 +81,15 @@ for _,case in ipairs({{a,ka},{b,kb}})do
         end
         e.script.direct(12,true)
         assert(lights[k(12)].mode=='cloud' and not shown[k(12)],'launch fire bypassed radiance')
+        for _=1,2 do
+            e.script.setupPad()
+            assert(lights[k(4)].mode=='material','pad floodlights replaced SpaceHarbour self-illumination')
+            assert(lights[k(13)].mode=='lamp' and lights[k(13)].preset=='spaceport_launchpad',
+                'pad floodlights missing alongside material emission')
+            for i=5,11 do assert(lights[k(i)].mode=='material','pad setup removed transport emission') end
+            assert(lights[k(12)].mode=='cloud','pad setup replaced launch emission')
+        end
+        e.script.Killed(0,0)
     end
     e.script.direct(1,true);e.script.shutdown();assert(not records[k(1)])
     for _,id in pairs(e.Spring.GetUnitPieceMap()) do assert(not lights[k(id)],'death left light active') end

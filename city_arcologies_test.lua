@@ -33,7 +33,7 @@ for i, id in ipairs(projectPieces) do pieceNames[id] = 'Project' .. i end
 
 local function standalone(shared, id, opts)
     opts = opts or {}
-    local shown = {}
+    local shown, facadeLights, rules = {}, {}, {}
     local env = loadEnv('scripts/house_asian_standalone_script.lua', {
         GG = shared, unitID = id, unitDefID = 1, script = {}, Game = {},
         UnitDefs = {{name = opts.project and 'house_asian3' or 'house_asian1'}},
@@ -44,7 +44,7 @@ local function standalone(shared, id, opts)
         getPieceTableByNameGroups = function() return groups end,
         Spring = {
             GetGaiaTeamID = function() return 0 end,
-            SetUnitRulesParam = noop,
+            SetUnitRulesParam = function(_,key,value) rules[key]=value end,
             GetUnitPieceList = function() return pieceNames end,
             GetUnitPieceMap = function() return {} end,
             GetUnitPosition = function() return opts.x or 99, 0, 0 end,
@@ -59,6 +59,11 @@ local function standalone(shared, id, opts)
             if opts.onSleep then opts.onSleep(ms) end
         end,
         Show = noop, Hide = noop, hideAll = noop, SetRadiancePlaceables = noop,
+        SetRadiancePiece=function(piece,visible,mode,preset)
+            assert(mode=='lamp' and preset=='arcology_facade')
+            facadeLights[piece]=visible and true or nil
+        end,
+        hideT=function(t) for _,piece in ipairs(t) do shown[piece]=nil end end,
         showT = function(t) for _, piece in ipairs(t) do shown[piece] = true end end,
         showTSubSubSpins = function() return {} end,
         showTSubSpins = function() return {} end,
@@ -75,7 +80,7 @@ local function standalone(shared, id, opts)
     loadEnv('scripts/lib_building_solid_shadow.lua',env)
     env.script.Create()
     env.buildBuilding()
-    return env, shown
+    return env, shown, facadeLights, rules
 end
 local function containsAny(shown, pieces)
     for _, id in ipairs(pieces) do if shown[id] then return true end end
@@ -86,7 +91,9 @@ end
 local shared = {BuildingTable = {}}
 for id = 1, 4 do
     shared.BuildingTable[id] = {}
-    local _, shown = standalone(shared, id, {manual = true})
+    local _, shown, lights = standalone(shared, id, {manual = true})
+    assert(count(lights)==(id<=3 and 1 or 0), "only selected arcologies should register uplights")
+    for piece in pairs(lights) do assert(shown[piece] and pieceNames[piece]:match("^Arcology")) end
     assert(containsAny(shown, arcPieces) == (id <= 3), 'initial arcology minimum')
     assert(not shown[130], 'mega project unexpectedly selected')
 end
@@ -112,11 +119,28 @@ assert(env.findLowestPieceInTableFromWithSuggestion(1, {[3]=10}) == 10)
 
 -- A reserved plot stays an arcology outside the center, even after the minimum.
 shared.BuildingTable[8] = {arcology=true}
-local reserved, shown = standalone(shared, 8, {filter=true, dual=true})
+local reserved, shown, facadeLights, rules = standalone(shared, 8, {filter=true, dual=true})
+assert(count(facadeLights)==1,'dual Project body must not inherit the arcology accent')
+local facade=next(facadeLights)
+assert(pieceNames[facade]:match('^Arcology'))
+local function checkWindowSources()
+    assert(rules.mosaic_window_revision>0,'facade uplights disabled window capture')
+    local found=false
+    for i=1,rules.mosaic_window_piece_count do
+        if rules['mosaic_window_piece_'..i]==facade then found=true end
+    end
+    assert(found,'illuminated arcology missing from independent material/window capture')
+end
+checkWindowSources()
+reserved.hideHouse();assert(next(facadeLights)==nil,'raid hiding left architectural lights active')
+assert(rules.mosaic_window_revision<0,'raid hiding left window capture active')
+reserved.showHouse();assert(facadeLights[facade] and count(facadeLights)==1,'raid recovery lost the selected facade')
+checkWindowSources()
 assert(containsAny(shown, arcPieces) and containsAny(shown, projectPieces))
 assert(not shown[40] and not shown[130], 'filtered mega model leaked back in')
 local before = shared.StandaloneArcologyCount
 reserved.script.Killed(1, 1)
+assert(next(facadeLights)==nil,"dead arcology retained its architectural lights")
 assert(shared.StandaloneArcologyCount == before - 1)
 
 -- Another building may reach the mega cap during the staggered selection wait.
