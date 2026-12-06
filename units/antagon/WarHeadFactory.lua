@@ -29,7 +29,7 @@ local WarHeadFactory = Building:New{
 	buildPic = "warheadfactory.png",
 	iconType = "warheadfactory",
 	name = "Wardhead Labratory",
-	description = "develops a lethal warhead to launch with a ICBM",
+	description = "Develops warheads. Must be half the map's shorter side from allied launchers.",
 
 	canCloak =true,
 	cloakCost=0.0001,

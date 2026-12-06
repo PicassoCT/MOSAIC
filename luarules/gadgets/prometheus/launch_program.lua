@@ -10,6 +10,7 @@ return function(side,policy)
         return committed
     end
     function M.Reserved(id) return reserved[id] end
+    function M.Courier() return delivery and reserved[delivery.truck] and delivery.truck end
     function M.Upgrade(count,frame)
         if side~='antagon' or not established(count,frame) then return end
         -- Rebuild income after losses, while Update keeps existing cargo and

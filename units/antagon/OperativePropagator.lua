@@ -59,6 +59,7 @@ local OperativePropagator = Human:New{
 		"antagonsafehouse",
 		"checkpoint",
 		"barricade",
+		"brehmerwall",
 
 		"spycam",
 		"air_copter_scoutlett",			

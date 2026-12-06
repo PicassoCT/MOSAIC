@@ -193,6 +193,34 @@ local stringLower = string.lower
 local tableInsert = table.insert
 local tableRemove = table.remove
 
+-- Reservations close the gap between command admission and the engine queue.
+local strategicSeparation = VFS.Include("luarules/configs/strategic_separation.lua")
+local strategicOrders = {}
+local failed_FactoryQueueUpgrade = {}
+local failed_FactoryStopUpgrade = {}
+local function StrategicMorphAllowed(unitID, teamID, morphDef, notify)
+  local name = UnitDefs[morphDef.into].name
+  if not strategicSeparation.opposite[name] then return true end
+  local reservations = {}
+  for id, target in pairs(strategicOrders) do reservations[id] = target end
+  for id, data in pairs(morphUnits) do reservations[id] = UnitDefs[data.def.into].name end
+  for id, data in pairs(upgradeUnits) do
+    if Spring.ValidUnitID(data.fakeUnit) and not Spring.GetUnitIsDead(data.fakeUnit) then
+      reservations[id] = UnitDefs[data.def.into].name
+    end
+  end
+  for id, data in pairs(morphToStart) do reservations[id] = UnitDefs[data[3].into].name end
+  for id, data in pairs(failed_FactoryQueueUpgrade) do reservations[id] = UnitDefs[data.into].name end
+  local x, _, z = spGetUnitPositionCached(unitID)
+  if strategicSeparation.Allows(name, x, z, strategicSeparation.Collect(teamID, reservations)) then return true end
+  if notify then spSendMessageToTeam(teamID, strategicSeparation.Description()) end
+  return false
+end
+local function ReserveStrategicMorph(unitID, morphDef)
+  local name = UnitDefs[morphDef.into].name
+  if strategicSeparation.opposite[name] then strategicOrders[unitID] = name end
+end
+
 local function DefCost(paramName, udSrc, udDst)
   local pSrc = udSrc[paramName]
   local pDst = udDst[paramName]
@@ -322,6 +350,9 @@ local function GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, un
   	--tt = tt .. WhiteStr  .. 'Deploy into a ' .. ud.humanName .. '\n'
   	tt = tt .. 'Deploy into a ' .. ud.humanName .. '\n'
   end
+  if strategicSeparation.opposite[ud.name] then
+    tt = tt .. strategicSeparation.Description() .. '\n'
+  end
   if (morphDef.time > 0) then
   	tt = tt .. GreenStr  .. 'time: '   .. morphDef.time     .. '\n'
   end	
@@ -417,6 +448,7 @@ end
 
 local function StartMorph(unitID, unitDefID, teamID, morphDef, cmdParams)
   if GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(unitID) then return end
+  if not StrategicMorphAllowed(unitID, teamID, morphDef, true) then return end
 	--[[if (UnitDefs[unitDefID].transportCapacity > 0) then
 		local unitid_x_coord, unitid_y_coord, unitid_z_coord = Spring.GetUnitPosition(unitID)
 		Spring.GiveOrderToUnit(unitID, CMD.UNLOAD_UNITS, { unitid_x_coord, unitid_y_coord, unitid_z_coord, 50 }, {})
@@ -461,6 +493,7 @@ end
 
 
 local function StopMorph(unitID, morphData)
+  strategicOrders[unitID] = nil
   if GG.SafehouseTrace then
     GG.SafehouseTrace.Event(unitID, "morph_cancelled", {progress = morphData.progress,
       new_type = UnitDefs[morphData.def.into].name})
@@ -1069,6 +1102,7 @@ end
 upgradeTypeTable = getAllSafeHouseUpgradeTypeTable(UnitDefs)
 
 function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
+  strategicOrders[unitID], morphToStart[unitID], failed_FactoryQueueUpgrade[unitID] = nil, nil, nil
   if (morphUnits[unitID]) then
     StopMorph(unitID,morphUnits[unitID])
     morphUnits[unitID] = nil
@@ -1145,6 +1179,7 @@ end
 -- of it's command queue.  Only supports MOVE and FIGHT commands.
 
 function CheckMorphPlace(unitID, unitDefID, teamID, targetDef)
+  if not StrategicMorphAllowed(unitID, teamID, targetDef, true) then return false end
 	-- check if morph destination unit can be built here
 	-- if morph is called by an immobile unit, then the check should auto-succeed
 	local callerMobile = UnitDefs[unitDefID].speed > 0
@@ -1212,11 +1247,12 @@ end
 -- FactoryQueueUpgrade() and FactoryStopUpgrade() may fail because they are
 -- called inside AllowCommand. In such case we are storing the commands,
 -- executing them later during GameFrame()
-local failed_FactoryQueueUpgrade = {}
-local failed_FactoryStopUpgrade = {}
-
-
 function FactoryQueueUpgrade(unitID, morphDef)
+    if not StrategicMorphAllowed(unitID, spGetUnitTeam(unitID), morphDef, true) then
+        failed_FactoryQueueUpgrade[unitID] = nil
+        return
+    end
+    ReserveStrategicMorph(unitID, morphDef)
     if not pcall(Spring.GiveOrderToUnit, unitID, CMD.INSERT, {-1, -morphDef.upgradeUnit, 0}, {"ctrl", "alt"}) then
         local error_level
         if failed_FactoryQueueUpgrade[unitID] == nil then
@@ -1231,6 +1267,7 @@ function FactoryQueueUpgrade(unitID, morphDef)
         return
     end
 
+    failed_FactoryQueueUpgrade[unitID] = nil
     local cmdDescID = spFindUnitCmdDesc(unitID, morphDef.cmd)
     if (cmdDescID) then
         spEditUnitCmdDesc(unitID, cmdDescID, {id=morphDef.stopCmd, name=LightRedStr.."Stop", type = CMDTYPE.ICON})
@@ -1251,6 +1288,7 @@ function FactoryStartUpgrade(unitID, unitDefID, teamID, morphDef, fakeUnitID)
 end
 
 function FactoryStopUpgrade(unitID, morphDef)
+    strategicOrders[unitID], failed_FactoryQueueUpgrade[unitID] = nil, nil
     if not pcall(Spring.GiveOrderToUnit, unitID, CMD.REMOVE, {-morphDef.upgradeUnit}, {"ctrl", "alt"}) then
         local error_level
         if failed_FactoryStopUpgrade[unitID] == nil then
@@ -1342,10 +1380,19 @@ function gadget:GameFrame(n)
     for _, morphData in pairs(upgradeUnits) do
         _,_,_,_,morphData.progress = spGetUnitHealthCached(morphData.fakeUnit)
     end
+    strategicOrders = {} -- accepted commands are now in queues or active upgrades
 end
 
 
 function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOptions)
+  -- Factory morph buttons insert hidden build commands. Validate both the
+  -- wrapper and the actual build order (including direct/shift-queued orders).
+  local buildCommand = cmdID == CMD.INSERT and cmdParams[2] or cmdID
+  local upgradeDef = buildCommand and upgradeDefs[-buildCommand]
+  if upgradeDef then
+    if not StrategicMorphAllowed(unitID, teamID, upgradeDef, true) then return false end
+    ReserveStrategicMorph(unitID, upgradeDef)
+  end
   if isAMorphCmdID[cmdID] and GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(unitID) then return false end
   local morphData = morphUnits[unitID]
   if (morphData) then
@@ -1370,7 +1417,7 @@ function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpt
         (morphDef.rank<=GetUnitRank(unitID))and
         (morphDef.xp<=spGetUnitExperience(unitID))and
         (UnitReqCheck(teamID, morphDef.require)) and
-		(CheckMorphPlace(unitID, unitDefID, teamID, morphDef)) )
+		(isAMorphStopCmdID[cmdID] or CheckMorphPlace(unitID, unitDefID, teamID, morphDef)) )
     then
       if (isFactory(unitDefID)) then
         if cmdID == morphDef.stopCmd then
@@ -1400,6 +1447,7 @@ function gadget:CommandFallback(unitID, unitDefID, teamID, cmdID, cmdParams, cmd
   end
   local morphData = morphUnits[unitID]
   if (not morphData) then
+    if not StrategicMorphAllowed(unitID, teamID, morphDef, true) then return true, true end
     -- dont start directly to break recursion
     --StartMorph(unitID, unitDefID, teamID, morphDef, cmdParams)
     morphToStart[unitID] = {unitDefID, teamID, morphDef, cmdParams}

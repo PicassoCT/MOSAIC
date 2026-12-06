@@ -26,7 +26,7 @@ local Launcher = Building:New{
 	objectName        	= "launcher.dae",
 
 	name = "Launcher",
-	description = "Build ICBM-stages to win the game",
+	description = "Build ICBM stages to win. Must be half the map's shorter side from allied warhead factories.",
 
 	canCloak =true,
 	cloakCost=0.0001,

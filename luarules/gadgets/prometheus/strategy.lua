@@ -14,6 +14,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side)
     local objectivePolicy=VFS.Include("luarules/configs/prometheus/objectives.lua")
     local launchProgram=VFS.Include("luarules/gadgets/prometheus/launch_program.lua")(side,objectivePolicy)
+    local security=VFS.Include("luarules/gadgets/prometheus/security.lua")(side)
+    local strategicSeparation=VFS.Include("luarules/configs/strategic_separation.lua")
+    local strategicSites={}
+    local strategicPartners -- viable counterpart sites when establishing the first facility
     local productionIntel=VFS.Include("luarules/gadgets/prometheus/production_intel.lua")(objectivePolicy)
     local raidJobs={}
     local containmentPolicy=VFS.Include("luarules/configs/prometheus/containment.lua")
@@ -80,7 +84,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function send(id,cmd,params,job,force)
         if not available(id) then return false end
         local signature=tostring(cmd)..":"..table.concat(params or {},",")
-        local instantaneous=cmd==CMD.CLOAK or cmd==CMD.FIRE_STATE
+        local instantaneous=cmd==CMD.CLOAK or cmd==CMD.FIRE_STATE or cmd==CMD.MOVE_STATE
         local last=instantaneous and settings[id] and settings[id][cmd] or (not instantaneous and orders[id])
         if not force and last and last.signature==signature and (busy(id) or frame-last.frame<300) then return true end
         local ok=GiveOrderToUnit(id,cmd,params or {},{})
@@ -134,6 +138,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
         for id,p in pairs(pending) do
+            if p.house and p.target==safe and alive(id) then
+                local current=position(id)
+                if current and p.progressPos and distance(current,p.progressPos)>=64^2 then
+                    -- Crossing half a map can exceed the old one-minute order
+                    -- timeout. Renew only on real travel, keeping stuck-site retries.
+                    p.progressPos=current;p.expires=frame+1800
+                end
+            end
             if not alive(id) or Spring.GetUnitTeam(id)~=teamID then
                 pending[id]=nil
             elseif frame>p.expires then
@@ -211,20 +223,35 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         diagnostics.productionLeads=#leads
         for _,lead in ipairs(leads) do targets[#targets+1]=lead end
     end
-    local function site(builder)
+    local function separated(name,p)
+        return not strategicSeparation.opposite[name] or
+            (p and strategicSeparation.Allows(name,p.x,p.z,strategicSites))
+    end
+    local function strategicSite(name,p)
+        if not separated(name,p) then return false end
+        if not strategicPartners or not strategicSeparation.opposite[name] then return true end
+        for _,partner in ipairs(strategicPartners) do
+            if distance(p,partner)>=strategicSeparation.minimumDistance^2 then return true end
+        end
+        return false
+    end
+    local function houseAvailable(h)
+        for _,id in ipairs(owned) do
+            local def=definition(id)
+            local p=def and economicNames[def.name] and position(id)
+            if p and distance(p,h.pos)<180^2 then return false end
+        end
+        for _,p in pairs(pending) do if p.house==h.id then return false end end
+        local failure=blockedSites[h.id]
+        return (not failure or failure.retryFrame<=frame) and risk(h.pos,650)<2
+    end
+    local function site(builder,upgradeName)
         local origin=position(builder)
         if not origin then return end
         local best,score,bestFailures
         for _,h in ipairs(houses) do
-            local occupied=false
-            for _,id in ipairs(owned) do
-                local def=definition(id)
-                local p=def and economicNames[def.name] and position(id)
-                if p and distance(p,h.pos)<180^2 then occupied=true;break end
-            end
-            for _,p in pairs(pending) do if p.house==h.id then occupied=true end end
             local failure=blockedSites[h.id]
-            if not occupied and (not failure or failure.retryFrame<=frame) and risk(h.pos,650)<2 then
+            if houseAvailable(h) and strategicSite(upgradeName,h.pos) then
                 local y=Spring.GetGroundHeight(h.pos.x,h.pos.z)
                 local def=UnitDefNames[safe]
                 if def and Spring.TestBuildOrder(def.id,h.pos.x,y,h.pos.z,0)>0 then
@@ -250,8 +277,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             params={h.pos.x,Spring.GetGroundHeight(h.pos.x,h.pos.z),h.pos.z,h.facing or 0}
         end
         if send(id,-def.id,params,"produce "..name) then
-            pending[id]={target=name,source=definition(id).id,house=h and h.id,
-                containment=h and h.containment,expires=frame+1800}
+            pending[id]={target=name,source=definition(id).id,house=h and h.id,pos=h and h.pos,
+                progressPos=h and position(id),
+                containment=h and h.containment,security=h and h.security,expires=frame+1800}
             counts[name]=count(name)+1
             reserve(def.metalCost,def.energyCost)
             diagnostics.economy="building "..name
@@ -261,7 +289,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     local function upgrade(id,name)
         local dest=UnitDefNames[name]
-        if not dest or busy(id) then return false end
+        if not dest or busy(id) or not strategicSite(name,position(id)) then return false end
         local spec
         for _,opt in ipairs(morphOptions) do if opt.into==name then spec=opt;break end end
         if not spec or not afford(spec.metal,spec.energy) then
@@ -303,6 +331,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if not def.canFly and Spring.TestMoveOrder and not Spring.TestMoveOrder(def.id,x,y,z) then return false end
         return send(id,cmd or CMD.MOVE,{x,y,z},job)
     end
+    local function securityContext()
+        return {frame=frame,owned=owned,ready=ready,pending=pending,threats=threats,
+            definition=definition,position=position,available=available,count=count,
+            productionBusy=productionBusy,build=build,send=send,move=move,risk=risk,funded=afford,
+            busy=busy,job=function(id) return orders[id] and orders[id].job end}
+    end
     local function economy()
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
@@ -312,15 +346,58 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         -- Keep one active recruitment hub while another converts. Upgrades
         -- require separate city buildings, not stacking everything at home.
         local desiredSafe=wantedUpgrade and 2 or 1
+        local needsStrategicSite=false
+        strategicPartners=nil
+        if strategicSeparation.opposite[wantedUpgrade] then
+            local reservations={}
+            for id,p in pairs(pending) do if p.morph then reservations[id]=p.target end end
+            strategicSites=strategicSeparation.Collect(teamID,reservations)
+            local opposite=strategicSeparation.opposite[wantedUpgrade]
+            local hasPartner=false
+            for _,s in ipairs(strategicSites) do if s.name==opposite then hasPartner=true;break end end
+            if not hasPartner then
+                -- Avoid putting the first factory in a central building from
+                -- which every possible launcher host would be too close.
+                strategicPartners={}
+                local function partner(p)
+                    if p and separated(opposite,p) then strategicPartners[#strategicPartners+1]=p end
+                end
+                for _,id in ipairs(owned) do
+                    if definition(id).name==safe and not (pending[id] and pending[id].morph) then partner(position(id)) end
+                end
+                for _,p in pairs(pending) do if p.target==safe then partner(p.pos) end end
+                for _,h in ipairs(houses) do
+                    if houseAvailable(h) and Spring.TestBuildOrder(UnitDefNames[safe].id,
+                        h.pos.x,Spring.GetGroundHeight(h.pos.x,h.pos.z),h.pos.z,0)>0 then partner(h.pos) end
+                end
+            end
+            needsStrategicSite=true
+            -- Include unfinished safehouses and builders already en route; do
+            -- not order endless distant outposts while one is being established.
+            for _,id in ipairs(owned) do
+                if definition(id).name==safe and not (pending[id] and pending[id].morph)
+                    and strategicSite(wantedUpgrade,position(id)) then needsStrategicSite=false;break end
+            end
+            for _,p in pairs(pending) do
+                if p.target==safe and strategicSite(wantedUpgrade,p.pos) then needsStrategicSite=false;break end
+            end
+        else strategicSites={} end
         local builders={}
         for _,id in ipairs(owned) do
-            if available(id) and definition(id).name==operative then builders[#builders+1]=id end
+            if available(id) and not security.Reserved(id) and definition(id).name==operative then builders[#builders+1]=id end
         end
-        if count(safe)<desiredSafe then
+        if count(safe)<desiredSafe or needsStrategicSite then
             for _,id in ipairs(builders) do
                 if not productionBusy(id) then
-                    local h=site(id)
-                    if h then build(id,safe,h);break else diagnostics.economy="waiting: unoccupied safe building" end
+                    local h=site(id,wantedUpgrade)
+                    if h then
+                        if build(id,safe,h) then needsStrategicSite=false end
+                        break
+                    else
+                        diagnostics.economy=needsStrategicSite and "waiting: distant safe building for "..wantedUpgrade
+                            or "waiting: unoccupied safe building"
+                        diagnostics.economyBlocker=diagnostics.economy
+                    end
                 end
             end
         end
@@ -351,7 +428,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         -- forever, without ever affording the next 2,000-metal safehouse.
         local reserveMetal,reserveEnergy=0,0
         if wantedUpgrade then
-            if count(safe)<desiredSafe then
+            if count(safe)<desiredSafe or needsStrategicSite then
                 local def=UnitDefNames[safe]
                 reserveMetal,reserveEnergy=def.metalCost or 0,def.energyCost or 0
             else
@@ -365,6 +442,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             position=position,send=send,funded=function(m,e) return budgetM-m>=reserveMetal and budgetE-e>=reserveEnergy end})
         reserveMetal,reserveEnergy=math.max(reserveMetal,launchM),math.max(reserveEnergy,launchE)
         diagnostics.reserveMetal,diagnostics.reserveEnergy=reserveMetal,reserveEnergy
+        -- Protect launch construction before optional skirmish recruitment can
+        -- consume its builder, defensive force or fortification budget.
+        local securityState=securityContext()
+        security.Update(securityState,reserveMetal,reserveEnergy,launchProgram.Courier())
         local armored,airborne=0,0
         for _,t in ipairs(threats) do
             if t.def.canFly then airborne=airborne+1 end
@@ -380,6 +461,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 if count(operative)<2 then choices[#choices+1]=operative end
                 if count("air_copter_scoutlett")<1 then choices[#choices+1]="air_copter_scoutlett" end
                 if count("civilianagent")<1 then choices[#choices+1]="civilianagent" end
+                for _,name in ipairs(security.Recruitment(securityState) or {}) do
+                    -- The bounded security complement must still be recruited
+                    -- when an older skirmish roster already fills its own cap.
+                    choices[#choices+1]=name
+                end
                 if combatCount<caps.combat and count("propagandaserver")>=1 then
                     for _,name in ipairs(counters[adaptation.mode]) do
                         if count(name)<2+math.floor(adaptation.tier/2) then choices[#choices+1]=name end
@@ -528,16 +614,17 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         for _,id in ipairs(owned) do
             local def=definition(id)
             local raid=raidJobs[id]
+            local activeRaid=raid and Spring.GetUnitRulesParam(id,"raid_active")==1
             local hp,maxHP=Spring.GetUnitHealth(id)
-            if raid and (frame>=raid.expires or not alive(raid.target) or (hp and maxHP and hp<maxHP*.4)) then
+            if raid and ((frame>=raid.expires and not activeRaid) or not alive(raid.target) or (hp and maxHP and hp<maxHP*.4)) then
                 raidJobs[id]=nil;raid=nil
             end
-            if available(id) and not raid and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
+            if available(id) and not raid and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
                 -- idle operatives get real orders; base construction remains
                 -- reserved while its order is active.
                 if def.name==operative or def.name=="operativeasset" then fighters[#fighters+1]=id
                 elseif not specialistNames[def.name] and #(def.weapons or {})>0 then fighters[#fighters+1]=id end
-            elseif available(id) and not raid and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] then
+            elseif available(id) and not raid and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] then
                 -- Ongoing tactical orders are revisited for defence and retreat.
                 local job=orders[id] and orders[id].job or ""
                 if job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat") then fighters[#fighters+1]=id end
@@ -624,6 +711,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         adaptation.Observe(targets,home,frame)
         adaptation.Update(frame)
         caps=adaptation.Caps()
+        security.Prepare(securityContext())
         economy();recon();fortify();tactics()
         if frame>=nextReport then
             nextReport=frame+900
@@ -636,6 +724,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .."; strategic="..launchProgram.status.." production_leads="..(diagnostics.productionLeads or 0)
                 .." servers="..count('propagandaserver').." assemblies="..count(assembly)
                 .."; containment="..(diagnostics.containment or containment.status)
+                .."; security="..security.status
                 .."; response_tier="..adaptation.tier.." opponent_victories="..adaptation.opponentVictories
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
                 .." metal="..math.floor(Spring.GetTeamResources(teamID,"metal") or 0)

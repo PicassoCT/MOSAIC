@@ -6,6 +6,7 @@ if not gadgetHandler:IsSyncedCode() then return false end
 local config = VFS.Include('luarules/configs/civilian_vehicle_dynamics.lua')
 local carriers,payloads,dirty,parents,ownership,hijacks,builders = {},{},{},{},{},{},{}
 local capturable,boarding = {},{}
+local warheads, walkingSpeed = {}, nil
 local gaia = Spring.GetGaiaTeamID()
 local private = {private=true}
 local iconDef = UnitDefNames.stealvehicleicon.id
@@ -37,6 +38,7 @@ for id,def in pairs(UnitDefs) do
     capturable[id]=carriers[id] or config.hijackExtraNames[def.name]
     local cargo=config.payloadDefaults[def.name]
     if cargo then payloads[id]=config.cargoMass[cargo] end
+    warheads[id]=config.warheadCargo[def.name]
 end
 local function param(id,key) return spGetUnitRulesParam(id,'vehicle_'..key) end
 local function save(id,key,value) spSetUnitRulesParam(id,'vehicle_'..key,value,private) end
@@ -56,6 +58,12 @@ local function mass(id)
     end
     return result
 end
+local function hasWarhead(id)
+    for _, child in ipairs(spGetUnitIsTransporting(id) or {}) do
+        if alive(child) and (warheads[spGetUnitDefID(child)] or hasWarhead(child)) then return true end
+    end
+    return false
+end
 local function update(id)
     local default=carrier(id)
     if not default then return end
@@ -63,6 +71,7 @@ local function update(id)
     if not param(id,'profile') then save(id,'profile',default) end
     local cargoMass=mass(id)
     local data,speed=config.Calculate(profile,cargoMass,param(id,'speed_factor') or 1)
+    if hasWarhead(id) then data.maxSpeed=math.min(data.maxSpeed,walkingSpeed) end
     Spring.MoveCtrl.SetGroundMoveTypeData(id,data)
     save(id,'base_speed',speed)
     save(id,'total_mass',profile.mass+cargoMass)
@@ -108,11 +117,13 @@ local function transferCargo(id,team)
     end
 end
 function gadget:Initialize()
+    walkingSpeed=UnitDefs[UnitDefNames.civilian_arab0.id].speed
+        * GG.GameConfig.civilians.movement.walkingSpeedFactor
     GG.CivilianVehicles=api
     for _,id in ipairs(spGetAllUnits()) do
         local def=spGetUnitDefID(id)
         if carriers[def] then dirty[id]=true end
-        if payloads[def] then parents[id]=spGetUnitTransporter(id) end
+        if payloads[def] or warheads[def] then parents[id]=spGetUnitTransporter(id) end
     end
 end
 function gadget:UnitCreated(id,def,team,builder)

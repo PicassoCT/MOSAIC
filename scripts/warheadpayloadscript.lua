@@ -186,10 +186,15 @@ end
 
 --Explode on Impact
 function script.HitByWeapon(x, z, weaponDefID, damage) 
-    hp,maxHp= Spring.GetUnitHealth(unitID)
+    local hp, maxHp, _, _, buildProgress = Spring.GetUnitHealth(unitID)
+    -- Construction health is below maximum health; it does not mean an
+    -- unfinished warhead is armed or damaged enough to detonate.
+    if not hp or not maxHp or not buildProgress or buildProgress < 1 then
+        return damage
+    end
         if hp - damage < maxHp/2 then
-           lastAttacker = Spring.GetUnitLastAttacker(unitID)
-           attackerTeam = lastAttacker and Spring.GetUnitTeam(lastAttacker)
+           local lastAttacker = Spring.GetUnitLastAttacker(unitID)
+           local attackerTeam = lastAttacker and Spring.GetUnitTeam(lastAttacker)
            mightyBadaBoom(attackerTeam)
         end
 return damage

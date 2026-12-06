@@ -25,6 +25,9 @@ M.cargoMass = {empty=0, light=1000, passengers=1800, medium=3500,
 M.payloadDefaults = {truckpayload='medium', truckpayloadservice='medium',
     truckpayloadparade='heavy', truckpayloadrefugee='passengers',
     truckpayloadfortnox='armoured', civilianloot='light'}
+-- Decoys travel at the same pace, preserving their disguise.
+M.warheadCargo = {physicspayload=true, biopayload=true,
+    informationpayload=true, potemkinpayload=true}
 M.legacyCargo = {
     [1]='medium',[2]='bulk',[3]='medium',[4]='heavy',[5]='light',[6]='medium',
     [7]='medium',[8]='medium',[9]='bulk',[10]='light',[11]='bulk',[12]='bulk',
