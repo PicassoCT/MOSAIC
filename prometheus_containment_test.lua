@@ -98,6 +98,7 @@ assert(not w.manager.GetPlan() and #w.orders==0 and w.reads==0,'Antagon must rem
 w=world();w.context.home=w.pos(256,1600);w.context.builders[1].pos=w.pos(512,1600)
 assert(w.findPlan());assert(w.orders[1].site.pos.z>1000,'start at the reachable nearby crossing, not fixed north-to-south order')
 w=world();w.flat=true;w.noAnchors=true;assert(not w.findPlan() and #w.orders==0,'do not build an unanchored wall across open fields')
+assert(w.manager.status=='waiting: four blocking city anchors','missing anchors must not keep an obsolete income status')
 w=world();w.context.metal=2050;assert(w.findPlan());assert(#w.orders==0,'essential economic reserves were consumed')
 w.context.metal=10000;w.tick();assert(#w.orders==1)
 w=world();w.context.servers=1;for i=1,50 do w.tick()end

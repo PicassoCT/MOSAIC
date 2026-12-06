@@ -38,6 +38,9 @@ local function definitions()
         'units/shared/chasis/ground/turret/groundturret.lua',
         'units/shared/chasis/ground/wheels/Truck.lua','units/shared/abstracts/Icons.lua',
         'units/shared/CheckPoint.lua','units/shared/Brehmerwall.lua',
+        'units/antagon/WarHeadFactory.lua','units/antagon/launcher.lua',
+        'units/antagon/launcherstep.lua','units/antagon/physicspayload.lua',
+        'units/neutral/truck_western.lua',
     }
     local raw={}
     for _,path in ipairs(paths) do for name,def in pairs(loadIn(path,e)) do raw[name]=def end end
@@ -52,6 +55,7 @@ local function definitions()
         local d={id=id,name=name,metalCost=r.buildcostmetal or 0,energyCost=r.buildcostenergy or 0,
             speed=(r.maxvelocity or 0)*30,isFactory=r.yardmap~=nil and (r.maxvelocity or 0)==0 and (r.workertime or 0)>0,
             canFly=r.canfly,canCloak=r.cancloak,customParams=r.customparams or {},weapons=r.weapons or {},buildOptions={},
+            category=r.category,buildTime=r.buildtime,
             xsize=(r.footprintx or 1)*2,zsize=(r.footprintz or 1)*2}
         defs[id]=d;byName[name]=d
     end
@@ -108,7 +112,8 @@ local function world(side)
         GetUnitRulesParam=function(id,k) return w.units[id] and w.units[id].rules[k] end,
         GetUnitIsCloaked=function(id) return w.units[id] and w.units[id].cloaked or false end,
         GetUnitLosState=function(id) return {los=w.units[id] and w.units[id].los} end,
-        GetUnitTransporter=function() return nil end,
+        GetUnitTransporter=function(id) return w.units[id] and w.units[id].carrier end,
+        GetUnitIsTransporting=function(id) local r={};for u,v in pairs(w.units) do if v.carrier==id then r[#r+1]=u end end;return r end,
         GetTeamStartPosition=function() return 500,0,500 end,
         GetGroundHeight=function(x,z) return w.height and w.height(x,z) or 0 end,
         GetUnitBlocking=function(id) return w.units[id]~=nil end,
@@ -122,7 +127,7 @@ local function world(side)
         GetUnitCmdDescs=function(id)
             local r={}
             if w.menus and defs[w.units[id].def].name==side..'safehouse' then
-                for _,target in ipairs({'propagandaserver',side..'assembly'}) do
+                for _,target in ipairs({'propagandaserver',side..'assembly','warheadfactory','launcher'}) do
                     r[#r+1]={id=1000+names[target].id,texture='#'..names[target].id}
                 end
             end
@@ -131,7 +136,7 @@ local function world(side)
         Echo=function(...) w.logs[#w.logs+1]=table.concat({...},' ') end,
         Log=function(_,_,msg) w.logs[#w.logs+1]=msg end,
     }
-    local cmd={STOP=0,MOVE=10,ATTACK=20,FIGHT=16,FIRE_STATE=45,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
+    local cmd={STOP=0,MOVE=10,ATTACK=20,FIGHT=16,LOAD_UNITS=75,UNLOAD_UNITS=81,FIRE_STATE=45,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
     local client,server
     local function realm(synced)
         local e=setmetatable({}, {__index=_G});e._G=e;e.gadget={};e.CMD=cmd;e.Spring={}
@@ -204,14 +209,15 @@ end
 do
     local w=world('protagon')
     w.add(10,'operativeinvestigator',1,500,500)
-    w.add(20,'protagonsafehouse',1,600,500);w.add(21,'propagandaserver',1,1100,500)
+    w.add(20,'protagonsafehouse',1,200,500);w.add(21,'propagandaserver',1,1100,500)
     for i=1,5 do w.add(100+i,'house_asian1',0,1000+i*500,2000) end
     w.add(30,'air_copter_scoutlett',1,500,500)
-    w.add(40,'antagonsafehouse',2,700,500)
+    w.add(40,'antagonsafehouse',2,600,500)
+    w.add(99,'house_asian1',0,600,500)
     w.add(41,'propagandaserver',2,700,800);w.units[41].los=false
     w.tick(2)
     assert(w.has(10,30),'scout moves')
-    assert(w.has(20,10),'operative starts exposed-network raid')
+    eq(assert(w.has(20,10),'operative starts exposed-network raid').params[1],99,'raid must hit civilian host, not hidden occupant')
     for _,o in ipairs(w.orders) do assert(o.cmd~=20 or o.params[1]~=41,'no hidden target') end
     w.units[10].hp=20;w.tick(92)
     assert(w.has(10,10),'wounded operative retreats')
@@ -331,7 +337,7 @@ do
     w.tick(2)
     local attacks=0;local targetCounts={}
     for _,o in ipairs(w.orders) do
-        if o.cmd==16 then
+        if o.cmd==10 and o.params[1]>1500 then
             attacks=attacks+1
             local key=o.params[1]>3000 and 81 or 80;targetCounts[key]=(targetCounts[key] or 0)+1
         end
@@ -397,8 +403,8 @@ do
     assert(table.concat(w.logs,'\n'):find('waiting: morph menu'),'missing morph diagnosed')
     assert(not w.has(-names.propagandaserver.id),'cannot build an upgrade as an ordinary unit')
 end
--- Public objective semantics: attack hostile live sites / restore own destroyed
--- sites, and protect friendly live objectives. No parsing localized tooltips.
+-- Public objective semantics: ownership flips on destruction; attack opposing
+-- beneficiaries in both live and destroyed states. No parsing localized tooltips.
 do
     local w=world('protagon');w.metal=0;w.energy=0
     w.add(20,'protagonsafehouse',1,500,500);w.add(30,'ground_walker_mg',1,700,500)
@@ -406,7 +412,17 @@ do
     w.units[100].rules={objective_protagon=1,objective_destroyed=0,objective_income=5}
     w.tick(2);assert(not w.has(20),'friendly objective untouched')
     w.units[100].rules.objective_destroyed=1;w.tick(92)
-    local attack=assert(w.has(20,30));eq(attack.params[1],100)
+    assert(not w.has(20),'own-beneficiary marker must not be restored for the opponent')
+    w.units[100].rules.objective_protagon=0;w.orders={};w.tick(182)
+    assert(not w.has(20,30),'restoration must never use attack orders')
+    local movement=assert(w.has(10,30),'unit must approach restoration marker')
+    assert((movement.params[1]-900)^2+(movement.params[3]-500)^2<220^2,'restore destination outside payment radius')
+    w.units[30].x=900;w.units[30].z=500;w.tick(272)
+    assert(w.has(0,30),'unit must hold within payment range')
+    w.units[100]=nil;w.orders={};w.tick(362)
+    assert(w.has(10,30),'completed restoration must release its workers')
+    assert(table.concat(w.logs,' '):find('objective restoration funds',1,true)==nil or w.metal==0)
+    assert(names.destroyedobjectiveicon.category:find('NOTARGET'),'marker remains a noncombat object')
 end
 -- Role caps count queued and unfinished work. A full roster stops recruiting
 -- instead of filling every safehouse with an endless death-ball queue.
@@ -485,5 +501,96 @@ do
     assert(last[30] and last[30].cmd==16 or last[31] and last[31].cmd==16,
         'normal tactics overwrote the checkpoint guard')
     assert(w.server.gadget.commandAudit[1].rejected==0,'fortification orders rejected by authenticated bridge')
+end
+-- A developed Antagon commits to the endgame even with a full skirmish roster.
+do
+    local w=world('antagon')
+    w.add(10,'operativepropagator',1)
+    w.add(20,'antagonsafehouse',1,600,500);w.add(21,'antagonsafehouse',1,1400,500)
+    w.add(22,'propagandaserver',1,2400,500);w.add(23,'propagandaserver',1,3400,500)
+    w.add(24,'antagonassembly',1,4400,500)
+    for id=40,55 do w.add(id,'ground_walker_mg',1,600,700) end
+    w.tick(6002)
+    local factory=assert(w.has(1000+names.warheadfactory.id),'warhead factory must outrank optional economy/roster growth')
+    -- Complete the actual morph, preserving its unit ID.
+    w.created(factory.id,'warheadfactory',nil,600,500)
+    w.created(25,'antagonsafehouse',nil,1800,500)
+    w.units[21].queue={};w.tick(6092)
+    assert(w.has(-names.physicspayload.id,factory.id),'warhead production missing')
+    assert(w.has(1000+names.launcher.id),'launcher upgrade missing')
+    w.created(26,'launcher',nil,3000,3000)
+    w.units[26].rules={launcher_steps=0,launcher_steps_required=7,launcher_payload_loaded=0}
+    w.created(27,'physicspayload',factory.id,600,500)
+    w.created(28,'truck_western0',nil,800,500)
+    w.tick(6182)
+    eq(assert(w.has(75,28),'truck must collect warhead').params[1],27)
+    assert(w.has(-names.launcherstep.id,26),'launcher must build stages')
+    w.units[27].carrier=28;w.units[28].queue={}
+    -- Once committed, losing income must not abandon a loaded delivery.
+    w.units[22]=nil;w.units[23]=nil;w.tick(6272)
+    local destination=assert(w.has(10,28),'loaded truck must deliver')
+    assert((destination.params[1]-3000)^2+(destination.params[3]-3000)^2<100^2,'delivery must reach launcher detection radius')
+    for _,o in ipairs(w.orders) do assert(o.id~=28 or o.cmd~=20,'delivery truck must not be diverted into skirmishes') end
+    w.units[27]=nil;w.units[26].rules.launcher_payload_loaded=1
+    w.units[26].rules.launcher_steps=7;w.units[26].queue={};w.units[factory.id].queue={}
+    w.orders={};w.tick(6362)
+    assert(not w.has(-names.physicspayload.id),'loaded launcher must not trigger duplicate warhead production')
+    assert(not w.has(-names.launcherstep.id),'completed launcher must stop buying stages')
+end
+-- Resource reservation survives combat losses while the warhead saves up.
+do
+    local w=world('antagon');w.metal=8500;w.energy=8500
+    for id,name in ipairs({'antagonsafehouse','antagonsafehouse','propagandaserver','propagandaserver','antagonassembly','warheadfactory','launcher'}) do
+        w.add(id+10,name,1,1000+id*300,500)
+    end
+    for id=30,33 do w.add(id,'operativepropagator',1) end
+    w.add(34,'air_copter_scoutlett',1);w.add(35,'civilianagent',1)
+    w.tick(6002)
+    assert(not w.has(-names.ground_walker_mg.id),'combat replacements must not consume warhead savings')
+    w.metal=20000;w.energy=20000;w.tick(6092)
+    assert(w.has(-names.physicspayload.id),'saved resources must unlock the warhead')
+end
+-- Multiple public production clues justify raiding a house without exposing
+-- its hidden occupant. Hidden enemy units do not create clues.
+for _,visible in ipairs({true,false}) do
+    local w=world('protagon');w.metal=0;w.energy=0
+    w.add(10,'operativeinvestigator',1,500,500)
+    w.add(20,'protagonsafehouse',1,2000,2000);w.add(21,'propagandaserver',1,3000,3000)
+    w.add(100,'house_asian1',0,600,500)
+    w.add(40,'ground_walker_mg',2,600,500);w.units[40].los=visible
+    w.add(41,'ground_walker_mg',2,610,500);w.units[41].los=visible
+    w.tick(2)
+    local raid=w.has(20,10)
+    if visible then eq(assert(raid,'visible production must prompt investigation: '..table.concat(w.logs,' / ')).params[1],100)
+    else assert(not raid,'hidden roster must never reveal production') end
+end
+-- A production site remains investigable after cloaking; the AI uses only
+-- the previously observed host position, never a hidden factory position.
+do
+    local w=world('protagon');w.metal=0;w.energy=0
+    w.add(10,'operativeinvestigator',1,2000,500)
+    w.add(20,'protagonsafehouse',1,4000,4000);w.add(21,'propagandaserver',1,5000,5000)
+    w.add(100,'house_asian1',0,600,500);w.add(40,'antagonassembly',2,600,500)
+    w.tick(2);assert(w.has(10,10),'approach known production')
+    w.units[40].los=false;w.units[40].cloaked=true
+    local original=w.client.Spring.GetUnitPosition
+    w.client.Spring.GetUnitPosition=function(id)assert(id~=40,'hidden production position queried');return original(id)end
+    w.units[10].x=500;w.units[10].queue={};w.orders={};w.tick(92)
+    eq(assert(w.has(20,10),'remembered production should be raided').params[1],100)
+end
+-- Dead transport/cargo must trigger replacement, and an unfinished warhead
+-- must never be picked up prematurely.
+do
+    local w=world('antagon')
+    for id,name in ipairs({'antagonsafehouse','propagandaserver','propagandaserver','antagonassembly','warheadfactory','launcher'}) do
+        w.add(id+10,name,1,1000+id*300,500)
+    end
+    w.add(30,'truck_western0',1,600,500);w.add(31,'physicspayload',1,700,500)
+    w.units[31].built=.5;w.tick(6002);assert(not w.has(75,30),'unfinished cargo loaded')
+    w.units[31].built=1;w.tick(6092);assert(w.has(75,30),'finished warhead was not collected')
+    w.created(35,'operativepropagator',11) -- finish the hub's earlier recruitment
+    w.units[30]=nil;w.units[31]=nil;w.orders={};w.units[15].queue={};w.tick(6182)
+    assert(w.has(-names.physicspayload.id),'destroyed warhead not replaced')
+    assert(w.has(-names.truck_western0.id),'destroyed delivery truck not replaced')
 end
 print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec and guarded containment')

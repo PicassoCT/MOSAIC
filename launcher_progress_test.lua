@@ -1,0 +1,34 @@
+-- Exercise real launcher initialization, stage completion and cargo acceptance.
+local function noop()end
+local rules,threads,destroyed={},{},{}
+local building=20
+local e=setmetatable({script={},unitID=10,unitDefID=1,Spring={},GG={},UnitDefs={},
+    UnitDefNames={launcherstep={id=2}},x_axis=1,y_axis=2,z_axis=3,
+    piece=function()return 1 end,include=noop,Move=noop,Hide=noop,Show=noop,Spin=noop,StopSpin=noop,
+    generatepiecesTableAndArrayCode=noop,hideT=noop,showT=noop,
+    WaitForTurns=noop,WTurn=noop,echo=noop,
+    getPieceTableByNameGroups=function()return {Step={},WIP={},Gantry={}}end,
+    getGameConfig=function()return {military={launcher={readySteps=7}}}end,
+    getLaunchablePayloadTypes=function()return {[3]=true}end,
+    doesUnitExistAlive=function()return true end,
+    StartThread=function(fn)threads[#threads+1]=fn end,
+    Sleep=coroutine.yield,waitTillComplete=noop,
+},{__index=_G})
+e.Spring={GetUnitTeam=function()return 1 end,GetGaiaTeamID=function()return 0 end,
+    GetUnitDefID=function(id)return id==20 and 2 or 3 end,
+    GetUnitIsBuilding=function()return building end,
+    SetUnitBlocking=noop,SetUnitTooltip=noop,SetUnitNanoPieces=noop,
+    SetUnitRulesParam=function(id,k,v,access)assert(access.allied and not access.public);rules[k]=v end,
+    GetUnitRulesParam=function(id,k)return id==30 and k=='standoff_mounted' and 1 or 0 end,
+    DestroyUnit=function(id)destroyed[id]=true end,
+}
+setfenv(assert(loadfile('scripts/launcherscript.lua')),e)()
+e.script.Create()
+assert(rules.launcher_steps==0 and rules.launcher_steps_required==7 and rules.launcher_payload_loaded==0)
+local stage=coroutine.create(e.accountForBuiltLauncherSteps)
+assert(coroutine.resume(stage));assert(rules.launcher_steps==1 and destroyed[20])
+e.GG.WarHeadState={[30]='dormant',[31]='dormant',[32]='damaged'}
+assert(not e.payloadCheck(30),'mounted standoff must not feed launcher')
+assert(not e.payloadCheck(32),'damaged warhead must not arm launcher')
+assert(e.payloadCheck(31));assert(rules.launcher_payload_loaded==1 and destroyed[31])
+print('PASS launcher progress: allied readiness, completed stages, intact cargo acceptance, standoff exclusion')
