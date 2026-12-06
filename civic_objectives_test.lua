@@ -26,6 +26,7 @@ assert(registry[def('objective_factoryship')]=='water')
 
 e.VFS={Include=function(path)
     if path=='luarules/configs/civic_objectives.lua' then return specs end
+    if path=='luarules/gadgets/include/objective_restoration.lua' then return loadIn(path,e) end
     if path=='luarules/gadgets/include/objective_income.lua' then return loadIn(path,e) end
     if path=='luarules/gadgets/include/objective_security.lua' then return loadIn(path,e) end
 end}
@@ -76,8 +77,7 @@ local objectiveState={}
 e.Spring.SetUnitRulesParam=function(id,key,rate)
     if key=='objective_income' then assert(rate>0 and rate<=12);rates[id]=rate
     else
-        assert(key=='objective_protagon' or key=='objective_destroyed')
-        assert(rate==0 or rate==1)
+        assert(key=='objective_protagon' or key=='objective_destroyed' or key:find('objective_restore_',1,true)==1)
         objectiveState[id]=objectiveState[id] or {};objectiveState[id][key]=rate
     end
 end
@@ -87,6 +87,8 @@ e.Spring.GetUnitPosition=function(id)local u=units[id];return u.x,u.y,u.z end
 e.Spring.GetUnitTooltip=function(id)return units[id].tooltip or '' end
 e.Spring.SetUnitTooltip=function(id,t)units[id].tooltip=t end
 e.Spring.GetGroundHeight=function()return 10 end
+e.Spring.GetUnitsInCylinder=function()return {}end
+ e.Spring.DestroyUnit=function(id)e.gadget:UnitDestroyed(id);units[id]=nil end
 local failNext=false
 e.Spring.CreateUnit=function(name,x,y,z,facing,team)
     if failNext then failNext=false;return nil end
@@ -121,10 +123,11 @@ for i,id in ipairs(ids) do
     local found=false
     for _,r in ipairs(rewards) do if r[3]==marker then assert(r[2]==(dead.boolProProtagon and 1 or 2));found=true end end
     assert(found)
-    e.gadget:UnitDestroyed(marker);units[marker]=nil
-    assert(e.GG.DeadObjectives[marker]==nil)
-    assert(#e.GG.ObjectiveRestores==1 and e.GG.ObjectiveRestores[1].siteID==old.siteID)
+    -- Payment logic has its own budget/contributor fixture. Here complete
+    -- an already funded record through the actual gadget callback.
+    dead.restorationPaid=e.getGameConfig().objectives.restoration.metalCost
     step(frame+30)
+    assert(e.GG.DeadObjectives[marker]==nil)
     local restored=nextID
     assert(e.GG.Objectives[restored].boolProProtagon==old.boolProProtagon)
     assert(units[restored].facing==2 and #e.GG.ObjectiveRestores==0)
@@ -140,7 +143,7 @@ failNext=true;e.gadget:UnitDestroyed(id);units[id]=nil
 assert(#e.GG.ObjectiveRestores==1 and e.GG.ObjectiveRestores[1].marker)
 step(frame+30);local marker=nextID
 assert(e.GG.DeadObjectives[marker].boolProProtagon~=old.boolProProtagon)
-e.gadget:UnitDestroyed(marker);units[marker]=nil
+e.GG.DeadObjectives[marker].restorationPaid=e.getGameConfig().objectives.restoration.metalCost
 failNext=true;step(frame+30);assert(#e.GG.ObjectiveRestores==1)
 step(frame+30);assert(#e.GG.ObjectiveRestores==0)
 assert(e.GG.Objectives[nextID].boolProProtagon==old.boolProProtagon)
@@ -165,7 +168,7 @@ e.gadget={};loadIn('luarules/gadgets/game_objective.lua',e);e.gadget:Initialize(
 step(frame+30);assert(e.GG.Objectives==oldTable and count(oldTable)==total)
 
 -- Actual damage wiring starts security on a live objective, while attacking
--- the destroyed marker only advances the existing restoration mechanic.
+-- the destroyed marker takes no damage and cannot restore a site for free.
 local objective=next(e.GG.Objectives)
 local record=e.GG.Objectives[objective]
 e.gadget:UnitDamaged(objective,record.defID,0,10,false,nil,nil,999,nil,2)
@@ -177,5 +180,12 @@ local expires=security.expires
 frame=frame+1
 e.gadget:UnitDamaged(marker,nil,0,10,false,nil,nil,999,nil,2)
 assert(security.expires==expires)
+assert(e.gadget:UnitPreDamaged(marker,nil,0,5000)==0)
+local prior=e.GG.DeadObjectives[marker]
+prior.restorationPaid=100
+ e.gadget:UnitDestroyed(marker);units[marker]=nil
+step(frame+(30-frame%30))
+assert(e.GG.DeadObjectives[nextID] and e.GG.DeadObjectives[nextID].restorationPaid==100,'external marker removal must preserve paid work, not restore for free')
+assert(e.GG.DeadObjectives[nextID].boolProProtagon==prior.boolProProtagon)
 
 print('Civic objectives: definitions, radiance, Gaia lifecycle, rewards and restoration PASS')
