@@ -2,6 +2,7 @@
 local M = {
     armTimeMs = 1000,
     sampleTimeMs = 100,
+    contactGraceMs = 150, -- one final armed hit if collision stops the truck
     reloadTimeMs = 200,
     targetReloadTimeMs = 800,
     minimumTravel = 12,

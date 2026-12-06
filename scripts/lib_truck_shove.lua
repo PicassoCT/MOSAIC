@@ -1,7 +1,8 @@
 local settings = VFS.Include('luarules/configs/truck_shove.lua')
+local locator = VFS.Include('scripts/lib_truck_close_defense.lua')
 
 return function(id, defID)
-    local mount = (Spring.GetUnitPieceMap(id) or {}).closeDefense
+    local mount = locator.hide(id, Spring, Hide)
     if mount == nil then return nil end -- Compatible with older model exports.
     local def = UnitDefs[defID]
     local model = (def.modelname or ''):lower():match('([^/\\]+)%.%w+$')
@@ -13,6 +14,8 @@ return function(id, defID)
     local driving, session, armToken = false, 0, 0
     local warming, armed, travel = false, false, 0
     local nextShot, targetReady = 0, {}
+    local lastForwardFrame, lastForwardTeam = -math.huge, nil
+    local contactFrames = math.ceil(settings.contactGraceMs * fps / 1000)
 
     local function alive(target)
         return Spring.ValidUnitID(target) and not Spring.GetUnitIsDead(target)
@@ -51,19 +54,25 @@ return function(id, defID)
     end
 
     local function pulse(frame, team, x, z, fx, fz)
+        if frame < nextShot then return end
         local px, py, pz = Spring.GetUnitPiecePosDir(id, mount)
         if not px then return end
         for target, ready in pairs(targetReady) do
             if frame >= ready then targetReady[target] = nil end
         end
-        local targets = Spring.GetUnitsInSphere(px, py, pz, radius) or {}
+        -- The engine's sphere query tests midPos, not the body. A tall enemy
+        -- can touch the bumper while its midpoint lies above the entire sphere.
+        -- Keep the same small horizontal reach, then check vertical body overlap.
+        local targets = Spring.GetUnitsInCylinder(px, pz, radius) or {}
         table.sort(targets)
         local hit = false
         local mass, topSpeed
         for _, target in ipairs(targets) do
             if eligible(target, team, frame) then
-                local tx, _, tz = Spring.GetUnitPosition(target)
-                if tx then
+                local tx, ty, tz = Spring.GetUnitPosition(target)
+                local height = Spring.GetUnitHeight(target) or 0
+                local vertical = ty and math.max(ty-py, py-(ty+height), 0)
+                if tx and (tx-px)^2+(tz-pz)^2+vertical^2 <= radius^2 then
                     if not mass then
                         -- Read live cargo weight and speed only for a real hit,
                         -- once per pulse. Do not retain them across pulses.
@@ -110,19 +119,28 @@ return function(id, defID)
             local distance = (x - oldX) * fx + (z - oldZ) * fz
             oldX, oldZ = x, z
             local states = Spring.GetUnitStates(id)
-            local moving = vx * fx + vz * fz > settings.minimumForwardSpeed and distance > 0
-                and not (GG and GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(id))
+            local forwardSpeed = vx * fx + vz * fz
+            local permitted = not (GG and GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(id))
                 and not Spring.GetUnitIsStunned(id) and not Spring.GetUnitTransporter(id)
                 and (not states or states.firestate ~= 0)
+            local frame = Spring.GetGameFrame()
+            local moving = permitted and forwardSpeed > settings.minimumForwardSpeed and distance > 0
             if not moving then
+                -- Contact itself can zero velocity before this sample. Consume
+                -- one already-armed impact, then disarm: no stationary damage loop.
+                if permitted and armed and travel >= settings.minimumTravel
+                    and forwardSpeed >= 0 and distance >= 0
+                    and frame-lastForwardFrame <= contactFrames then
+                    pulse(frame, team, x, z, fx, fz)
+                end
                 disarm()
             else
+                lastForwardFrame, lastForwardTeam = frame, team
                 travel = travel + distance
                 if not warming then
                     warming = true
                     StartThread(warmUp, armToken)
                 end
-                local frame = Spring.GetGameFrame()
                 if armed and travel >= settings.minimumTravel and frame >= nextShot then
                     pulse(frame, team, x, z, fx, fz)
                 end
@@ -140,6 +158,20 @@ return function(id, defID)
             StartThread(run, session)
         end,
         Stop = function()
+            -- StopMoving may be delivered by the collision before the sampler.
+            if driving and armed and travel >= settings.minimumTravel and alive(id)
+                and Spring.GetUnitTeam(id) == lastForwardTeam
+                and Spring.GetGameFrame()-lastForwardFrame <= contactFrames
+                and not Spring.GetUnitIsStunned(id) and not Spring.GetUnitTransporter(id)
+                and not (GG and GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(id)) then
+                local states = Spring.GetUnitStates(id)
+                local x, _, z = Spring.GetUnitPosition(id)
+                local fx, _, fz = Spring.GetUnitDirection(id)
+                local vx, _, vz = Spring.GetUnitVelocity(id)
+                if x and fx and vx and vx*fx+vz*fz >= 0 and (not states or states.firestate ~= 0) then
+                    pulse(Spring.GetGameFrame(), Spring.GetUnitTeam(id), x, z, fx, fz)
+                end
+            end
             driving = false
             session = session + 1
             disarm()

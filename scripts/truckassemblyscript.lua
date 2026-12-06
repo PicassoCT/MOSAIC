@@ -1,3 +1,4 @@
+local closeDefenseLocator = include "lib_truck_close_defense.lua"
 include "createCorpse.lua"
 include "lib_OS.lua"
 include "lib_UnitScript.lua"
@@ -10,6 +11,7 @@ center = piece "center"
 attachPoint = piece "attachPoint"
 
 function script.Create()
+    closeDefenseLocator.hide(unitID, Spring, Hide)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
 end
 
@@ -184,9 +186,7 @@ boolLaunch = false
 -- Laun
 
 function script.Create()
-
-    local closeDefense = (Spring.GetUnitPieceMap(unitID) or {}).closeDefense
-    if closeDefense ~= nil then Hide(closeDefense) end
+    closeDefenseLocator.hide(unitID, Spring, Hide)
     Spring.SetUnitNoSelect(unitID, true)
     x, y, z = Spring.GetUnitPosition(unitID)
     Spring.SetUnitMoveGoal(unitID, x - 20, y, z)

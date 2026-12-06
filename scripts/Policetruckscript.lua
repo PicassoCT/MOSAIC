@@ -1,3 +1,6 @@
+local newTruckShove = include "lib_truck_shove.lua"
+local truckShove
+local closeDefenseLocator = include "lib_truck_close_defense.lua"
 include "createCorpse.lua"
 include "lib_OS.lua"
 include "lib_UnitScript.lua"
@@ -17,8 +20,7 @@ SIG_LOUDNESOVERRIDE = 2
 
 function showAndTell()
     showAll(unitID)
-    local closeDefense = (Spring.GetUnitPieceMap(unitID) or {}).closeDefense
-    if closeDefense ~= nil then Hide(closeDefense) end
+    closeDefenseLocator.hide(unitID, Spring, Hide)
     if TablesOfPiecesGroups["LightEmit"] then
         hideT(TablesOfPiecesGroups["LightEmit"])
     end
@@ -58,11 +60,13 @@ end
 
 
 function script.Create()
+    closeDefenseLocator.hide(unitID, Spring, Hide)
     Spring.SetUnitAlwaysVisible(unitID, true)
     Spring.SetUnitNeutral(unitID, false)
     generatepiecesTableAndArrayCode(unitID)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false)
     showAndTell()
+    truckShove = newTruckShove(unitID, unitDefID)
     StartThread(delayedSirens)
     StartThread(theySeeMeRollin)
     StartThread(tearGasState)
@@ -156,10 +160,14 @@ function script.Killed(recentDamage, _)
 end
 
 function script.StartMoving()
+    if truckShove then truckShove.Start() end
     spinT(TablesOfPiecesGroups["wheel"], x_axis, -160, 0.3)
 end
 
-function script.StopMoving() stopSpinT(TablesOfPiecesGroups["wheel"], x_axis, 3) end
+function script.StopMoving()
+    if truckShove then truckShove.Stop() end
+    stopSpinT(TablesOfPiecesGroups["wheel"], x_axis, 3)
+end
 
 function script.Activate() return 1 end
 

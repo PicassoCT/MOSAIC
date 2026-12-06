@@ -14,11 +14,39 @@ local M = {
     },
 }
 
+-- Resolve once during setup; tolerate export capitalization without disabling
+-- the collision locator. Piece zero is valid in test/legacy integrations.
+function M.find(unitID, spring)
+    local map = spring.GetUnitPieceMap(unitID) or {}
+    if map.closeDefense ~= nil then return map.closeDefense, map end
+    for name, id in pairs(map) do
+        if name:lower() == 'closedefense' then return id, map end
+    end
+    return nil, map
+end
+
+function M.hide(unitID, spring, hide)
+    local mount, map = M.find(unitID, spring)
+    if mount == nil then return end
+    local visited = {}
+    local function hideBranch(id)
+        if id == nil or visited[id] then return end
+        visited[id] = true
+        hide(id)
+        -- Hide is not recursive: an exporter can put the cube mesh in a child.
+        local info = spring.GetUnitPieceInfo(unitID, id)
+        for _, name in ipairs(info and info.children or {}) do
+            hideBranch(map[name] or (type(name) == 'number' and name or nil))
+        end
+    end
+    hideBranch(mount)
+    return mount
+end
+
 function M.positionLongBody(unitID, variant, spring, move)
     local origin = M.longBodyOrigins[variant]
     if not origin then return false end
-    local map = spring.GetUnitPieceMap(unitID)
-    local mount = map and map.closeDefense
+    local mount = M.find(unitID, spring)
     -- Older installed models have no housing yet. Preserve their behavior.
     if mount == nil then return false end
     local info = spring.GetUnitPieceInfo(unitID, mount)

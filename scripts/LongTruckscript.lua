@@ -73,8 +73,7 @@ LimoTruck= piece("Truck5")
 LimoCabin= piece("LimoCabin")
 
 function showAndTell()
-    local closeDefense = (Spring.GetUnitPieceMap(unitID) or {}).closeDefense
-    if closeDefense ~= nil then Hide(closeDefense) end
+    closeDefenseOffsets.hide(unitID, Spring, Hide)
     Hide(attachPoint)
     Hide(center)
     Hide(TruckCenter)
@@ -226,6 +225,7 @@ end
 
 local loadOutUnitID
 function script.Create()
+    closeDefenseOffsets.hide(unitID, Spring, Hide)
     if boolIsCivilianTruck == true then assingCivilianTruckRegistration(unitID, Game, GameConfig.game.culture) end
 
     generatepiecesTableAndArrayCode(unitID)

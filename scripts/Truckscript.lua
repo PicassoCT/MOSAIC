@@ -1,3 +1,4 @@
+local closeDefenseLocator = include "lib_truck_close_defense.lua"
 local queueEventThread = include "lib_event_threads.lua"
 local newMotionSampler = include "lib_vehicle_motion.lua"
 local newTruckShove = include "lib_truck_shove.lua"
@@ -87,7 +88,7 @@ end
 function showAndTell()
     showAll(unitID)
     -- Weapon locator only; hiding its mesh preserves its position for the shove.
-    if map.closeDefense ~= nil then Hide(map.closeDefense) end
+    closeDefenseLocator.hide(unitID, Spring, Hide)
     Hide(center)
     if TablesOfPiecesGroups["TowGuys"] then
         hideT(TablesOfPiecesGroups["TowGuys"])
@@ -217,6 +218,7 @@ end
 
 local loadOutUnitID
 function script.Create()
+    closeDefenseLocator.hide(unitID, Spring, Hide)
     myName = UnitDefs[unitDefID].name
     if boolIsCivilianTruck == false then StartThread(loadLoadOutLoop) end
     if boolIsCivilianTruck == true then assingCivilianTruckRegistration(unitID, Game, GameConfig.game.culture) end
