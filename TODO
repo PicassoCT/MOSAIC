@@ -8,6 +8,22 @@ bugs:
 
 features:
 
+Suspense and thrill ideas (deferred; do not implement yet):
+- Reveal intelligence in stages: unusual deliveries, suspected production,
+  confirmed warhead, then last-known convoy position with sighting age.
+- Make the warhead journey an interception opportunity: route and departure
+  choices, escorts, checkpoints, traffic, pursuit and escape.
+- Give raids an approach, commitment and extraction phase; telegraph defenders
+  through footsteps, radio traffic and movement before contact.
+- Let AI operations show preparation: scouting, assembling and blocking routes,
+  giving opponents a chance to discover and disrupt an impending attack.
+- Escalate the city's atmosphere through closing shops, thinning traffic,
+  stopped transit and increasingly strained PSAs. Use silence between crises.
+- Make aftermath playable: delayed godrod deadlines, operative extraction and
+  rescue decisions. Keep consequences clear enough for players to act.
+- First future prototype: convoy intelligence and interception, following
+  suspicion -> discovery -> pursuit -> commitment -> consequences.
+
 - bloommotion 
 - holograms having realistic ilumination
 
