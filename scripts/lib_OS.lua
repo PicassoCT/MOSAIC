@@ -356,120 +356,108 @@ end
 
 
 function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
-    fact = factor or 1.0
-    padX, padY, padZ = Spring.GetUnitPosition(unitID)
-    GameConfig = getGameConfig()
-    if GG.VTOLFlightPads == nil then
-     GG.VTOLFlightPads = {Lock = nil} 
+    -- The parked aircraft piece is the authored pad anchor. Its world position
+    -- includes the roof's procedural placement, model scale and building heading.
+    local function padPosition(pad)
+        if not pad or not doesUnitExistAlive(pad.unitID) then return end
+        local x,y,z = Spring.GetUnitPiecePosDir(pad.unitID, pad.plane)
+        if x then return {x=x, y=y, z=z} end
     end
-
-    while GG.VTOLFlightPads.Lock ~= unitID do
-        while (GG.VTOLFlightPads.Lock ~= nil) do 
-            Sleep(100) 
-        end        
-        GG.VTOLFlightPads.Lock = unitID
-        if GG.VTOLFlightPads.Lock and GG.VTOLFlightPads.Lock == unitID then       break end
-        Sleep(100)
-    end
-    myPosition = #GG.VTOLFlightPads +1
-    GG.VTOLFlightPads[myPosition] = {x = padX, y = padY, z = padZ, unitID= unitID, plane = plane}       
-    GG.VTOLFlightPads.Lock = nil
-
-    --echo(GG.VTOLFlightPads)
-
-    while #GG.VTOLFlightPads < 2 do
-        Sleep(1000)
-       -- echo(" Waiting for second")
-    end
-
-    function showHidePlane(boolShow, plane)
-        if boolShow == true then
-            Show(plane)
-        else
-            Hide(plane)
+    local pads = GG.VTOLFlightPads or {}
+    GG.VTOLFlightPads = pads
+    local mine = {unitID=unitID, plane=plane}
+    if not padPosition(mine) then return end
+    -- Registration does not yield: several airport pads can start safely in
+    -- separate threads without sharing loop variables or aircraft IDs.
+    local myPosition = #pads+1
+    pads[myPosition] = mine
+    local function destination()
+        local candidates = {}
+        for index,pad in ipairs(pads) do
+            if index~=myPosition and padPosition(pad) then candidates[#candidates+1]=index end
         end
+        if #candidates>0 then return candidates[math.random(1,#candidates)] end
     end
-
-    function getRandomPostionNotMine(myPosition)
-        targetDice = math.random(1, #GG.VTOLFlightPads)
-        while targetDice == myPosition and type(GG.VTOLFlightPads[targetDice]) ~= "table" do
-            Sleep(100)
-            targetDice = math.random(1, #GG.VTOLFlightPads)
-        end
-
-        return targetDice
-    end
-
-    function startPlaneFromLocation(unitID, plane, locationIndex) 
-
-        Hide(plane)
-        location = GG.VTOLFlightPads[locationIndex]
-        gaiaTeamID = Spring.GetGaiaTeamID()
-        vtolTypes = getCivilianVTOLTypes(UnitDefs)
-        planeID = Spring.CreateUnit( randDict(vtolTypes), location.x, location.y, location.z, 1, gaiaTeamID)
-        if planeID then
-            Spring.SetUnitAlwaysVisible(planeID, true)
-            Spring.SetUnitNeutral(planeID, true)
-            Spring.SetUnitNoSelect(planeID, true)
-        end
-        return planeID
-    end
-
-    function movePlaneToLocation(planeID, locationIndex, v)    
-        location = GG.VTOLFlightPads[locationIndex]
+    local function flyToPad(planeID, index)
         while doesUnitExistAlive(planeID) do
-            Command(planeID, "go", location)           
-            x,y,z = Spring.GetUnitPosition(planeID)
-            assert(location)
-            if distance({x=x,y=y,z=z },location) < 200 then
-                Spring.MoveCtrl.Enable(planeID, true)
-                for i=1, 1000,5 do
-                    targetPos = mixTable({x= location.x, y= location.y, z= location.z }, 
-                        {x=x,y=y,z=z },
-                         i/1000)
-                    Spring.MoveCtrl.SetPosition(planeID, targetPos.x, targetPos.y, targetPos.z)
-                    Sleep(30)
+            local location = padPosition(pads[index])
+            if not location then return false end
+            Command(planeID, "go", location)
+            local x,y,z = Spring.GetUnitPosition(planeID)
+            -- Native aircraft movement does not reliably honor a roof's Y.
+            -- Take over above the pad before the aircraft descends into it.
+            if x and (x-location.x)^2+(z-location.z)^2 < 200^2 then
+                Spring.MoveCtrl.Enable(planeID)
+                local approachY = math.max(y,location.y+120)
+                local function leg(steps,descending)
+                    local sx,sy,sz = Spring.GetUnitPosition(planeID)
+                    for i=1,steps do
+                        location = padPosition(pads[index])
+                        if not doesUnitExistAlive(planeID) or not location then return false end
+                        local t = i/steps
+                        t = t*t*(3-2*t)
+                        local targetY = descending and location.y or math.max(approachY,location.y+120)
+                        Spring.MoveCtrl.SetPosition(planeID, sx+(location.x-sx)*t,
+                            sy+(targetY-sy)*t, sz+(location.z-sz)*t)
+                        Sleep(30)
+                    end
+                    return true
                 end
-                Spring.DestroyUnit(planeID, true, false)
-                return true
-            end   
-            Sleep(1000)         
+                -- Align over the roof, then descend vertically to the exact
+                -- anchor. The final sample is t=1, with no center fallback.
+                local landed = leg(60,false) and leg(140,true)
+                if doesUnitExistAlive(planeID) then
+                    Spring.MoveCtrl.Disable(planeID)
+                    if landed then Spring.DestroyUnit(planeID,true,false) end
+                end
+                return landed
+            end
+            Sleep(1000)
         end
         return false
     end
-
-    boolStartRemote = maRa()
-    if boolStartRemote == true then 
-        showHidePlane(false, plane)
+    local config = getGameConfig()
+    local vtolTypes = getCivilianVTOLTypes(UnitDefs)
+    local gaia = Spring.GetGaiaTeamID()
+    local vtolDefs = {}
+    for defID in pairs(vtolTypes) do vtolDefs[#vtolDefs+1]=defID end
+    table.sort(vtolDefs)
+    local function activeFlights()
+        -- A building's threads disappear when it dies. Count actual aircraft
+        -- so that losing a departure building cannot permanently consume a slot.
+        GG.VTOLCounter = #(Spring.GetTeamUnitsByDefs(gaia,vtolDefs) or {})
+        return GG.VTOLCounter
     end
-    lastValue = math.random(-180,180)
-    Turn(plane,y_axis,math.rad(lastValue),0)
+    local startRemote = maRa()
+    if startRemote then Hide(plane) end
+    Turn(plane,y_axis,math.rad(math.random(-180,180)),0)
     Sleep(15000)
-    targetDice = getRandomPostionNotMine(myPosition)
-    if not GG.VTOLCounter then GG.VTOLCounter= 0 end
-    while true do       
-        targetDice = getRandomPostionNotMine(myPosition)
-        randSleep= (math.random(1,5)*1000) + restTimeMs
-
-        Sleep(randSleep)
-        reset(plane,0)          
-        --echo("Flying  At Home")
-        targetValue = math.random(0,90)*randSign()
-        Turn(plane,y_axis,math.rad(targetValue), 0)
-        Sleep(200)        
-
-        while GG.VTOLCounter > GameConfig.military.aircraft.maxVtolInAir do
+    while doesUnitExistAlive(unitID) do
+        local target = destination()
+        if not target then
             Sleep(1000)
-        end   
-        GG.VTOLCounter = GG.VTOLCounter + 1
-        planeID = startPlaneFromLocation(unitID, plane, myPosition) 
-
-        movePlaneToLocation(planeID, targetDice) 
-        GG.VTOLCounter = GG.VTOLCounter - 1
-        showHidePlane(false, plane)
-        boolStartRemote = true
-        randSleep= (math.random(1,5)*1000) + timeBetweenFlightsMs
-        Sleep(randSleep)
+        else
+            Sleep(math.random(1,5)*1000+restTimeMs)
+            reset(plane,0)
+            Turn(plane,y_axis,math.rad(math.random(0,90)*randSign()),0)
+            Sleep(200)
+            while activeFlights() >= config.military.aircraft.maxVtolInAir do Sleep(1000) end
+            local origin = padPosition(mine)
+            if origin and padPosition(pads[target]) then
+                Hide(plane)
+                local planeID = Spring.CreateUnit(randDict(vtolTypes),origin.x,origin.y,origin.z,1,gaia)
+                if planeID then
+                    GG.VTOLCounter = GG.VTOLCounter+1
+                    Spring.SetUnitAlwaysVisible(planeID,true)
+                    Spring.SetUnitNeutral(planeID,true)
+                    Spring.SetUnitNoSelect(planeID,true)
+                    flyToPad(planeID,target)
+                    activeFlights()
+                end
+            end
+            Hide(plane)
+            Sleep(math.random(1,5)*1000+timeBetweenFlightsMs)
+        end
     end
 end
 
