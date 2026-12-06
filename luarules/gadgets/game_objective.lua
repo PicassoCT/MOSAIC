@@ -43,6 +43,7 @@ local mathMin = math.min
 local mathRad = math.rad
 local mathRandom = math.random
 local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
 local spGetGameFrame = Spring.GetGameFrame
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetUnitBuildFacing = Spring.GetUnitBuildFacing
@@ -79,13 +80,30 @@ local income = Income.New(Spring, Game, config.income, serverIncome, sides,
         GG.Bank:TransferToTeam(amount, team, id, {r=0, g=0, b=255})
     end, getSites, GG.ObjectiveIncomeClock)
 local initializing, restoring = false, nil
+local restoration = VFS.Include('luarules/gadgets/include/objective_restoration.lua').New(
+    Spring, UnitDefs, config.restoration, sides, function(id)
+        local record=GG.DeadObjectives[id]
+        if record then
+            record.restorationComplete=true
+            spDestroyUnit(id,false,true)
+        end
+    end)
 
 local function describe(record, dead)
     local defender = record.boolProProtagon and "Protagon" or "Antagon"
     local attacker = record.boolProProtagon and "Antagon" or "Protagon"
     local name = UnitDefs[record.defID].humanName or UnitDefs[record.defID].name
-    spSetUnitTooltip(record.uid, name .. (dead and " <Destroyed objective> " or " <Objective> ")
-        .. defender .. " must defend / " .. attacker .. (dead and " must attack to restore" or " must destroy"))
+    local label=name .. (dead and " <Destroyed objective> " or " <Objective> ")
+        .. defender .. " must defend / " .. attacker .. (dead and " must bring units to rebuild" or " must destroy")
+    if dead then
+        local cfg=config.restoration
+        label=label.."; "..cfg.metalCost.." metal total, "..cfg.metalPerUnitSecond
+            .." metal per nearby unit per second, within "..cfg.radius.." elmos. Pauses without funds."
+        record.restorationLabel=label
+        spSetUnitRulesParam(record.uid,"objective_restore_radius",cfg.radius,{public=true})
+        spSetUnitRulesParam(record.uid,"objective_restore_remaining",math.max(0,cfg.metalCost-(record.restorationPaid or 0)),{public=true})
+    end
+    spSetUnitTooltip(record.uid,label)
     -- Public semantic state for AI/UI; this is already disclosed by the tooltip.
     spSetUnitRulesParam(record.uid, "objective_protagon", record.boolProProtagon and 1 or 0, {public=true})
     spSetUnitRulesParam(record.uid, "objective_destroyed", dead and 1 or 0, {public=true})
@@ -126,6 +144,7 @@ end
 function gadget:Initialize()
     -- Preserve tracked states on LuaRules reload instead of spawning duplicates.
     initializing = not (next(GG.Objectives) or next(GG.DeadObjectives) or next(GG.ObjectiveRestores))
+    for _,record in pairs(GG.DeadObjectives) do describe(record,true) end
 end
 
 function gadget:UnitCreated(id, defID, teamID)
@@ -146,7 +165,7 @@ function gadget:UnitCreated(id, defID, teamID)
 end
 
 function gadget:UnitDamaged(id, defID, teamID, damage, paralyzer, weaponID, projectileID, attackerID, attackerDefID, attackerTeam)
-    local record = GG.Objectives[id] or GG.DeadObjectives[id]
+    local record = GG.Objectives[id]
     if not record then return end
     if not attackerTeam and attackerID then attackerTeam = spGetUnitTeam(attackerID) end
     local _, maxHealth = spGetUnitHealth(id)
@@ -178,10 +197,19 @@ function gadget:UnitDestroyed(id, defID, teamID)
             GG.ObjectiveRestores[#GG.ObjectiveRestores+1] = {marker=true, defID=record.defID, x=record.x, y=record.y,
                 z=record.z, facing=record.facing, boolProProtagon=not record.boolProProtagon, siteID=record.siteID}
         end
-    elseif dead then
+    elseif dead and record.restorationComplete then
         GG.ObjectiveRestores[#GG.ObjectiveRestores+1] = {defID=record.defID, x=record.x, y=record.y,
             z=record.z, facing=record.facing, boolProProtagon=not record.boolProProtagon, siteID=record.siteID}
+    elseif dead then
+        -- Scripted removal or collateral destruction cannot restore it for free.
+        GG.ObjectiveRestores[#GG.ObjectiveRestores+1]={marker=true,defID=record.defID,x=record.x,y=record.y,z=record.z,
+            facing=record.facing,boolProProtagon=record.boolProProtagon,siteID=record.siteID,restorationPaid=record.restorationPaid}
     end
+end
+
+function gadget:UnitPreDamaged(id,defID,teamID,damage)
+    if GG.DeadObjectives[id] then return 0,0 end
+    return damage,1
 end
 
 function gadget:UnitTaken(id)
@@ -189,6 +217,7 @@ function gadget:UnitTaken(id)
 end
 
 function gadget:AllowWeaponTarget(id, target, weaponNum, weaponDefID, priority)
+    if GG.DeadObjectives[target] then return false,priority end
     return security.AllowWeaponTarget(id, target), priority
 end
 
@@ -203,6 +232,7 @@ local function restorePending()
             remaining[#remaining+1] = record
         elseif record.marker then
             local marker = newRecord(id, record.defID, record.x, record.y, record.z, record.boolProProtagon, record.facing, record.siteID)
+            marker.restorationPaid=record.restorationPaid
             GG.DeadObjectives[id] = marker
             describe(marker, true)
         end
@@ -234,7 +264,10 @@ function gadget:GameFrame(frame)
         end
         if initializing then return end
     end
-    if frame % (Game.gameSpeed or 30) == 0 then restorePending() end
+    if frame % (Game.gameSpeed or 30) == 0 then
+        restoration.Update(GG.DeadObjectives)
+        restorePending()
+    end
     if frame % config.payoutIntervalFrames == 0 then
         payAll(GG.Objectives, frame)
         payAll(GG.DeadObjectives, frame)

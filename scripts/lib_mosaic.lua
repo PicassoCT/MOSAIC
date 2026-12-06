@@ -566,6 +566,11 @@ function getGameConfig()
         -- All sites share half a three-server economy; risk redistributes this pool.
         objectives = {
             payoutIntervalFrames = 30 * 10,
+            restoration = {
+                radius = 220,
+                metalCost = 3000,
+                metalPerUnitSecond = 20,
+            },
             security = {
                 -- Buy a response with five minutes of this site's current income.
                 valueSeconds = 300,
