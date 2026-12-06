@@ -1,7 +1,7 @@
 local file=assert(io.open('luarules/gadgets/game_ProjectileImpacts.lua'));local text=file:read('*a'):gsub('\r\n','\n');file:close()
 local first=assert(text:find('   raidEventStreamFunction = function(',1,true))
 local last=assert(text:find('    function postInterrogationCleanUp(',first,true))
-local source=text:sub(first,last-1)
+local source=dofile('tests/fixtures/gadget_api_caches.lua')(text,text:sub(first,last-1))
 local function scenario(reason, mutate)
  local alive,distances,logs,destroyed={[10]=true,[11]=true,[20]=true,[21]=true},{},{},{}
  local callback,pack
@@ -16,9 +16,9 @@ local function scenario(reason, mutate)
   distanceUnitToUnit=function(id)return distances[id] or 10 end,
   isEngagedInAnotherRaidAlready=function()return false end,
   conditionalEcho=function()end,echo=function()end,Command=function()end,makeHouseVisible=function()end,
-  spGetUnitTeam=function()return 2 end,
+  spGetUnitTeam=function(id)return id==10 and 1 or 2 end,
   createUnitAtUnit=function()nextID=nextID+1;alive[nextID]=true;return nextID end,
-  Spring={GetGameFrame=function()return 1 end,SetUnitHealth=function()end,SetUnitNoSelect=function()end,
+  Spring={GetGameFrame=function()return 1 end,SetUnitHealth=function()end,SetUnitNoSelect=function()end,SetUnitRulesParam=function()end,
    Echo=function(s)logs[#logs+1]=s end,DestroyUnit=function(id)alive[id]=false;destroyed[id]=true end},
  },{__index=_G})
  assert(load(source,'raid stream','t',env))()

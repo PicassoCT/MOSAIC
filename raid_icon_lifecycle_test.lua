@@ -18,6 +18,15 @@ local env=setmetatable({script={},unitID=1,unitDefID=1,UnitDefs={},x_axis=1,y_ax
  GetUnitDefID=function(id)return id==4 and 99 or 2 end,AddUnitImpulse=noop,
  GetUnitPiecePosition=function(_,p)local i=tonumber(p:match('%d+'));return i%2==0 and 10 or -10,0,i<5 and -10 or 10 end},
 },{__index=_G})
+-- Geometry is exercised against the real DAE in raid_rooms_test.lua. This
+-- fixture isolates lifecycle/timer behaviour from the renderer's model API.
+env.include=function(path)
+ if path~='lib_raid_rooms.lua' then return end
+ return {New=function()
+  return {Place=function()return {walls={1,2,3,4,5,6,7,8},doors={1,2,3},wallHeight=6}end,
+   Raise=noop,ClearShot=function()return true end}
+ end}
+end
 for _,n in ipairs({'getECMIconTypes','getSatteliteTypes','getSafeHouseUpgradeTypeTable','getSafeHouseTypeTable','getRaidIconTypeTable','getHouseTypeTable'}) do env[n]=function()return {}end end
 env.getOperativeTypeTable=function()return {[99]=true}end
 for _,n in ipairs({'showAll','Hide','Show','Spin','Move','Turn','WMove','hideT','showT','resetAll','resetT'})do env[n]=noop end

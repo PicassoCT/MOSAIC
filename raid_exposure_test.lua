@@ -10,16 +10,20 @@ local S={ValidUnitID=function()return alive end,GetUnitIsDead=function()return n
   if not t.los then los[ally]=setbit(los[ally],1,false)end -- native recomputation in fog
  end,
  SetUnitLosState=function(_,ally,t)los[ally]=setbit(los[ally],1,t.los)end,
- SetUnitCloak=function(_,v)cloaked=v end,GetUnitRulesParam=function(_,key)return rules[key]end}
+ SetUnitCloak=function(_,v)cloaked=v end,GetUnitRulesParam=function(_,key)return rules[key]end,
+ SetUnitRulesParam=function(_,key,value)rules[key]=value end}
 local expose=dofile('luarules/gadgets/include/raid_exposure.lua')(S,GG)
 expose.Begin(20);expose.Begin(20)
 assert(GG.RaidersActive[20] and not cloaked)
+assert(rules.raid_active==1,'active raid must reach the unsynced AI')
 for ally=0,2 do assert(bit(los[ally],16) and bit(los[ally],1),'raider not visible/targetable to every ally team')end
 expose.End(20);expose.End(20)
 assert(not GG.RaidersActive[20] and los[0]==0 and los[1]==2 and los[2]==16,'raid overwrote prior LOS/radar state')
 assert(not cloaked,'release must not forcibly cloak during another exposure')
+assert(rules.raid_active==0,'completed raid must release the AI reservation')
 expose.Begin(20);GG.OperativesDiscovered={[20]=true};expose.End(20)
 assert(not GG.RaidersActive[20] and bit(los[0],1),'raid erased permanent discovery')
+assert(rules.raid_active==0,'permanent discovery must not retain an active raid')
 GG.OperativesDiscovered=nil
 expose.Begin(20);rules.betrayal_defector=1;expose.End(20)
 assert(bit(los[0],1),'raid erased betrayal exposure')
