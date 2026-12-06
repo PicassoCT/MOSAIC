@@ -95,3 +95,29 @@ for _, withDynamics in ipairs({false, true}) do
     end
 end
 print('truck close-defense: all five placements and selection paths passed')
+
+-- Export casing and nested mesh pieces: Hide itself is not recursive.
+local hidden={}
+local nested={GetUnitPieceMap=function()return {CloseDefense=0,mesh=7,body=8}end,
+ GetUnitPieceInfo=function(_,id)return {children=id==0 and {'mesh'} or {}}end}
+assert(offsets.hide(42,nested,function(id)hidden[id]=true end)==0)
+assert(hidden[0] and hidden[7] and not hidden[8])
+print('truck close-defense: locator subtree hidden without hiding the vehicle body')
+
+-- Run the real display setup: showAll must not leave the locator or a mesh
+-- child visible, and the vehicle body must still be shown.
+for _,path in ipairs({'scripts/Truckscript.lua','scripts/Policetruckscript.lua'}) do
+ local f=assert(io.open(path));local text=f:read('*a');f:close()
+ local setup=assert(text:match('(function showAndTell%([^\n]*\n.-\nend)'))
+ local shown={}
+ local env={unitID=42,unitDefID=1,Spring=nested,closeDefenseLocator=offsets,
+  UnitDefs={{name='truck_arab0'}},TablesOfPiecesGroups={},map={CloseDefense=0,mesh=7,body=8},
+  showAll=function()shown[0]=true;shown[7]=true;shown[8]=true end,
+  Hide=function(id)if id then shown[id]=false end end}
+ setmetatable(env,{__index=_G})
+ if setfenv then setfenv(assert(loadstring(setup)),env)()
+ else assert(load(setup,'truck display setup','t',env))() end
+ env.showAndTell()
+ assert(shown[0]==false and shown[7]==false and shown[8]==true,path..' showed the locator')
+end
+print('truck close-defense: actual truck/police showAll setup keeps cubes hidden')

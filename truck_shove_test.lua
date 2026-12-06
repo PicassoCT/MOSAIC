@@ -7,7 +7,7 @@ local function near(a,b) assert(math.abs(a-b)<1e-8, tostring(a)..' ~= '..tostrin
 local function harness()
     local h = {frame=0, x=0, z=0, vx=0, vy=0, vz=1, team=1, mass=1800,
         topSpeed=126, targets={}, hits={}, impulses={}, slows={}, tasks={}, scans=0,
-        firestate=1, mounted=true, sleeps={}, moveReads=0, massReads=0, profileReads=0}
+        firestate=1, mounted=true, hidden={}, sleeps={}, moveReads=0, massReads=0, profileReads=0}
     local settings = dofile('luarules/configs/truck_shove.lua')
     h.settings = settings
     local definitions = {
@@ -27,7 +27,9 @@ local function harness()
         h.tasks[#h.tasks+1]=task;resume(task)
     end
     local spring = {
-        GetUnitPieceMap=function() return h.mounted and {closeDefense=8} or {} end,
+        GetUnitPieceMap=function() return h.mounted and {[h.mountName or 'closeDefense']=8} or {} end,
+        GetUnitPieceInfo=function()return {children={}}end,
+        GetUnitHeight=function(id)return h.targets[id].height or 40 end,
         ValidUnitID=function(id) return id==1 and not h.dead or h.targets[id]~=nil end,
         GetUnitIsDead=function(id) return id==1 and h.dead or h.targets[id] and h.targets[id].dead end,
         GetGaiaTeamID=function() return 0 end,
@@ -54,12 +56,12 @@ local function harness()
         GetUnitMoveTypeData=function() h.moveReads=h.moveReads+1;return {maxSpeed=h.topSpeed} end,
         GetUnitRulesParam=function(id,key) assert(key=='vehicle_total_mass');h.profileReads=h.profileReads+1;return h.profileMass end,
         GetUnitMass=function(id) if id==1 then h.massReads=h.massReads+1;return h.mass end;return h.targets[id].mass end,
-        GetUnitsInSphere=function(x,y,z,radius)
-            near(x,h.x);near(y,8);near(z,h.z+30);assert(radius==25)
+        GetUnitsInCylinder=function(x,z,radius)
+            near(x,h.x);near(z,h.z+30);assert(radius==25)
             h.scans=h.scans+1
             local ids={}
             for id,t in pairs(h.targets) do
-                if t.x^2+(t.y-y)^2+(h.z+t.z-z)^2<=radius^2 then ids[#ids+1]=id end
+                if t.x^2+(h.z+t.z-z)^2<=radius^2 then ids[#ids+1]=id end
             end
             return ids
         end,
@@ -73,9 +75,12 @@ local function harness()
             h.slows[#h.slows+1]=h.frame;h.vx,h.vy,h.vz=x,y,z
         end,
     }
-    local env={Spring=spring,UnitDefs=definitions,Game={gameSpeed=30},StartThread=start,
+    local env={Hide=function(id)h.hidden[id]=true end,Spring=spring,UnitDefs=definitions,Game={gameSpeed=30},StartThread=start,
         Sleep=function(ms) h.sleeps[#h.sleeps+1]=ms;return coroutine.yield(ms) end,
-        VFS={Include=function(path) assert(path=='luarules/configs/truck_shove.lua');return settings end}}
+        VFS={Include=function(path)
+            if path=='scripts/lib_truck_close_defense.lua' then return dofile(path) end
+            assert(path=='luarules/configs/truck_shove.lua');return settings
+        end}}
     h.new=loadIn('scripts/lib_truck_shove.lua',env)
     h.controller=h.new(1,1)
     h.env=env
@@ -185,7 +190,7 @@ for _,field in ipairs({'mass','topSpeed'}) do
 end
 
 -- Both real script callbacks start/stop the controller and retain wheel hooks.
-for _,path in ipairs({'scripts/Truckscript.lua','scripts/LongTruckscript.lua'}) do
+for _,path in ipairs({'scripts/Truckscript.lua','scripts/LongTruckscript.lua','scripts/Policetruckscript.lua'}) do
     h=harness();h.add(2)
     local f=assert(io.open(path));local source=f:read('*a');f:close()
     local env=h.env
@@ -201,3 +206,30 @@ for _,path in ipairs({'scripts/Truckscript.lua','scripts/LongTruckscript.lua'}) 
     env.script.StopMoving();h.step(36);assert(#h.hits==1,path)
 end
 print('truck shove: async arming, cancellation, reloads, targeting, weight, speed loss and both scripts passed')
+
+-- Body contact below a tall unit's midpoint must still fire. The old 3D sphere
+-- query excluded this enemy even though its legs are directly at the bumper.
+h=harness();h.add(2,{y=0,height=100});h.controller.Start();h.step(36)
+assert(#h.hits==1 and h.hidden[8])
+-- A collision can stop movement before the next 100ms sample / StopMoving.
+for _,stopCallback in ipairs({false,true}) do
+ h=harness();h.controller.Start();h.step(36);assert(#h.hits==0)
+ h.add(2,{y=0,height=100});h.vz=0
+ if stopCallback then h.controller.Stop() end
+ h.step(3);assert(#h.hits==1,'armed contact was lost when movement stopped')
+ h.step(60);assert(#h.hits==1,'stationary truck kept dealing damage')
+end
+-- Neither an unarmed start nor prohibited firing can produce the final hit.
+for _,reason in ipairs({'unarmed','holdfire','stunned','transported','restricted','reverse','captured'}) do
+ h=harness();h.controller.Start();h.step(reason=='unarmed' and 12 or 36)
+ h.add(2);h.vz=0
+ if reason=='holdfire' then h.firestate=0
+ elseif reason=='stunned' then h.stunned=true
+ elseif reason=='transported' then h.transported=99
+ elseif reason=='restricted' then h.env.GG={EyeForAnEye={IsRestricted=function()return true end}}
+ elseif reason=='reverse' then h.vz=-1
+ elseif reason=='captured' then h.team=4 end
+ h.controller.Stop();h.step(6);assert(#h.hits==0,reason..' allowed a stop pulse')
+end
+h=harness();h.mountName='CloseDefense';assert(h.new(1,1))
+print('truck shove: body-height contact, final collision hit, stationary safety and police callbacks passed')
