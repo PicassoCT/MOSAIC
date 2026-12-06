@@ -79,4 +79,17 @@ for name, component in pairs(effects.dirt) do
     footstep[name] = copy
 end
 effects.melee_footstep = footstep
+
+-- Tank tracks and muzzle puffs share this motion, but new_dirta's transparent
+-- white border emits a rectangle with the engine's ONE/ONE_MINUS_SRC_ALPHA blend.
+local tankDust = {}
+for name, component in pairs(effects.dirt) do
+    local copy = {}
+    for key, value in pairs(component) do copy[key] = value end
+    copy.properties = {}
+    for key, value in pairs(component.properties) do copy.properties[key] = value end
+    copy.properties.texture = [[new_dirtb]]
+    tankDust[name] = copy
+end
+effects.tank_dust = tankDust
 return effects

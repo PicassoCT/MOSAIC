@@ -52,7 +52,7 @@ local ground_tank_day = Tank:New{
 
 	 sfxtypes = {
 				explosiongenerators = {
-				   "custom:dirt",     
+				   "custom:tank_dust",
 				   "custom:tankfireshockwave",     
 				   "custom:tankgunmuzzle",     
 						}
@@ -115,7 +115,7 @@ local ground_tank_day = Tank:New{
 		
 	 sfxtypes = {
 				explosiongenerators = {
-				   "custom:dirt",     
+				   "custom:tank_dust",
 				   "custom:tankfireshockwave",     
 				   "custom:tankgunmuzzle",     
 						}

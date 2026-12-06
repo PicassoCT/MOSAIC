@@ -110,7 +110,9 @@ wezels = {
         pos                = [[r-1 r1, 1, r-1 r1]],
         sizegrowth         = 1.2,
         sizemod            = 1.0,
-        texture            = [[dirt]],
+        -- dirt has white RGB in transparent border texels; additive particle
+        -- blending exposes those as a stepped outline. Use the clean variant.
+        texture            = [[dirt2]],
         useairlos          = false,
       },
     },
@@ -137,7 +139,7 @@ wezels = {
         pos                = [[r-1 r1, 1, r-1 r1]],
         sizegrowth         = 1.2,
         sizemod            = 1.0,
-        texture            = [[dirt]],
+        texture            = [[dirt2]],
         useairlos          = false,
       },
     },
@@ -191,7 +193,7 @@ wezels = {
         pos                = [[r-1 r1, 1, r-1 r1]],
         sizegrowth         = 1.2,
         sizemod            = 1.0,
-        texture            = [[dirt]],
+        texture            = [[dirt2]],
         useairlos          = false,
       },
     },
