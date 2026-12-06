@@ -19,6 +19,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local strategicSites={}
     local strategicPartners -- viable counterpart sites when establishing the first facility
     local productionIntel=VFS.Include("luarules/gadgets/prometheus/production_intel.lua")(objectivePolicy)
+    local revealIntel=VFS.Include("luarules/gadgets/prometheus/reveal_intel.lua")(objectivePolicy,teamID,gaia)
     local raidJobs={}
     local containmentPolicy=VFS.Include("luarules/configs/prometheus/containment.lua")
     local counters={
@@ -100,7 +101,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return false
     end
     local function productionBusy(id)
-        if raidJobs[id] and frame<raidJobs[id].expires then return true end
+        if raidJobs[id] and (frame<raidJobs[id].expires or Spring.GetUnitRulesParam(id,"raid_active")==1) then return true end
         if pending[id] then return true end
         if not busy(id) then return false end
         local job=orders[id] and orders[id].job or ""
@@ -219,9 +220,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 for _,h in ipairs(houses) do if p and distance(p,h.pos)<180^2 then ownedSites[h.id]=true end end
             end
         end
-        local leads=productionIntel.Observe(targets,houses,frame,ownedSites)
+        local graphLeads,graphContacts=revealIntel.Targets(GG and GG.RevealedGraphSnapshot,houses,ownedSites,frame,targets)
+        local leads=productionIntel.Observe(targets,houses,frame,ownedSites,graphLeads)
+        diagnostics.revealedLeads=#graphLeads+#graphContacts
         diagnostics.productionLeads=#leads
         for _,lead in ipairs(leads) do targets[#targets+1]=lead end
+        for _,contact in ipairs(graphContacts) do targets[#targets+1]=contact end
     end
     local function separated(name,p)
         return not strategicSeparation.opposite[name] or
@@ -558,7 +562,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local best,score
         for _,t in ipairs(targets) do
             local eligible=t.restore or not role or (role=="raid" and t.kind=="production")
-                or (role=="assassin" and t.kind=="enemy" and t.def.name:find("operative"))
+                or (role=="assassin" and (t.kind=="enemy" or t.kind=="network") and t.def.name:find("operative"))
             -- Suspected civilian hosts are investigated by raid operatives only.
             if t.kind=='production' and role~='raid' then eligible=false end
             -- Do not send anti-air trucks to shoot a ground building, or
@@ -657,7 +661,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         local target=selectTarget(p,role,isOp and 1 or math.min(3+math.floor(adaptation.tier/2),#fighters),assignments,def)
                         if target then
                             assignments[target.id]=(assignments[target.id] or 0)+1
-                            if target.restore then
+                            if target.kind=='network' then
+                                -- A graph contact grants a position, not a
+                                -- targetable unit in fog. Acquire LOS on arrival.
+                                move(id,target.pos,"attack revealed network",CMD.MOVE)
+                            elseif target.restore then
                                 if distance(p,target.pos)>(target.restoreRadius*.7)^2 then
                                     local offset=(index%2==0 and -1 or 1)*target.restoreRadius*.25
                                     move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack restore objective",CMD.MOVE)
@@ -722,6 +730,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .."; economy blocker="..(diagnostics.economyBlocker or "none")
                 .."; recon="..diagnostics.recon.."; tactics="..diagnostics.tactics
                 .."; strategic="..launchProgram.status.." production_leads="..(diagnostics.productionLeads or 0)
+                .." revealed_leads="..(diagnostics.revealedLeads or 0)
                 .." servers="..count('propagandaserver').." assemblies="..count(assembly)
                 .."; containment="..(diagnostics.containment or containment.status)
                 .."; security="..security.status

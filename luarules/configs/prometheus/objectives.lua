@@ -14,4 +14,6 @@ return {
     investigationFrames = 3600,
     productionRadius = 160,
     raidRange = 140,
+    revealBonus = 12,
+    revealParentBonus = 8,
 }

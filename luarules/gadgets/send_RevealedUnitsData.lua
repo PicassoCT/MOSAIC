@@ -146,6 +146,8 @@ local function updateLocationData(frame)
                     location.revealedUnits[id] = nil
                 else
                     data.pos = {x=x,y=y,z=z}
+                    data.teamID = spGetUnitTeam(id)
+                    data.defID = spGetUnitDefID(id)
                     anyAlive = true
                 end
             end
@@ -169,6 +171,14 @@ end
 
 else --unsynced
    local function HandleRevealedLocationUpdates(_, NewRevealedLocations)
+        -- Share the same published intelligence with client-side AI, even
+        -- when the graph widget is disabled. Never expose the synced GG table.
+        local chunk = type(NewRevealedLocations) == "string" and loadstring(NewRevealedLocations)
+        if chunk then
+            setfenv(chunk, {})
+            local ok, locations = pcall(chunk)
+            if ok and type(locations) == "table" then GG.RevealedGraphSnapshot = locations end
+        end
         if Script.LuaUI('RevealedGraphChanged') then
             Script.LuaUI.RevealedGraphChanged(NewRevealedLocations)
         end
@@ -178,11 +188,13 @@ else --unsynced
     local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
 
     function gadget:Initialize()
+        GG.RevealedGraphSnapshot = {}
         gadgetHandler:AddSyncAction('HandleRevealedLocationUpdates', HandleRevealedLocationUpdates)
         spSendLuaRulesMsg("request_revealed_locations")
     end
 
     function gadget:Shutdown()
+        GG.RevealedGraphSnapshot = nil
         gadgetHandler:RemoveSyncAction('HandleRevealedLocationUpdates', HandleRevealedLocationUpdates)
     end
 end

@@ -5,7 +5,7 @@ return function(policy)
     local M={}
     local evidence,seen,investigating={},{},{}
     local function distance(a,b) return (a.x-b.x)^2+(a.z-b.z)^2 end
-    function M.Observe(targets,houses,frame,ownedSites)
+    function M.Observe(targets,houses,frame,ownedSites,revealedLeads)
         local existing={}
         for _,h in ipairs(houses) do existing[h.id]=true end
         for id,expiry in pairs(seen) do if frame>expiry then seen[id]=nil end end
@@ -35,12 +35,22 @@ return function(policy)
                 end
             end
         end
-        local result={}
+        local candidates={}
         for id,e in pairs(evidence) do
             if (e.confirmed or e.samples>=2) and frame>=(investigating[id] or 0) then
-                result[#result+1]={id=id,pos=e.pos,def=e.def,value=e.value,kind='production',confirmed=e.confirmed}
+                candidates[id]={id=id,pos=e.pos,def=e.def,value=e.value,kind='production',confirmed=e.confirmed}
             end
         end
+        -- Graph leads stay live only while published; do not turn an expired
+        -- graph into another evidenceLifetime of hidden-location knowledge.
+        for _,lead in ipairs(revealedLeads or {}) do
+            if frame>=(investigating[lead.id] or 0)
+                and (not candidates[lead.id] or candidates[lead.id].value<lead.value) then
+                candidates[lead.id]=lead
+            end
+        end
+        local result={}
+        for _,lead in pairs(candidates) do result[#result+1]=lead end
         table.sort(result,function(a,b) return a.id<b.id end)
         return result
     end
