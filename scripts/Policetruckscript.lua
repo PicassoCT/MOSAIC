@@ -113,7 +113,7 @@ function delayedSirens()
         if boolLoudnessOverrideActive == true then loudness = 1.0 end
         if isInActionInterval(Spring.GetGameFrame()) == true then
             StartThread(PlaySoundByUnitDefID, unitDefID,
-                        "sounds/civilian/police/siren" .. sirenDice .. ".ogg", 0.9,
+                        "sounds/civilian/police/siren" .. sirenDice .. ".ogg", 0.45,
                         50, 2)
         end
         Sleep(50 * 1000)
