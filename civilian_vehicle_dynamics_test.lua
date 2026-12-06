@@ -17,9 +17,10 @@ for _,profile in pairs(config.profiles) do
 end
 local definitions={'truck_arab6','truck_western3','truckpayload','truckpayloadservice',
     'truckpayloadparade','truckpayloadrefugee','civilianloot','stealvehicleicon','operativeasset',
-    'truck_arab9','ground_truck_mg'}
+    'truck_arab9','ground_truck_mg','physicspayload','biopayload','informationpayload','potemkinpayload','civilian_arab0'}
 UnitDefs,UnitDefNames={},{}
 for id,name in ipairs(definitions) do UnitDefs[id]={id=id,name=name,speed=150};UnitDefNames[name]={id=id} end
+UnitDefs[UnitDefNames.civilian_arab0.id].speed=36
 local units,frame,scans,writes,transfers,destroyed,boarding={},{0},0,0,{},{},{}
 local function add(id,def,team)
     units[id]={def=def,team=team or 0,rules={},cargo={},body='chosen-body-'..id,health=321,x=100,z=200}
@@ -63,7 +64,7 @@ Spring={
         return {script={TransportPickup=function(passenger) boarding[#boarding+1]={id,passenger} end}}
     end,CallAsUnit=function(id,fn,...) assert(not inCallback);fn(...) end},
 }
-GG={CivilianLife={Interrupt=function() end}};CMD={STOP=0}
+GG={GameConfig={civilians={movement={walkingSpeedFactor=0.65625}}},CivilianLife={Interrupt=function() end}};CMD={STOP=0}
 VFS={Include=dofile};gadgetHandler={IsSyncedCode=function() return true end}
 gadget={};dofile('luarules/gadgets/game_civilian_vehicle_dynamics.lua');gadget:Initialize()
 local api=GG.CivilianVehicles
@@ -99,6 +100,30 @@ near(car.motion.accRate,config.Calculate(config.profiles.rigid,13000,1).accRate)
 detach(22);tick();near(car.motion.accRate,config.Calculate(config.profiles.rigid,12000,1).accRate)
 local count=writes;for i=1,100 do tick() end
 assert(writes==count and scans==1,'Idle frames must not scan units or rewrite movement')
+-- All real warheads and decoys cap cargo speed without overwriting existing
+-- pace factors. Ordinary cargo, unloads, destruction and reload restore correctly.
+local walking=36*0.65625
+local normal=car.motion.maxSpeed
+for _,name in ipairs({'physicspayload','biopayload','informationpayload','potemkinpayload'}) do
+    add(60,UnitDefNames[name].id,1);attach(60,10);tick()
+    near(car.motion.maxSpeed,walking)
+    api.ScaleSpeed(10,0.1);near(car.motion.maxSpeed,normal*0.1)
+    api.ScaleSpeed(10,1);near(car.motion.maxSpeed,walking)
+    -- Profile changes and theft speed resets cannot bypass the cargo limit.
+    api.SetModel(10,'sport');tick();near(car.motion.maxSpeed,walking)
+    api.SetModel(10,'rigid');tick()
+    detach(60);tick();near(car.motion.maxSpeed,normal)
+    units[60]=nil
+end
+add(60,UnitDefNames.physicspayload.id,1);attach(60,21);tick()
+near(car.motion.maxSpeed,walking) -- nested cargo
+-- Reinitialize while loaded: reconstruct parent links and the cap.
+gadget:Shutdown();gadget={};dofile('luarules/gadgets/game_civilian_vehicle_dynamics.lua');gadget:Initialize();tick()
+api=GG.CivilianVehicles;near(car.motion.maxSpeed,walking)
+-- Engine destruction removes the child from cargo before the next GameFrame.
+gadget:UnitDestroyed(60);units[21].cargo={};units[60]=nil;tick()
+near(car.motion.maxSpeed,normal)
+print('PASS: warhead/decoy walking pace, slower traffic factors, nested cargo, unload/destruction and reload')
 -- Run the actual traffic ownership callbacks during native transfer, too.
 local holds={[10]=true}
 GG.CivilianTable={[10]={}};GG.UnitArrivedAtTarget={[10]=true}
@@ -139,7 +164,7 @@ near(long.motion.maxSpeed,expected);assert(long.rules.vehicle_profile=='articula
 -- Actual long-body selection reports the chosen variant, never the piece ID.
 for index=1,5 do
     local pieces={3,80,11,50,20}
-    local env={unitID=11,GG=GG,TablesOfPiecesGroups={Truck=pieces,Wheel={},Cabin={}},
+    local env={unitID=11,GG=GG,Spring={GetUnitPieceMap=function() return {} end},TablesOfPiecesGroups={Truck=pieces,Wheel={},Cabin={}},
         closeDefenseOffsets={positionLongBody=function() end},
         LimoTruck=20,Show=function() end,Hide=function() end,Move=function() end,
         hideT=function() end,showT=function() end,

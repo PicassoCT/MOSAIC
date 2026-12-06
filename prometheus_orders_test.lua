@@ -136,7 +136,7 @@ local function world(side)
         Echo=function(...) w.logs[#w.logs+1]=table.concat({...},' ') end,
         Log=function(_,_,msg) w.logs[#w.logs+1]=msg end,
     }
-    local cmd={STOP=0,MOVE=10,ATTACK=20,FIGHT=16,LOAD_UNITS=75,UNLOAD_UNITS=81,FIRE_STATE=45,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
+    local cmd={STOP=0,MOVE=10,ATTACK=20,FIGHT=16,LOAD_UNITS=75,UNLOAD_UNITS=81,FIRE_STATE=45,MOVE_STATE=50,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
     local client,server
     local function realm(synced)
         local e=setmetatable({}, {__index=_G});e._G=e;e.gadget={};e.CMD=cmd;e.Spring={}
@@ -168,7 +168,7 @@ local function world(side)
         w.orders[#w.orders+1]={id=id,cmd=c,params=p,options=o,frame=w.frame}
         if c==95 then u.cloaked=p[1]==1
         elseif c==0 then u.queue={}
-        elseif c~=45 then u.queue={{id=c,params=p}} end
+        elseif c~=45 and c~=50 then u.queue={{id=c,params=p}} end
         return true
     end
     loadIn('luarules/gadgets/prometheus/main.lua',client)
@@ -224,6 +224,20 @@ do
     eq(w.units[10].cloaked,true,'retreat cloaks')
 end
 -- No economy orders without money; diagnostics distinguish legitimate waiting.
+do
+    local w=world('protagon')
+    w.add(10,'operativeinvestigator',1,500,500)
+    w.add(20,'protagonsafehouse',1,200,500);w.add(21,'propagandaserver',1,1100,500)
+    w.add(40,'antagonsafehouse',2,600,500);w.add(99,'house_asian1',0,600,500)
+    w.tick(2)
+    assert(w.has(20,10),'operative starts raid')
+    w.units[10].rules.raid_active=1
+    w.units[10].queue={};w.orders={}
+    w.tick(3692)
+    for _,order in ipairs(w.orders) do assert(order.id~=10,'active raid must survive its original investigation timeout') end
+    w.units[10].hp=20;w.tick(3782)
+    assert(w.has(10,10),'active raid must still permit emergency retreat')
+end
 do
     local w=world('antagon');w.metal=0;w.energy=0
     w.add(10,'operativepropagator',1);w.add(100,'house_asian1',0,600,500)
@@ -509,16 +523,17 @@ do
     w.add(20,'antagonsafehouse',1,600,500);w.add(21,'antagonsafehouse',1,1400,500)
     w.add(22,'propagandaserver',1,2400,500);w.add(23,'propagandaserver',1,3400,500)
     w.add(24,'antagonassembly',1,4400,500)
+    w.add(151,'house_asian1',0,6800,500) -- legal future launcher host
     for id=40,55 do w.add(id,'ground_walker_mg',1,600,700) end
     w.tick(6002)
     local factory=assert(w.has(1000+names.warheadfactory.id),'warhead factory must outrank optional economy/roster growth')
     -- Complete the actual morph, preserving its unit ID.
     w.created(factory.id,'warheadfactory',nil,600,500)
-    w.created(25,'antagonsafehouse',nil,1800,500)
+    w.created(25,'antagonsafehouse',nil,6800,500)
     w.units[21].queue={};w.tick(6092)
     assert(w.has(-names.physicspayload.id,factory.id),'warhead production missing')
     assert(w.has(1000+names.launcher.id),'launcher upgrade missing')
-    w.created(26,'launcher',nil,3000,3000)
+    w.units[25]=nil;w.created(26,'launcher',nil,6800,500)
     w.units[26].rules={launcher_steps=0,launcher_steps_required=7,launcher_payload_loaded=0}
     w.created(27,'physicspayload',factory.id,600,500)
     w.created(28,'truck_western0',nil,800,500)
@@ -529,13 +544,64 @@ do
     -- Once committed, losing income must not abandon a loaded delivery.
     w.units[22]=nil;w.units[23]=nil;w.tick(6272)
     local destination=assert(w.has(10,28),'loaded truck must deliver')
-    assert((destination.params[1]-3000)^2+(destination.params[3]-3000)^2<100^2,'delivery must reach launcher detection radius')
+    assert((destination.params[1]-6800)^2+(destination.params[3]-500)^2<100^2,'delivery must reach launcher detection radius')
     for _,o in ipairs(w.orders) do assert(o.id~=28 or o.cmd~=20,'delivery truck must not be diverted into skirmishes') end
     w.units[27]=nil;w.units[26].rules.launcher_payload_loaded=1
     w.units[26].rules.launcher_steps=7;w.units[26].queue={};w.units[factory.id].queue={}
     w.orders={};w.tick(6362)
     assert(not w.has(-names.physicspayload.id),'loaded launcher must not trigger duplicate warhead production')
     assert(not w.has(-names.launcherstep.id),'completed launcher must stop buying stages')
+end
+-- Plan a viable pair before committing the first facility: the central hub
+-- cannot reach the separation distance, but the two outer hosts can.
+do
+    local w=world('antagon')
+    w.add(10,'operativepropagator',1,4096,4096)
+    w.add(20,'antagonsafehouse',1,4096,4096);w.add(21,'antagonsafehouse',1,4300,4096)
+    w.add(22,'propagandaserver',1,4096,3000);w.add(23,'propagandaserver',1,4096,2000)
+    w.add(24,'antagonassembly',1,4096,1000)
+    -- Remove the default test world's public houses, then expose a narrow city.
+    for id,u in pairs(w.units) do if u.def==names.house_asian1.id then w.units[id]=nil end end
+    w.add(50,'house_asian1',0,1500,4096);w.add(51,'house_asian1',0,6700,4096)
+    w.tick(6002)
+    assert(not w.has(1000+names.warheadfactory.id),'central morph would strand the launch program')
+    local expansion=assert(w.has(-names.antagonsafehouse.id),'AI must choose an outer host for the first facility')
+    assert(expansion.params[1]==1500 or expansion.params[1]==6700)
+end
+-- Two nearby recruitment hubs must not strand strategic expansion. Choose a
+-- distant public house, keep recruitment alive, and wait for that one outpost.
+do
+    local w=world('antagon')
+    w.add(10,'operativepropagator',1,600,500)
+    w.add(20,'antagonsafehouse',1,600,500);w.add(21,'antagonsafehouse',1,1400,500)
+    w.add(22,'propagandaserver',1,2400,500);w.add(23,'propagandaserver',1,3400,500)
+    w.add(24,'antagonassembly',1,4400,500)
+    w.add(25,'warheadfactory',1,800,800)
+    w.add(50,'house_asian1',0,2000,1200);w.add(51,'house_asian1',0,6500,1200)
+    w.tick(6002)
+    assert(not w.has(1000+names.launcher.id),'nearby safehouses must not attempt a launcher morph')
+    local expansion=assert(w.has(-names.antagonsafehouse.id),'AI must establish a distant outpost')
+    eq(expansion.params[1],6500,'AI must choose a legal distant host')
+    w.orders={};w.tick(6092)
+    assert(not w.has(-names.antagonsafehouse.id),'do not duplicate the pending distant outpost')
+    w.units[10].x=2400;w.tick(7802)
+    w.units[10].x=4000;w.tick(8702)
+    assert(not w.has(0,10),'a moving distant builder must not hit the old one-minute timeout')
+    w.created(26,'antagonsafehouse',10,6500,1200)
+    w.units[26].queue={};w.tick(8792)
+    assert(w.has(1000+names.launcher.id,26),'new distant outpost must convert to the launcher')
+end
+-- The reverse rebuild also expands away from a surviving launcher.
+do
+    local w=world('antagon')
+    w.add(10,'operativepropagator',1,600,500)
+    w.add(20,'antagonsafehouse',1,600,500);w.add(21,'antagonsafehouse',1,1400,500)
+    w.add(22,'propagandaserver',1,2400,500);w.add(23,'propagandaserver',1,3400,500)
+    w.add(24,'antagonassembly',1,4400,500);w.add(25,'launcher',1,800,800)
+    w.add(51,'house_asian1',0,6500,1200)
+    w.tick(6002)
+    assert(not w.has(1000+names.warheadfactory.id),'nearby factory reconstruction must be refused')
+    eq(assert(w.has(-names.antagonsafehouse.id)).params[1],6500)
 end
 -- Resource reservation survives combat losses while the warhead saves up.
 do
@@ -593,4 +659,56 @@ do
     assert(w.has(-names.physicspayload.id),'destroyed warhead not replaced')
     assert(w.has(-names.truck_western0.id),'destroyed delivery truck not replaced')
 end
-print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec and guarded containment')
+-- Real bridge: security construction is legal and does not lose its builder
+-- to economy or its guards to ordinary skirmish/objective targeting.
+do
+    local w=world('antagon')
+    for id,name in ipairs({'antagonsafehouse','antagonsafehouse','propagandaserver','propagandaserver','antagonassembly'}) do
+        w.add(id+10,name,1,512,512+id*160)
+    end
+    w.add(20,'warheadfactory',1,2048,2048);w.add(21,'launcher',1,4096,2048)
+    w.add(30,'operativepropagator',1,2048,1900);w.add(31,'operativepropagator',1,4000,1900)
+    w.add(32,'truck_western0',1,3000,2048);w.add(33,'physicspayload',1,3000,2048);w.units[33].carrier=32
+    for id=40,45 do w.add(id,'ground_walker_mg',1,2048,2048) end
+    w.add(90,'security_truck',2,7000,7000)
+    w.tick(6002)
+    local construction=assert(w.has(-names.brehmerwall.id),'factory wall order reaches engine')
+    assert(not w.has(-names.checkpoint.id),'factory enclosure must not start with a checkpoint')
+    assert(construction.id==30 or construction.id==31)
+    eq(w.units[construction.id].queue[1].id,-names.brehmerwall.id,'economy/tactics must not hijack perimeter builder')
+    local holds=0
+    for id=40,45 do
+        local hold=w.has(50,id)
+        assert(hold and hold.params[1]==0,'dedicated sentry/escort hold state')
+        holds=holds+1
+        for _,o in ipairs(w.orders) do assert(o.id~=id or o.cmd~=20 or o.params[1]~=90,'guards diverted to distant skirmish') end
+    end
+    eq(holds,6)
+    assert(w.has(10,32),'warhead truck still receives delivery orders')
+    eq(w.server.gadget.commandAudit[1].rejected,0)
+    local p=construction.params
+    w.created(100,'brehmerwall',construction.id,p[1],p[3]);w.orders={};w.tick(6092)
+    assert(w.has(-names.brehmerwall.id),'Antagon must issue legal Brehmer wall construction')
+    -- Loss of both strategic sites and cargo releases the dedicated force.
+    w.units[20]=nil;w.units[21]=nil;w.units[33]=nil;w.orders={};w.tick(6182)
+    for id=40,45 do
+        local released=w.has(50,id)
+        assert(released and released.params[1]==1,'guard released after site/cargo loss')
+    end
+end
+-- Dedicated guards are recruited even if the existing air roster fills the
+-- skirmish cap; the security complement remains finite and uses real menus.
+do
+    local w=world('antagon')
+    w.add(20,'warheadfactory',1,2048,2048);w.units[20].queue={{id=-names.physicspayload.id}}
+    w.add(21,'launcher',1,4096,2048);w.units[21].rules.launcher_payload_loaded=1
+    w.units[21].rules.launcher_steps=7
+    w.add(22,'antagonassembly',1,1000,1000)
+    w.add(23,'propagandaserver',1);w.add(24,'propagandaserver',1)
+    w.add(25,'operativepropagator',1);w.add(26,'operativepropagator',1)
+    w.add(27,'air_copter_scoutlett',1);w.add(28,'civilianagent',1)
+    for id=40,55 do w.add(id,'air_copter_antiarmor',1,1000,1000) end
+    w.tick(6002)
+    assert(w.has(-names.ground_walker_mg.id,22),'security recruitment starved by full skirmish roster')
+end
+print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec, containment and launch security')
