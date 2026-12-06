@@ -101,6 +101,9 @@ function initialSetup()
     Show(CapsuleCrane)
     Show(RocketCraneBase)
     Show(SpaceHarbour)
+    -- Keep SpaceHarbour's material emission registered by the Show hook.
+    -- Rocket is only a separate record slot; lamp positions use LaunchCone.
+    SetRadiancePiece(Rocket, true, 'lamp', 'spaceport_launchpad')
     Move(CapsuleCrane, x_axis, -5000, 0)
     HideRocket()
 end
@@ -446,6 +449,7 @@ function landBooster(boostNr)
 end
 
 function script.Killed(recentDamage, _)
+    SetRadiancePiece(Rocket, false)
     coldVapor.Shutdown()
     cloudPieces.Shutdown()
     launchFlame.Shutdown()

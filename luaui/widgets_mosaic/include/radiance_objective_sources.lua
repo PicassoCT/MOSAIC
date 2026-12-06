@@ -1,9 +1,12 @@
 -- Attached objective lamps and a world-size gate for house street furniture.
 -- Keep both attached to the actual piece transform, including imported scale.
 local M = {placeableMinSize = 32, maxDirectLights = 24}
+local Night = VFS.Include('luaui/widgets_mosaic/include/radiance_time.lua')
 local atan2 = math.atan2 or math.atan
 local placeableSizes = {}
-local attachedLampPresets = {palace_facade = true, outpost_searchlight = true, outpost_roof = true}
+local attachedLampPresets = {palace_facade = true, outpost_searchlight = true,
+    outpost_roof = true, spaceport_launchpad = true, arcology_facade = true}
+local arcologyFacadeColors = {{1,.78,.52}, {.48,.76,1}}
 local function geometry(unitID, pieceID)
     local info = Spring.GetUnitPieceInfo(unitID, pieceID)
     local matrix = {Spring.GetUnitPieceMatrix(unitID, pieceID)}
@@ -63,12 +66,21 @@ local function normalize(v)
 end
 
 -- Piece bounds are in imported mesh coordinates, not engine/world axes.
-local function pieceFrame(unitID,pieceID)
+local function pieceFrame(unitID,pieceID,useModelOrigin)
     local info,m=geometry(unitID,pieceID)
     if not info then return end
     local x,y,z=Spring.GetUnitPiecePosDir(unitID,pieceID)
     local front,up,right=Spring.GetUnitVectors(unitID)
     if not x or not front or not up or not right then return end
+    if useModelOrigin then
+        -- GetUnitPiecePosDir uses an emission vertex. The launch stand needs
+        -- the actual mesh pivot before applying its local bounding box.
+        x,y,z=Spring.GetUnitPosition(unitID)
+        if not x then return end
+        x=x-right[1]*m[13]+up[1]*m[14]+front[1]*m[15]
+        y=y-right[2]*m[13]+up[2]*m[14]+front[2]*m[15]
+        z=z-right[3]*m[13]+up[3]*m[14]+front[3]*m[15]
+    end
     local axes,scale={},{}
     for axis=1,3 do
         local i=(axis-1)*4
@@ -111,6 +123,64 @@ function M.AttachedLights(unitID,pieceID,preset,frame)
     end
     if not attachedLampPresets[preset] then return {} end
     if not M.PlaceablesVisible(unitID) then return {} end
+    if preset=='arcology_facade' then
+        local night=Night.AtFrame(frame or Spring.GetGameFrame())
+        if night<=0 then return {} end
+        local f=pieceFrame(unitID,pieceID,true)
+        if not f then return {} end
+        local height=f.half[f.vertical]*2
+        if height<=0 then return {} end
+        local base=f.center[2]-f.half[f.vertical]
+        local lights={}
+        -- Four stationary architectural accents per selected arcology. Opposite
+        -- faces share a color; the other pair adds a restrained cool contrast.
+        for side=1,2 do
+            local a,b=f.horizontal[side],f.horizontal[3-side]
+            local offset=math.max(12,math.min(60,f.half[a]*.2))
+            for sign=-1,1,2 do
+                local p={f.center[1],base+height*.035,f.center[3]}
+                for k=1,3 do
+                    p[k]=p[k]+f.axes[a][k]*sign*(f.half[a]+offset)
+                        +f.axes[b][k]*f.half[b]*.3*sign
+                end
+                -- Several authored arcologies have deep buried foundations.
+                -- Put fixtures above the local pavement, not at the mesh bottom.
+                p[2]=math.max(p[2],Spring.GetGroundHeight(p[1],p[3])+math.min(8,height*.035))
+                local exposedHeight=math.max(1,base+height-p[2])
+                lights[#lights+1]={x=p[1],y=p[2],z=p[3],
+                    direction=normalize({-f.axes[a][1]*sign*offset,exposedHeight*.65,-f.axes[a][3]*sign*offset}),
+                    range=math.sqrt(exposedHeight^2+offset^2)*1.25,outerCos=math.cos(math.rad(28)),
+                    color=arcologyFacadeColors[side],gain=3*night,
+                    radius=math.max(2,math.min(6,height*.025)),strength=.3*night,unitID=unitID}
+            end
+        end
+        return lights
+    end
+    if preset=='spaceport_launchpad' then
+        local map=Spring.GetUnitPieceMap(unitID)
+        local stand=map and map.LaunchCone
+        local f=stand and pieceFrame(unitID,stand,true)
+        if not f then return {} end
+        local span=2*math.max(f.half[f.horizontal[1]],f.half[f.horizontal[2]])
+        if span<=0 then return {} end
+        local front,_,right=Spring.GetUnitVectors(unitID)
+        local base=f.center[2]-f.half[f.vertical]
+        local lights={}
+        -- Four pad-mounted uplights, aimed at the parked ship's lower hull.
+        -- Use unit axes: neither the spinning exhaust cone nor the ascending
+        -- Rocket parent may carry these fixtures away from the launch stand.
+        for i=0,3 do
+            local angle=math.pi*(.25+i*.5)
+            local dx=(front[1]*math.cos(angle)+right[1]*math.sin(angle))*span*1.25
+            local dz=(front[3]*math.cos(angle)+right[3]*math.sin(angle))*span*1.25
+            local y=base+span*.15
+            lights[#lights+1]={x=f.center[1]+dx,y=y,z=f.center[3]+dz,
+                direction=normalize({-dx,f.center[2]+span-y,-dz}),
+                range=span*4,outerCos=math.cos(math.rad(42)),
+                color={.78,.88,1},gain=3,radius=span*.075,strength=.35,unitID=unitID}
+        end
+        return lights
+    end
     local f=pieceFrame(unitID,pieceID)
     if not f then return {} end
     if preset~='palace_facade' then

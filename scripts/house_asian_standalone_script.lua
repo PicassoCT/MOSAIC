@@ -35,6 +35,12 @@ local ArcoT= {}
 local ProjectT = {}
 local Mega = {}
 local isArcology = false
+local arcologyFacadePiece
+local function setArcologyLighting(visible)
+    if arcologyFacadePiece then
+        SetRadiancePiece(arcologyFacadePiece, visible, 'lamp', 'arcology_facade')
+    end
+end
 -- UnitDefs.name is the internal name; "Project" is the display name.
 local isProject = UnitDefs[unitDefID].name == "house_asian3"
 local arcologyMinimum = 3
@@ -558,6 +564,7 @@ function buildBuilding()
     isDualProjectOrMix = randChance(10)
     if isArcology  then
         pieceToShow = findLowestPieceInTableFromWithSuggestion( (hash % count(ArcoT)) + 1, ArcoT)
+        arcologyFacadePiece = pieceToShow
         if Mega[pieceToShow] then     GG.MegaBuildingCount = GG.MegaBuildingCount  +1 end
         addToShowTable(pieceToShow)
         addTableToShowTable(showTSubSubSpins(pieceToShow, TablesOfPieceGroups, maRa, math.random(2,4)))
@@ -632,6 +639,7 @@ function showHouse()
     showT(ToShowTable)
     updateWindowGeometryRevision(false)
     SetRadiancePlaceables(ToShowTable, true)
+    setArcologyLighting(true)
 end
 
 function hideHouse()
@@ -639,15 +647,18 @@ function hideHouse()
     hideT(ToShowTable)
     updateWindowGeometryRevision(true)
     SetRadiancePlaceables(ToShowTable, false)
+    setArcologyLighting(false)
 end
 
 function buildAnimation()
     while boolDoneShowing == false do Sleep(100) end
     showT(ToShowTable)
     SetRadiancePlaceables(ToShowTable, true)
+    setArcologyLighting(true)
 end
 
 function script.Killed(recentDamage, _)
+    setArcologyLighting(false)
     buildingShadowDead=true
     buildingShadowReady=false
     buildingShadowColumns=emptyBuildingShadow

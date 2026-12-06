@@ -7,6 +7,8 @@ and the direct exterior-window lighting revision notifications.
 ## Lighting changes
 
 - Oil rig: capture the platform's authored illumination mask, including the shared offshore variant.
+- Spaceport: four cool-white uplights surround the central launch stand and aim at the parked ship. Placement and range scale from LaunchCone's imported mesh bounds and model matrix; the fixtures remain at the pad during liftoff. Registration uses the Rocket helper as a separate record slot, preserving SpaceHarbour's material self-illumination and animated exhaust emission. Lighting follows the existing LOS, removal and reload handling.
+- Arcologies: four architectural uplights follow only the selected Arcology body, using its full imported transform and bounds. Warm-white and cool-blue opposing facade accents fade with the shared night cycle, disappear during daylight, and unregister for raid hiding/death. Mixed Project bodies and unselected variants do not inherit them. They share the existing 24-light direct-light budget.
 - Refugee camp: emission follows the SigLightOn show/hide cycle.
 - Combat outpost: a narrow downward searchlight attached to the tower roof beside its antenna. It sweeps 65 degrees to either side over a 16-second cycle using interpolated game time. Its direct wall/terrain lighting updates every rendered frame; the cascade receives only a small fixed bulb spill, preventing stale moving pools. The old `outpost_roof` record remains accepted after LuaUI reloads.
 - UNATO/Westhem military headquarters: capture the main building and visible HyperLoop sections through the existing house_asian illumination mask. Hidden sections do not emit; the boundary section follows its actual visibility. Flying VTOLs and rotors do not enter radiance.

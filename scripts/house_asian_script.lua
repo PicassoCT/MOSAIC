@@ -707,13 +707,18 @@ function script.Create()
     StartThread(removeFeaturesInCircle,x,z, GameConfig.city.buildings.sizeZ/2)
 
     if not splitParams.house_asian_base then math.randomseed(x + y + z) end
-    StartThread(buildHouse)
-
-    vtolDeco = {
-        ["ID_l100_Industrial_RoofBlock1"] = (TablesOfPiecesGroups["ID_l100_Industrial_RoofBlock1Sub"] or {})[27],
-        ["Roof1"] = TablesOfPiecesGroups["Roof1Sub"][1],
-        ["Roof5"] = TablesOfPiecesGroups["Roof5Sub"][1]     
+    local padProfiles = {
+        ID_l100_Industrial_RoofBlock1 = {group="ID_l100_Industrial_RoofBlock1Sub", index=27},
+        Roof1 = {group="Roof1Sub", index=1},
+        Roof5 = {group="Roof5Sub", index=1},
     }
+    vtolDeco = {}
+    for name,profile in pairs(padProfiles) do
+        local roof = pieceName_pieceNr[name]
+        local aircraft = (TablesOfPiecesGroups[profile.group] or {})[profile.index]
+        if roof and aircraft then vtolDeco[roof]=aircraft end
+    end
+    StartThread(buildHouse)
 
     StartThread(HoloGrams)	
 end
