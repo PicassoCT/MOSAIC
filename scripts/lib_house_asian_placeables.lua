@@ -175,6 +175,12 @@ function M.plan(options)
                                 -- Negative mesh coordinates belong underground.
                                 moveZ=z-(low[3]+high[3])/2,moveY=0,
                                 minX=x-hx,maxX=x+hx,minZ=z-hz,maxZ=z+hz}
+                            -- The base footprint governs ground/road clearance.
+                            -- Other props must clear the full visible mesh,
+                            -- including lamp arms and optional child pieces.
+                            c.visibleBounds={
+                                minX=c.moveX+pose.min[1],maxX=c.moveX+pose.max[1],
+                                minZ=c.moveZ+pose.min[3],maxZ=c.moveZ+pose.max[3]}
                             local clear=true
                             local onRoad=false
                             for _,road in ipairs(options.roads or {}) do
@@ -182,7 +188,7 @@ function M.plan(options)
                             end
                             if onRoad and not relaxed then clear=false end
                             for _,other in ipairs(result) do
-                                if overlap(c,other,relaxed and 0 or separation) then clear=false;break end
+                                if overlap(c.visibleBounds,other.visibleBounds,relaxed and 0 or separation) then clear=false;break end
                             end
                             if clear then
                                 local preferred=policy.front and front or policy.service and service
