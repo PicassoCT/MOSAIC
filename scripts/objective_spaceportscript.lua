@@ -7,6 +7,7 @@ local cloudPieces = include('lib_cloud_pieces.lua')('spaceport')
 local launchFlame = include('lib_objective_ribbon_flames.lua')(unitID, 'launch')
 local landingFlames = include('lib_spaceport_landing_flames.lua')(unitID)
 local coldVapor = include('lib_spaceport_cold_vapor.lua')(unitID)
+local transit = include('lib_civilian_crisis.lua')(unitID)
 include "lib_debug.lua"
 --include "lib_Build.lua"
 
@@ -62,6 +63,7 @@ local FireTruck = piece("FireTruck")
 
 
 function script.HitByWeapon(x, z, weaponDefID, damage)
+    return transit.Hit(weaponDefID, damage)
 end
 function script.Create()
     -- generatepiecesTableAndArrayCode(unitID)
@@ -449,6 +451,7 @@ function landBooster(boostNr)
 end
 
 function script.Killed(recentDamage, _)
+    transit.Shutdown()
     SetRadiancePiece(Rocket, false)
     coldVapor.Shutdown()
     cloudPieces.Shutdown()
@@ -639,11 +642,14 @@ upDistance = 58000
 function launchAnimation()
     StartThread(vtolLoop)
     while true do
-        while GG.GlobalGameState == GameConfig.game.states.normal do
+        while transit.Safe() do
             local plumageTable = getRandomizedPlumageTable()
             --echo("driveOutMainStage")
             driveOutMainStage()
             craneLoadToPlatform()
+            -- Preparation may outlast the peace. Hold the cold rocket here;
+            -- once ignition starts, completing the ascent is safer than aborting.
+            while not transit.Safe() do Sleep(1000) end
             --echoEnter("showHotColdTurbine")
             launchState = "launching"
             coldVapor.Stop()
@@ -739,15 +745,20 @@ function vtolLoop()
             return
         end
         local departing = landed[id] == true
-        fly(id,departing)
-        landed[id] = not departing
+        if not departing and not transit.Safe() then
+            busy[id], active = nil, active-1
+            return
+        end
+        local completed = fly(id,departing,function() return not transit.Safe() end)
+        landed[id] = completed ~= false and not departing
         readyAt[id] = Spring.GetGameFrame()+30*math.random(12,25)
         busy[id], active = nil, active-1
     end
     while true do
         while launchState == "prepareForLaunch" or launchState == "recovery" do
             local _, id = randDict(TableOfPiecesGroups.VTOL)
-            if id and not busy[id] and active < 2 and Spring.GetGameFrame() >= (readyAt[id] or 0) then
+            if id and (landed[id] or transit.Safe()) and not busy[id] and active < 2
+                and Spring.GetGameFrame() >= (readyAt[id] or 0) then
                 busy[id], active = true, active+1
                 StartThread(flight,id)
             end

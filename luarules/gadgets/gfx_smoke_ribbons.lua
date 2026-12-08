@@ -77,6 +77,8 @@ else
             local r={}
             for _,f in ipairs(fields) do r[f]=source[f] end
             r.rootOffset={source.rootOffset[1],source.rootOffset[2],source.rootOffset[3]}
+            local pad=source.padLocal
+            r.padLocal=pad and {pad[1],pad[2],pad[3],pad[4]} or nil
             r.direction={source.direction[1],source.direction[2],source.direction[3]}
             r.colorStart={source.colorStart[1],source.colorStart[2],source.colorStart[3],source.colorStart[4]}
             r.colorEnd={source.colorEnd[1],source.colorEnd[2],source.colorEnd[3],source.colorEnd[4]}

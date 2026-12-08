@@ -6,8 +6,11 @@ include "lib_mosaic.lua"
 include "lib_radiance_emitters.lua"
 
 local TablesOfPiecesGroups = {}
+local transit = include('lib_civilian_crisis.lua')(unitID)
 
-function script.HitByWeapon(x, z, weaponDefID, damage) end
+function script.HitByWeapon(x, z, weaponDefID, damage)
+    return transit.Hit(weaponDefID,damage)
+end
 local trainAxis = x_axis
 local maxDistanceTrain = 120000
 local trainspeed = 9000
@@ -189,35 +192,39 @@ function hideTrain(nr)
     hideT(TablesOfPiecesGroups["Train"..nr.."Sub"])        
 end
 
-function forth(direction)
-    local train
-    while true do        
-        train = buildTrain(3)
-        WMove(train, trainAxis, maxDistanceTrain*direction, 0)
-        WMove(train, trainAxis, 0, trainspeed)    
-        local breakTime = math.random(0,10)*1000
-        Sleep(breakTime)
-        hideTrain(3)
-        train = buildTrain(1)
-        WMove(train, trainAxis, maxDistanceTrain*direction*-1, trainspeed)
-        hideTrain(1)
+local function trainService(incoming, outgoing, direction)
+    while true do
+        if transit.UnderFire() then
+            Sleep(1000) -- do not bring fresh passengers into an attacked station
+        elseif transit.InCrisis() then
+            local train = buildTrain(outgoing)
+            -- Reduced outbound service: brief evacuation boarding, no inbound
+            -- arrivals. A hit during boarding causes immediate departure.
+            for i=1,12 do if transit.UnderFire() then break end;Sleep(250) end
+            WMove(train,trainAxis,-maxDistanceTrain*direction,trainspeed)
+            hideTrain(outgoing)
+            Sleep(30000)
+        else
+            local train = buildTrain(incoming)
+            WMove(train,trainAxis,maxDistanceTrain*direction,0)
+            local arrived = transit.MoveWhileSafe(train,trainAxis,0,trainspeed)
+            if arrived then
+                transit.Delay(math.random(0,10)*1000)
+                hideTrain(incoming)
+                train = buildTrain(outgoing)
+                WMove(train,trainAxis,-maxDistanceTrain*direction,trainspeed)
+                hideTrain(outgoing)
+            else
+                -- Already approaching: pass through without stopping/boarding.
+                WMove(train,trainAxis,-maxDistanceTrain*direction,trainspeed)
+                hideTrain(incoming)
+            end
+        end
     end
 end
 
-function back(direction)
-    local train
-    while true do        
-        train = buildTrain(2)
-        WMove(train, trainAxis,  maxDistanceTrain*direction*-1, 0)
-        WMove(train, trainAxis, 0, trainspeed)    
-        local breakTime = math.random(0,10)*1000
-        Sleep(breakTime)
-        hideTrain(2)
-        train = buildTrain(4)
-        WMove(train, trainAxis,maxDistanceTrain*direction, trainspeed)
-        hideTrain(4)
-    end
-end
+function forth(direction) trainService(3,1,direction) end
+function back(direction) trainService(2,4,-direction) end
 
 function trainLoop()
     tunnelDetectionPlus = piece("TunnelDetectionPlus")
@@ -237,5 +244,6 @@ function trainLoop()
 end
 
 function script.Killed(recentDamage, _)
+    transit.Shutdown()
     return 1
 end

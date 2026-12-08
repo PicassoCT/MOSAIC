@@ -43,7 +43,7 @@ return function(unitID)
         return low,high
     end
 
-    return function(ferry, engine, hull, driver, durationMs, upward, lane, variation)
+    return function(ferry, engine, hull, driver, durationMs, upward, lane, variation, lost)
         variation = variation or {yaw=0, side=0, trail=0}
         local pieceMap = Spring.GetUnitPieceMap(unitID)
         local ferryInfo = info(ferry)
@@ -60,6 +60,11 @@ return function(unitID)
         local steps = math.max(upward and 30 or 60,math.ceil((durationMs or 10000)/100))
         local previous,previousLocal
         local function dockingPoint()
+            if not hull then
+                local distance = math.max(Game.mapSizeX,Game.mapSizeZ)*1.5
+                return {home[1]+forward[1]*distance,home[2]+clearance*20,
+                    home[3]+forward[3]*distance},forward
+            end
             local low,high = modelBounds(hull)
             local m = matrix(driver)
             local heading = normalized({m[5],m[6],m[7]})
@@ -88,6 +93,17 @@ return function(unitID)
         position(upward and home or start,heading,true)
         Show(ferry)
         Show(engine)
+        local function divert()
+            local start = previous
+            for step=1,60 do
+                local t=step/60
+                position({start[1]+forward[1]*clearance*80*t*t,
+                    start[2]+clearance*12*t,start[3]+forward[3]*clearance*80*t*t},forward,false)
+                Sleep(100)
+            end
+            Hide(ferry);Hide(engine)
+            return false
+        end
 
         if not upward then
             -- Observe the carrier briefly, then detach. Its later orbit must
@@ -95,6 +111,7 @@ return function(unitID)
             local departure,departureHeading=start,heading
             local departureVelocity={0,0,0}
             for sample=1,2 do
+                if lost and lost() then return divert() end
                 local dock,flightHeading=dockingPoint()
                 for axis=1,3 do departureVelocity[axis]=(dock[axis]-departure[axis])*10 end
                 position(dock,flightHeading,false)
@@ -129,6 +146,7 @@ return function(unitID)
             local side=(variation.side+math.sin(math.rad(variation.yaw)))*clearance*6
             local lateral={departureHeading[3],0,-departureHeading[1]}
             for step=1,curveSteps do
+                if lost and lost() then return divert() end
                 local t=step/curveSteps;local u=1-t
                 local bow=16*t*t*u*u
                 local p={}
@@ -143,6 +161,7 @@ return function(unitID)
                 Sleep(100)
             end
             for step=1,alignSteps do
+                if lost and lost() then return divert() end
                 local t=step/alignSteps
                 local p={}
                 for axis=1,3 do p[axis]=lineup[axis]+(glide[axis]-lineup[axis])*t end
@@ -150,6 +169,7 @@ return function(unitID)
                 Sleep(100)
             end
             for step=1,glideSteps do
+                if lost and lost() then return divert() end
                 local u=1-step/glideSteps
                 local p={}
                 -- Straight glide, with a gentle deceleration into the berth.
@@ -157,10 +177,12 @@ return function(unitID)
                 position(p,landingHeading,false,true)
                 Sleep(100)
             end
-            return
+            if lost and lost() then return divert() end
+            return true
         end
 
         for step=1,steps do
+            if lost and lost() then return end
             local t = step/steps
             local blend = t*t*(3-2*t)
             local carrierWeight = upward and blend or 1-blend
@@ -182,6 +204,7 @@ return function(unitID)
         end
         -- Stay visibly attached briefly while continuing to follow the hull.
         for _=1,6 do
+            if lost and lost() then return end
             local dock,flightHeading = dockingPoint()
             position(dock,flightHeading,false)
             Sleep(100)

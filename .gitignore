@@ -56,6 +56,8 @@ __pycache__/
 # Airport ferry flight controller
 !scripts/lib_airport_ferry_flight.lua
 !scripts/lib_spaceport_vtol_flight.lua
+!scripts/lib_airport_departure_damage.lua
+!scripts/lib_civilian_crisis.lua
 
 # Shared civilian death animation
 !scripts/lib_civilian_death.lua

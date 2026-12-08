@@ -57,6 +57,8 @@ function M.Normalize(unitID, piece, options)
         gravity = number(o.gravity, 0.35, 0, 1),
         hang = number(o.hang, 0, 0, 1),
         unitID = unitID, piece = piece, directionPiece = directionPiece, padPiece = padPiece,
+        -- Optional contact centre XYZ and radius in the pad piece's local space.
+        padLocal = o.padLocal and vector(o.padLocal, {0,0,0,1}, 4, -1e6, 1e6) or nil,
         direction = direction, directionSpace = space,
         scale = number(o.scale, 1, 0.001, 100),
         length = number(o.length, hair and 3 or 60, 0.01, 2000),

@@ -65,8 +65,8 @@ return function()
             unit.pieces[piece] = transform
             return transform
         end
-        local function landingPad(id, piece)
-            local key = id..':'..piece
+        local function landingPad(id, piece, contact)
+            local key = contact or (id..':'..piece)
             if pads[key] then return pads[key] end
             local pad = {0,0,0,-1} -- Invalid bounds: keep a free jet, never guess terrain.
             pads[key] = pad
@@ -91,6 +91,15 @@ return function()
                 if ux and vx then x,y,z=x+vx-ux,y+vy-uy,z+vz-uz end
                 -- LandCone's bottom is the deck contact plane, not its raised pivot.
                 pad = {x+ox,y+oy-hy,z+oz,math.sqrt(hx*hx+hz*hz)}
+                if contact then
+                    ox,oy,oz = transform(contact[1],contact[2],contact[3])
+                    local sx,sy,sz = transform(1,0,0)
+                    local tx,ty,tz = transform(0,1,0)
+                    local ux,uy,uz = transform(0,0,1)
+                    local scale = math.sqrt(math.max(sx*sx+sy*sy+sz*sz,
+                        tx*tx+ty*ty+tz*tz,ux*ux+uy*uy+uz*uz))
+                    pad = {x+ox,y+oy,z+oz,math.max(0,contact[4])*scale}
+                end
                 pads[key] = pad
             end
             return pad
@@ -242,7 +251,7 @@ return function()
                             if r.mode == 'electric' then radius=radius+length*0.2 end
                             local pad
                             if r.mode == 'landing' or r.mode == 'pad' then
-                                pad = landingPad(id, r.padPiece)
+                                pad = landingPad(id, r.padPiece, r.padLocal)
                                 if r.mode == 'pad' then
                                     -- Deck-only streamers: no free-flight return curl.
                                     if pad[4] <= 0 or (x-pad[1])^2+(z-pad[3])^2 >= pad[4]^2 then

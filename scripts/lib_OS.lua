@@ -356,6 +356,7 @@ end
 
 
 function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
+    local transit = VFS.Include('scripts/lib_civilian_crisis.lua')(unitID)
     -- The parked aircraft piece is the authored pad anchor. Its world position
     -- includes the roof's procedural placement, model scale and building heading.
     local function padPosition(pad)
@@ -374,14 +375,31 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
     local function destination()
         local candidates = {}
         for index,pad in ipairs(pads) do
-            if index~=myPosition and padPosition(pad) then candidates[#candidates+1]=index end
+            if index~=myPosition and transit.Safe(pad.unitID) and padPosition(pad) then
+                candidates[#candidates+1]=index
+            end
         end
         if #candidates>0 then return candidates[math.random(1,#candidates)] end
+    end
+    local function evacuate(planeID)
+        if not doesUnitExistAlive(planeID) then return false end
+        local x,y,z = Spring.GetUnitPosition(planeID)
+        local ex,ey,ez = transit.Exit(x,y,z)
+        Command(planeID,'go',{x=ex,y=ey,z=ez})
+        while doesUnitExistAlive(planeID) do
+            Sleep(1000)
+            x,y,z = Spring.GetUnitPosition(planeID)
+            if x and (x-ex)^2+(z-ez)^2<128^2 then
+                Spring.DestroyUnit(planeID,false,true)
+                break
+            end
+        end
+        return false
     end
     local function flyToPad(planeID, index)
         while doesUnitExistAlive(planeID) do
             local location = padPosition(pads[index])
-            if not location then return false end
+            if not location or not transit.Safe(pads[index].unitID) then return evacuate(planeID) end
             Command(planeID, "go", location)
             local x,y,z = Spring.GetUnitPosition(planeID)
             -- Native aircraft movement does not reliably honor a roof's Y.
@@ -393,7 +411,8 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
                     local sx,sy,sz = Spring.GetUnitPosition(planeID)
                     for i=1,steps do
                         location = padPosition(pads[index])
-                        if not doesUnitExistAlive(planeID) or not location then return false end
+                        if not doesUnitExistAlive(planeID) or not location
+                            or not transit.Safe(pads[index].unitID) then return false end
                         local t = i/steps
                         t = t*t*(3-2*t)
                         local targetY = descending and location.y or math.max(approachY,location.y+120)
@@ -408,7 +427,11 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
                 local landed = leg(60,false) and leg(140,true)
                 if doesUnitExistAlive(planeID) then
                     Spring.MoveCtrl.Disable(planeID)
-                    if landed then Spring.DestroyUnit(planeID,true,false) end
+                    if landed and transit.Safe(pads[index].unitID) then
+                        Spring.DestroyUnit(planeID,false,true)
+                    else
+                        return evacuate(planeID)
+                    end
                 end
                 return landed
             end
@@ -429,12 +452,15 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
         return GG.VTOLCounter
     end
     local startRemote = maRa()
+    local evacuationSent = startRemote
     if startRemote then Hide(plane) end
     Turn(plane,y_axis,math.rad(math.random(-180,180)),0)
     Sleep(15000)
     while doesUnitExistAlive(unitID) do
+        if transit.Safe() then evacuationSent=false end
         local target = destination()
-        if not target then
+        local evacuating = not transit.Safe()
+        if (evacuating and evacuationSent) or (not target and not evacuating) then
             Sleep(1000)
         else
             Sleep(math.random(1,5)*1000+restTimeMs)
@@ -443,7 +469,7 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
             Sleep(200)
             while activeFlights() >= config.military.aircraft.maxVtolInAir do Sleep(1000) end
             local origin = padPosition(mine)
-            if origin and padPosition(pads[target]) then
+            if origin and ((target and padPosition(pads[target])) or not transit.Safe()) then
                 Hide(plane)
                 local planeID = Spring.CreateUnit(randDict(vtolTypes),origin.x,origin.y,origin.z,1,gaia)
                 if planeID then
@@ -451,7 +477,8 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
                     Spring.SetUnitAlwaysVisible(planeID,true)
                     Spring.SetUnitNeutral(planeID,true)
                     Spring.SetUnitNoSelect(planeID,true)
-                    flyToPad(planeID,target)
+                    if not transit.Safe() then evacuationSent=true end
+                    if target then flyToPad(planeID,target) else evacuate(planeID) end
                     activeFlights()
                 end
             end

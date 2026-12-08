@@ -7,6 +7,9 @@ include "lib_radiance_emitters.lua"
 local scramjetFlames = include('lib_airport_scramjet_flames.lua')(unitID)
 local planeContrails = include('lib_airport_contrails.lua')(unitID)
 local flyFerry = include('lib_airport_ferry_flight.lua')(unitID)
+local departureDamage = include('lib_airport_departure_damage.lua')(unitID)
+local transit = include('lib_civilian_crisis.lua')(unitID)
+local ferryLanded = {}
 local activePlane
 local flaplessPlaneVariants = {[piece('MainBirdBody004')] = true}
 
@@ -26,6 +29,11 @@ ferryFreeTable = {}
 ferryTurnAxis = 3
 gaiaTeamID = Spring.GetGaiaTeamID()
 local isScramJetT = {}
+function script.HitByWeapon(x, z, weaponDefID, damage)
+    transit.Hit(weaponDefID, damage)
+    return departureDamage.Hit(weaponDefID, damage)
+end
+
 function resetFerrysScramJet()
     for i=1, #TablesOfPiecesGroups["Shuttle"] do
         isScramJetT[i] = randChance(25)
@@ -69,12 +77,13 @@ function advertisingBlimp()
     ax,az = math.ceil(Game.mapSizeX/2) , math.ceil(Game.mapSizeZ/2)
     ay = Spring.GetGroundHeight(ax,az)
     Sleep(100)
+    while not transit.Safe() do Sleep(1000) end
     blimpID = createUnitAtUnit(gaiaTeamID, "advertising_blimp", unitID, 0, 50, 0, 0)
     Spring.AddUnitImpulse(blimpID, math.random(5,15)*-3.0, 10, math.random(5,15)*-3.0)
     Sleep(100)
 
     while true do
-        if  doesUnitExistAlive(blimpID) == false then
+        if transit.Safe() and doesUnitExistAlive(blimpID) == false then
             blimpID = createUnitAtUnit(gaiaTeamID, "advertising_blimp", unitID, 0, 50, 0, 0)
             Spring.AddUnitImpulse(blimpID, math.random(5,15)*-3, 10, math.random(5,15)*-3)
             Spring.GiveOrderToUnit(blimpID, CMD.PATROL, { ax , ay, az }, {})                 
@@ -94,6 +103,7 @@ function setup()
             if TablesOfPiecesGroups["Shuttle"][i]  then
                 if maRa() == true then
                     statusTable[TablesOfPiecesGroups["Shuttle"][i]] = "landed"
+                    ferryLanded[i] = true
                     Show(TablesOfPiecesGroups["Shuttle"][i])
                     Show(TablesOfPiecesGroups["Engine"][i])
                 else
@@ -160,20 +170,24 @@ end
 
 function comingAndGoing()
     while true do
-        while GG.GlobalGameState == GameConfig.game.states.normal do
-        repeat 
-            if not GG.AirPortSemaphore then GG.AirPortSemaphore = unitID end
+        if transit.Safe() and not GG.AirPortSemaphore then
+            GG.AirPortSemaphore = unitID
             Sleep(3000)
-        until (GG.AirPortSemaphore == unitID)
-
-        arrival()
-        for i = 1, 2 do
-            touchDownTime = math.random(8, 18)
-            StartThread(ferryGoDown, math.random(1, #TablesOfPiecesGroups["Shuttle"]), touchDownTime * 1000)
-        end
-        ferryingGoods()
-        departure()
-        GG.AirPortSemaphore = nil
+            if arrival() then
+                for i = 1, 2 do
+                    if transit.Safe() then
+                        local touchDownTime = math.random(8, 18)
+                        StartThread(ferryGoDown, math.random(1, #TablesOfPiecesGroups["Shuttle"]), touchDownTime * 1000)
+                    end
+                end
+                ferryingGoods()
+                departure()
+            end
+            if GG.AirPortSemaphore == unitID then GG.AirPortSemaphore = nil end
+        elseif not transit.Safe() then
+            for i=1,#TablesOfPiecesGroups.Shuttle do
+                if ferryLanded[i] then StartThread(ferryGoUp,i,8000) end
+            end
         end
         Sleep(5000)
     end
@@ -181,11 +195,7 @@ end
 
 function scramJetComingAndGoing()
     while true do
-        while GG.GlobalGameState == GameConfig.game.states.normal do
-            repeat 
-                Sleep(3000)
-            until (GG.AirPortSemaphore ~= unitID)
-
+        if GG.AirPortSemaphore ~= unitID or not transit.Safe() then
             arrivingDepartingScramJets()
         end
         Sleep(5000)
@@ -211,27 +221,34 @@ end
 
 
 function arrival()
+    if not transit.Safe() then return false end
     resetT(TablesOfPiecesGroups["SwingCenter"], 0)
     directionToGo = math.random(0, 360)
     Turn(JourneyPoint, PlanePositionTurnAxis, math.rad(directionToGo), 0)
     Move(PlanePosition, PlanePositionMoveAxis, -150000, 0)
     showPlane()
-    WMove(PlanePosition, PlanePositionMoveAxis, 0, 15000)
+    if not transit.MoveWhileSafe(PlanePosition, PlanePositionMoveAxis, 0, 15000) then
+        WMove(PlanePosition, PlanePositionMoveAxis, 150000, 15000)
+        hidePlane()
+        return false
+    end
+    return true
 end
 
 function arrivingDepartingScramJets()
-    while (GG.AirPortSemaphore ~= unitID) do 
+    while GG.AirPortSemaphore ~= unitID or not transit.Safe() do
       for i = 1,  #TablesOfPiecesGroups["Shuttle"] do
             if isScramJetT[i] then
-                if  scramJetsPresent[i] == false then
+                if scramJetsPresent[i] == false and transit.Safe() then
                     ScramJetArrival(i)
-                else
+                elseif scramJetsPresent[i] then
                     ScramJetDeparture(i)
                 end
                 Sleep(2000)
             end
         end
-        Sleep(60000)
+        transit.Delay(60000)
+        if not transit.Safe() then Sleep(1000) end
     end
 end
 
@@ -297,8 +314,20 @@ function turnPlaneAround()
         end
         Sleep(1)
     end
+    carrierDepart()
+end
+
+function carrierDepart()
+    local wreckage = {activePlane}
+    if activePlane and not flaplessPlaneVariants[activePlane] then
+        wreckage[#wreckage+1],wreckage[#wreckage+2],wreckage[#wreckage+3] = RightWing,LeftWing,TailStrike
+    end
+    local flight = departureDamage.Begin(wreckage, hidePlane)
     WMove(PlanePosition, PlanePositionMoveAxis, 150000, 15000)
-    WMove(PlanePosition, PlanePositionMoveAxis, 450000, 25000)
+    if not departureDamage.Lost(flight) then
+        WMove(PlanePosition, PlanePositionMoveAxis, 450000, 25000)
+    end
+    departureDamage.Finish(flight)
     hidePlane()
     boolCirclingDone = true
 end
@@ -313,6 +342,8 @@ function hidePlane()
     Hide(RightWing)
     Hide(LeftWing)
     Hide(TailStrike)
+    hideT(TablesOfPiecesGroups.SignalLightOn)
+    hideT(TablesOfPiecesGroups.SignalLightOff)
 end
 
 function showPlane()
@@ -335,7 +366,7 @@ function ferryGoUp(selectedFerryNr, times)
         return
     end   
 
-    if not activePlane then return end
+    if not activePlane and transit.Safe() then return end
     local hull = activePlane
     if not ferryFreeTable[selectedFerryNr] then
         ferryFreeTable[selectedFerryNr] = false
@@ -344,6 +375,7 @@ function ferryGoUp(selectedFerryNr, times)
         return
     end
     ferryFreeTable[selectedFerryNr] = true
+    ferryLanded[selectedFerryNr] = false
     local awayValue = math.random(15,45)*randSign()
 
     local ferry = TablesOfPiecesGroups["Shuttle"][selectedFerryNr]
@@ -354,7 +386,13 @@ function ferryGoUp(selectedFerryNr, times)
     WTurn(TablesOfPiecesGroups["Gateway"][selectedFerryNr],y_axis, math.rad(awayValue), 5)
     local val = math.random(-5, 5)
     Turn(engine, x_axis, math.rad(val), 0.125)
-    flyFerry(ferry, engine, hull, TablesOfPiecesGroups["MainBirdBody"][1], times, true, selectedFerryNr)
+    local flight = departureDamage.Begin({ferry,engine}, function()
+        Hide(ferry)
+        Hide(engine)
+    end)
+    flyFerry(ferry, engine, hull, TablesOfPiecesGroups["MainBirdBody"][1], times, true, selectedFerryNr,
+        nil, function() return departureDamage.Lost(flight) end)
+    departureDamage.Finish(flight)
     val = math.random(-5, 5)
     Turn(engine, x_axis, math.rad(val), 0.125)
 
@@ -368,6 +406,7 @@ ferryUpAxis = 2
 
 
 function ferryGoDown(selectedFerryNr, times)
+    if not transit.Safe() then return end
     local ferry = TablesOfPiecesGroups["Shuttle"][selectedFerryNr]
     local engine = TablesOfPiecesGroups["Engine"][selectedFerryNr]
     if isScramJetT[selectedFerryNr] then
@@ -386,6 +425,7 @@ function ferryGoDown(selectedFerryNr, times)
     end
     ferryFreeTable[selectedFerryNr] = true
     Sleep(selectedFerryNr * 50)
+    if not transit.Safe() then ferryFreeTable[selectedFerryNr]=false;return end
 
     Hide(ferry)
     Hide(engine)
@@ -397,7 +437,10 @@ function ferryGoDown(selectedFerryNr, times)
     variation.trail = math.random(250, 750)*randSign()/750
     val = math.random(-5, 5)
     Turn(engine, x_axis, math.rad(val), 0.125)
-    flyFerry(ferry, engine, hull, TablesOfPiecesGroups["MainBirdBody"][1], times, false, selectedFerryNr, variation)
+    local landed = flyFerry(ferry, engine, hull, TablesOfPiecesGroups["MainBirdBody"][1], times, false, selectedFerryNr, variation,
+        function() return not transit.Safe() end)
+    if landed == false then ferryFreeTable[selectedFerryNr]=false;return end
+    ferryLanded[selectedFerryNr] = true
     val = math.random(-5, 5)
     Turn(engine, x_axis, math.rad(val), 0.125)
     WaitForMoves(ferry)
@@ -410,7 +453,7 @@ end
 function ferryingGoods()
     StartThread(turnPlaneAround)
     ferryGoRound = math.random(3, 10)
-    Sleep(60 * 3 * 1000)
+    transit.Delay(60 * 3 * 1000)
 end
 
 
@@ -439,9 +482,16 @@ function ShowScramJet(nr)
     Show(Gear)
 end
 
+thrusterPieceTable = {}
+local function scramjetThruster(nr)
+    if not thrusterPieceTable[nr] then thrusterPieceTable[nr]=piece('ScramJet'..nr..'Thrust') end
+    return thrusterPieceTable[nr]
+end
+
 travelAltitude = math.random(3, 5) * 3000
 arrivalSoundPath = "sounds/objective/airport_scramjetArriving.ogg"
 function ScramJetArrival(nr)
+    if not transit.Safe() then return false end
     local Jet = TablesOfPiecesGroups["ScramJet"][nr]
     local Gear = TablesOfPiecesGroups["ScramJetGear"][nr]
     local Rotator = TablesOfPiecesGroups["ScramJetRotator"][nr]
@@ -455,38 +505,47 @@ function ScramJetArrival(nr)
     arrivalVector = math.random(-180, 180)
     Turn(Rotator, rotatorAxis, math.rad(arrivalVector), 0)
     Show(Jet)
+    local function approach(axis, target, speed)
+        if transit.MoveWhileSafe(Jet,axis,target,speed) then return true end
+        -- An arriving aircraft goes around and leaves instead of touching down.
+        Hide(Gear)
+        scramjetFlames.Start(nr,scramjetThruster(nr),Jet,true)
+        Move(Jet,travelUpwardAxis,travelAltitude*vtolFactor,vtolSpeed*700)
+        WMove(Jet,travelForwardAxis,150000,1000*travelSpeed)
+        HideScramJet(nr)
+        scramJetsPresent[nr]=false
+        return false
+    end
     StartThread(showThruster, nr, 7000  , false)
     Turn(Rotator, rotatorAxis, math.rad(0), slowTurnVTol)
-    WMove(Jet, travelForwardAxis, -7000 * distFactor, 1000 * travelSpeed)
-    WMove(Jet, travelForwardAxis, -6000 * distFactor, 750 * travelSpeed)
-    WMove(Jet, travelForwardAxis, -5000 * distFactor, 500 * travelSpeed)
+    if not approach(travelForwardAxis, -7000 * distFactor, 1000 * travelSpeed) then return false end
+    if not approach(travelForwardAxis, -6000 * distFactor, 750 * travelSpeed) then return false end
+    if not approach(travelForwardAxis, -5000 * distFactor, 500 * travelSpeed) then return false end
     PlaySoundAtUnitPieceLocatioin(unitID, Jet, arrivalSoundPath, 0.25)
-    WMove(Jet, travelForwardAxis, -3000 * distFactor, 250 * travelSpeed)
+    if not approach(travelForwardAxis, -3000 * distFactor, 250 * travelSpeed) then return false end
     Show(Gear)
-    WMove(Jet, travelForwardAxis, 0, 125 * travelSpeed)    
+    if not approach(travelForwardAxis, 0, 125 * travelSpeed) then return false end
     Turn(Rotator, rotatorAxis, math.rad(0), slowTurnVTol)
 
-    WMove(Jet, travelUpwardAxis, 3000, vtolSpeed * 900)   
+    scramjetFlames.StartLanding(nr, scramjetThruster(nr), Jet, Rotator)
+    if not approach(travelUpwardAxis, 3000, vtolSpeed * 900) then return false end
     WTurn(Rotator, rotatorAxis, math.rad(0), slowTurnVTol) 
-    WMove(Jet, travelUpwardAxis, 0, vtolSpeed * 350)    
+    if not approach(travelUpwardAxis, 0, vtolSpeed * 350) then return false end
+    scramjetFlames.Stop(nr)
     scramJetsPresent[nr] = true
 end
-thrusterPieceTable = {}
-local function scramjetThruster(nr)
-    if not thrusterPieceTable[nr] then thrusterPieceTable[nr]=piece('ScramJet'..nr..'Thrust') end
-    return thrusterPieceTable[nr]
-end
-function showThruster(nr, timeMs, boolRampUpSpeed)
+function showThruster(nr, timeMs, boolRampUpSpeed, flight)
     local thrusterNr = scramjetThruster(nr)
 
-    speedFactor = 1
+    local speedFactor = 1
     if not boolRampUpSpeed then
         speedFactor = 8
     end
     
     Spin(thrusterNr, z_axis, math.rad(960))
-    nrOfTimes = math.ceil(timeMs/500)
+    local nrOfTimes = math.ceil(timeMs/500)
     for k=1, nrOfTimes do
+        if flight and departureDamage.Lost(flight) then break end
         if boolRampUpSpeed then
             speedFactor = math.min(speedFactor + 0.2)
         else
@@ -495,9 +554,9 @@ function showThruster(nr, timeMs, boolRampUpSpeed)
         -- Airborne exhaust is visual only; projecting it onto the receiver band
         -- made high-flying aircraft illuminate the streets below.
         Show(thrusterNr)
-        startValue = math.random(0, 5)
+        local startValue = math.random(0, 5)
         Move(thrusterNr, z_axis, startValue, 0)
-        value = math.random(2,8)*-1
+        local value = math.random(2,8)*-1
         WMove(thrusterNr, z_axis, value, value * speedFactor)
         Hide(thrusterNr)
         Sleep(25)
@@ -521,19 +580,37 @@ function ScramJetDeparture(nr)
     Turn(Rotator, rotatorAxis, math.rad(departureVector), slowTurnVTol)
     PlaySoundAtUnitPieceLocatioin(unitID, Jet, departureSoundPath, 0.25)
     local nozzle = scramjetThruster(nr)
+    local flight = departureDamage.Begin({Jet}, function()
+        HideScramJet(nr)
+        Hide(nozzle)
+        scramJetsPresent[nr] = false
+    end)
+    local function lost()
+        if not departureDamage.Lost(flight) then return false end
+        departureDamage.Finish(flight)
+        return true
+    end
     scramjetFlames.Start(nr, nozzle, Jet, false)
     WMove(Jet, travelUpwardAxis,  travelAltitude * 0.5 * vtolFactor, vtolSpeed * 350)  
+    if lost() then return end
     WMove(Jet, travelUpwardAxis, nr*100 +  travelAltitude * vtolFactor, vtolSpeed * 700)  
+    if lost() then return end
 
     WTurn(Rotator, rotatorAxis, math.rad(departureVector), slowTurnVTol)
+    if lost() then return end
     Hide(Gear)
     scramjetFlames.Start(nr, nozzle, Jet, true)
-    StartThread(showThruster, nr, 5000, true)
+    StartThread(showThruster, nr, 5000, true, flight)
     dist = math.random(8, 15) * 10000 
     WMove(Jet, travelForwardAxis,1000*distFactor, 150 * travelSpeed)
+    if lost() then return end
     WMove(Jet, travelForwardAxis,2000*distFactor, 250 * travelSpeed)
+    if lost() then return end
     WMove(Jet, travelForwardAxis,4000*distFactor, 500 * travelSpeed)
+    if lost() then return end
     WMove(Jet, travelForwardAxis,dist*distFactor, 1000 * travelSpeed)
+    if lost() then return end
+    departureDamage.Finish(flight)
     HideScramJet(nr)
     Sleep(5000)
     reset(Jet)  
@@ -564,11 +641,21 @@ function departure()
     -- Release the last ferries while the carrier is still visible. Their
     -- detached trajectories continue independently as the carrier leaves.
     for i = 1, dockedShuttleCount do
+        if not transit.Safe() then break end
         local touchDownTime = math.random(8, 18)
         StartThread(ferryGoDown, math.random(1, #TablesOfPiecesGroups["Shuttle"]), touchDownTime * 1000)
     end
     boolCircling = false
+    local emergencyDeparture = false
     while boolCirclingDone == false do
+        if not transit.Safe() and not emergencyDeparture then
+            emergencyDeparture = true
+            Signal(SIG_PLANE)
+            for i=1,#TablesOfPiecesGroups.Shuttle do
+                if ferryLanded[i] then StartThread(ferryGoUp,i,8000) end
+            end
+            StartThread(carrierDepart)
+        end
         Sleep(10)
     end
 
@@ -577,6 +664,8 @@ function departure()
 end
 
 function script.Killed(recentDamage, _)
+    transit.Shutdown()
+    departureDamage.Shutdown()
     planeContrails.Shutdown()
     scramjetFlames.Shutdown()
     if  GG.AirPortSemaphore == unitID then  GG.AirPortSemaphore = nil end

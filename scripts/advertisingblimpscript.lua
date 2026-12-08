@@ -9,6 +9,12 @@ local TablesOfPiecesGroups = {}
 local myTeamID = Spring.GetUnitTeam(unitID)
 local gaiaTeamID = Spring.GetGaiaTeamID()
 local GameConfig = getGameConfig()
+local transit = include('lib_civilian_crisis.lua')(unitID)
+local withdrawing = false
+local function removeHologram()
+    if holoID and doesUnitExistAlive(holoID) then Spring.DestroyUnit(holoID,false,true) end
+    holoID = nil
+end
 local advertisingFilePath = "sounds/advertising/"
 local civilianWalkingTypeTable = getCultureUnitModelTypes(  GameConfig.game.culture,
                                                             "civilian", UnitDefs)
@@ -97,11 +103,13 @@ local specials = {
 function advertisingLoop()
     rest= (math.random(2,5)+(unitID%3))*10000
     Sleep(rest)
+    while withdrawing or not transit.Safe() do Sleep(1000) end
     StartThread(attachHologram)
 
 
     while true do
-        while GG.CityPSAUntil and Spring.GetGameFrame() < GG.CityPSAUntil do Sleep(1000) end
+        while withdrawing or not transit.Safe()
+            or (GG.CityPSAUntil and Spring.GetGameFrame() < GG.CityPSAUntil) do Sleep(1000) end
         soundFile = advertisingFilePath.."advertisement"..math.random(1,maxSoundFiles)..".ogg"
         loudness= 1.0
         hours, minutes, seconds, percent = getDayTime()
@@ -115,7 +123,8 @@ function advertisingLoop()
         halfRestTime = math.ceil(restTime/2)
 
         Sleep(halfRestTime)
-        if randChance(12.5) and (not GG.CityPSAUntil or Spring.GetGameFrame() >= GG.CityPSAUntil) then
+        if not withdrawing and transit.Safe() and randChance(12.5)
+            and (not GG.CityPSAUntil or Spring.GetGameFrame() >= GG.CityPSAUntil) then
             specials[math.random(1,#specials)](unitID)
         end
         Sleep(halfRestTime)
@@ -125,10 +134,12 @@ end
 
 function limitToMapLimits()
     Sleep(3000)
+    if withdrawing or not transit.Safe() then return end
     Spring.AddUnitImpulse(unitID, 0.0, 1.0, 0.0)
     Spring.SetUnitMoveGoal(unitID, math.random(1,Game.mapSizeX), 150, math.random(1,Game.mapSizeZ))                 
     while true do
         Sleep(1000)
+        if withdrawing or not transit.Safe() then return end
         x,y,z = Spring.GetUnitPosition(unitID)
         cx = clamp(1,x, Game.mapSizeX-1)
         cz = clamp(1,z, Game.mapSizeZ-1)
@@ -226,13 +237,31 @@ end
 
 
 function script.HitByWeapon(x, z, weaponDefID, damage)
-    return damage
+    return transit.Hit(weaponDefID, damage)
 end
 
 
 function flyTowardsPerson()
     Sleep(10)
+    local nextPatrol = 0
+    local exitX,exitY,exitZ
     while true do  
+        if withdrawing or not transit.Safe() then
+            withdrawing = true
+            local x,y,z = Spring.GetUnitPosition(unitID)
+            if not x then return end
+            if not exitX then
+                exitX,exitY,exitZ = transit.Exit(x,y,z)
+                Spring.GiveOrderToUnit(unitID,CMD.MOVE,{exitX,exitY,exitZ},{})
+            end
+            if (x-exitX)^2+(z-exitZ)^2 < 96^2 then
+                removeHologram()
+                transit.Shutdown()
+                Spring.DestroyUnit(unitID,false,true)
+                return
+            end
+        elseif Spring.GetGameFrame() >= nextPatrol then
+            nextPatrol = Spring.GetGameFrame()+25*(Game.gameSpeed or 30)
             T= foreach(Spring.GetTeamUnits(gaiaTeamID),
                 function(id)
                     defID = Spring.GetUnitDefID(id)
@@ -251,7 +280,8 @@ function flyTowardsPerson()
                     Spring.GiveOrderToUnit(unitID, CMD.PATROL, { px, py , pz }, { "shift"})     
                 end                          
             end
-        Sleep(25000)
+        end
+        Sleep(1000)
     end
 end
 
@@ -284,6 +314,8 @@ end
 
 --Avenge me by plasting the block with a 5 Minute continous add with the hoard
 function script.Killed(recentDamage, _)
+    transit.Shutdown()
+    removeHologram()
     Spring.PlaySoundFile("sounds/advertising/media/GunnedDown.ogg",1.0)
     return 1
 end
