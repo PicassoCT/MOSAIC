@@ -47,9 +47,11 @@ local Spring = {
         units[id].target=target
     end,
 }
+local protected={}
 local api=controller.New(Spring,{mapSizeX=4000,mapSizeZ=4000},
     {[1]={maxWeaponRange=650}},{ground_tank_day={id=1}},CMD,
-    function(index) return exits[index][1],exits[index][2] end)
+    function(index) return exits[index][1],exits[index][2] end,
+    function(id) return protected[id] end)
 
 api.Step(true,1)
 assert(#created==0,'peace must not create checkpoints')
@@ -58,6 +60,13 @@ api.Register(2,1); api.Register(1,1)
 api.Step(false,1)
 local first=created[1]
 assert(first and units[first].target==1,'stable tie-break targets registered city refugees only')
+assert(api.IsGuard(first) and not api.IsGuard(1))
+protected[1]=true;api.Step(false,1)
+assert(units[first].target==2,'military ignored checkpoint protection')
+protected[2]=true;api.Step(false,1)
+assert(not units[first].target,'guard kept firing into protected exit')
+protected[1],protected[2]=nil,nil;api.Step(false,1)
+assert(units[first].target==1,'protection disabled fire at other exits')
 assert(units[first].flags==74,'allow Gaia shots while retaining terrain avoidance')
 assert(units[first].moveState==0 and units[first].fireState==0,'guard must hold position and avoid automatic targets')
 api.Step(false,1)
@@ -129,6 +138,7 @@ print('PASS: city traffic joins wartime checkpoints without changing peacetime t
 -- Load the whole refugee gadget and drive its real frame callback. The first
 -- truck enters in peace; the second originates in the city after war starts.
 local streamUnits, streamID, peaceTruck, cityTruck = {}, 200
+local militaryBlocked, failCreation = false, false
 local game={mapSizeX=4000,mapSizeZ=4000}
 local state={GlobalGameState='normal',Objectives={},BuildingTable={[9]={x=3600,z=2000}}}
 local S={}
@@ -151,7 +161,19 @@ S.DestroyUnit=function(id) streamUnits[id].dead=true end
 S.SetUnitTooltip=function() end
 S.SetUnitMoveGoal=function() end
 S.GetUnitEstimatedPath=function() return {} end
+S.TestMoveOrder=function(_,x,_,z)
+    assert(x>=0 and z>=0 and x<=4000 and z<=4000,'spawn left the map')
+    return not militaryBlocked
+end
+S.GetUnitsInCylinder=function(x,z,radius)
+    local result={}
+    for id,u in pairs(streamUnits) do
+        if not u.dead and (u.x-x)^2+(u.z-z)^2<=radius^2 then result[#result+1]=id end
+    end
+    return result
+end
 S.CreateUnit=function(name,x,y,z)
+    if failCreation then return nil end
     streamID=streamID+1;streamUnits[streamID]={name=name,x=x,z=z}
     if name~='ground_tank_day' then
         if not peaceTruck then peaceTruck=streamID else cityTruck=streamID end
@@ -204,5 +226,42 @@ assert(cityTruck and streamID==203 and streamUnits[203].target==cityTruck,
     'wartime checkpoint must shoot city-origin refugees, not the incoming peace stream')
 state.GlobalGameState='normal';E.gadget:GameFrame(180)
 assert(streamUnits[203].dead and not streamUnits[203].target,'real frame callback must stand down in peace')
+-- A patrol must fan out at a crowded map-edge entrance without altering the
+-- ordinary refugee stream or assuming every CreateUnit succeeds.
+E.getMilitarySpawnPoint=function() return 25,2000 end
+E.getMilitaryExitPoint=function() return 3900,2000 end
+streamUnits[5000]={x=96,z=2000,name='obstacle'}
+local firstMilitary=streamID+1
+E.militaryStream(600)
+assert(streamID==firstMilitary+2,'spacing reduced the requested patrol size on an open map')
+for id=firstMilitary,streamID do
+    local u=streamUnits[id]
+    assert(u.x>=16 and u.z>=16 and u.x<=3984 and u.z<=3984)
+    for other,v in pairs(streamUnits) do
+        if id~=other and not v.dead then
+            assert((u.x-v.x)^2+(u.z-v.z)^2>=96^2,'patrol spawned bunched up or on an occupied entrance')
+        end
+    end
+    u.dead=true
+end
+local before=streamID
+militaryBlocked=true;E.militaryStream(1200)
+assert(streamID==before,'blocked terrain still spawned a patrol')
+militaryBlocked=false;failCreation=true;E.militaryStream(1800)
+assert(streamID==before,'failed creation was counted as a patrol')
+failCreation=false;E.militaryStream(2400)
+assert(streamID==before+3,'patrol did not recover when the entrance cleared')
+print('PASS: patrol spacing, crowded map edge, blocked terrain, failed creation and retry preserve patrol size')
+local routed=0
+state.GlobalGameState='anarchy'
+state.RefugeeEvacuation={Active=function() return true end,Route=function() routed=routed+1;return false end,
+    IsProtected=function() return false end}
+E.distanceUnitToPoint=function() return 0 end
+E.distance=function() return 0 end
+local stranded=peaceTruck
+for i=1,8 do E.refugeeStream(2500+i*60) end
+assert(routed>0 and not streamUnits[stranded].dead,
+    'legacy border arrival/stuck cleanup bypassed the sole evacuation exit')
+print('PASS: anarchy refugees remain exposed at unsafe exits instead of silently despawning')
 E.gadget:Shutdown();assert(not state.RefugeeExitGuards)
 print('PASS: full refugee gadget preserves peace stream, selects city-origin war refugees and stands down')
