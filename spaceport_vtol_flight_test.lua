@@ -91,10 +91,17 @@ for cycle=1,3 do
 end
 
 -- Exercise the real traffic scheduler, including a queued launch race.
+samples={};clock=0
+local completed=fly(1,false,function() return clock>=7 end)
+assert(completed==false and not shown,'unsafe incoming VTOL touched down')
+assert(hiddenAt.p[2]>0 and horizontal(hiddenAt.p)>60,'diversion disappeared over the pad')
+near(positions[1],0);near(positions[2],0);near(positions[3],0)
 local file=assert(io.open('scripts/objective_spaceportscript.lua'));local source=file:read('*a');file:close()
 local scheduler=assert(source:match('(function vtolLoop%(%).-)%s*function showBubbleSmoke'))
 local groups={VTOL={1,2,3}};local queued,flights={},{}
 local frame,selected=0,1
+local trafficSafe=true
+transit={Safe=function() return trafficSafe end}
 include=function() return function() return function(id,departing) flights[#flights+1]={id,departing} end end end
 Spring.GetGameFrame=function() return frame end
 randDict=function() return 1,selected end
@@ -115,6 +122,14 @@ launchState='recovery';step();worker()
 assert(#flights==2 and flights[2][2],'takeoff did not resume after launch')
 selected=2;step();selected=3;step();selected=1;frame=200000;step()
 assert(#queued==2,'more than two simultaneous flights')
+-- Fresh scheduler: no arrivals in crisis, but a parked aircraft can evacuate.
+queued,flights={},{};selected=1;frame=0;trafficSafe=false;chunk(groups)
+co=coroutine.create(vtolLoop);step();assert(#queued==0)
+trafficSafe=true;step();worker();assert(#flights==1 and not flights[1][2])
+trafficSafe=false;frame=100000;step();worker()
+assert(#flights==2 and flights[2][2],'crisis blocked a parked VTOL evacuation')
+selected=2;trafficSafe=true;step();assert(#queued==1)
+trafficSafe=false;worker();assert(#flights==2,'queued arrival bypassed crisis closure')
 -- Rocket turnaround resets its own pieces while leaving live traffic untouched.
 local setup=assert(source:match('(function initialSetup%(%).-)%s*doorSpeed'))
 local resetPieces={}

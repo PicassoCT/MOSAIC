@@ -49,8 +49,20 @@ function Show(p)
     shown[p]=true
     if ferries[p] then tracks[p]={sample(p)};headings[p]={rotations[p]} end
 end
+function Hide(p) shown[p]=false end
 function Sleep(ms) coroutine.yield(ms) end
 local flight = assert(loadfile(source..'lib_airport_ferry_flight.lua'))()(42)
+-- A crashed departure must stop issuing moves before its next flight sample.
+local lost=false
+local interrupted=coroutine.create(function()
+    flight(1,21,30,31,10000,true,1,nil,function() return lost end)
+end)
+assert(coroutine.resume(interrupted))
+local lastMove=moves[1][1]
+lost=true
+assert(coroutine.resume(interrupted))
+assert(coroutine.status(interrupted)=='dead' and moves[1][1]==lastMove,
+    'crashed ferry continued its docking trajectory')
 local function launch(p,up,time,variation)
     return coroutine.create(function() flight(p,p+20,30,31,time,up,p,variation) end)
 end
@@ -133,4 +145,15 @@ for _,orientation in ipairs({0,math.pi/2,math.pi}) do
     end
  end
 end
-print('PASS: moving docking, concurrent trips, rotated/scaled parent, airborne alignment, straight descent, touchdown heading, variation and short flights')
+clock,tracks,moves,headings,turnTargets,turnLog=0,{},{},{},{},{}
+local landed
+run({coroutine.create(function()
+    landed=flight(2,22,30,31,10000,false,2,{yaw=0,side=0,trail=0},function() return clock>=1 end)
+end)})
+assert(landed==false and not shown[2] and not shown[22],'unsafe incoming ferry failed to divert')
+Game={mapSizeX=4000,mapSizeZ=4000}
+clock,tracks,moves,headings,turnTargets,turnLog=0,{},{},{},{},{}
+run({coroutine.create(function() flight(2,22,nil,31,8000,true,2) end)})
+assert(distance(tracks[2][#tracks[2]],transform(parent,ferries[2]))>5000,
+    'evacuation without a carrier stayed at the airport')
+print('PASS: moving docking, concurrent trips, transformed parents, soft landing, diverted arrivals and evacuation without carrier')

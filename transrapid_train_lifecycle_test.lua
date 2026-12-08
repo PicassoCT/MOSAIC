@@ -6,6 +6,18 @@ local threads, starts, moving, positions, arrivals = {}, {}, {}, {}, {}
 local now, routeDirection = 0, 1
 unitID = 42; script = {}; x_axis = 1; y_axis = 2; z_axis = 3
 Spring = {GetGaiaTeamID = function() return 0 end}
+GG={GlobalGameState='normal'};Game={gameSpeed=30}
+function getGameConfig() return {game={states={normal='normal'}}} end
+Spring.GetGameFrame=function() return now*.03 end
+Spring.UnitScript={IsInMove=function(p)
+    local move=moving[p]
+    if move and now>=move.finish then
+        positions[p]=move.target;moving[p]=nil
+        arrivals[p]=(arrivals[p] or 0)+1
+        return false
+    end
+    return move~=nil
+end}
 function piece(name)
     if not pieces[name] then pieces[name] = #pieces + 1; pieces[#pieces + 1] = name end
     return pieces[name]
@@ -16,6 +28,7 @@ for _, name in ipairs({'Train', 'Train1Sub', 'Train2Sub', 'Train3Sub', 'Train4Su
     for i = 1, 4 do groups[name][i] = piece(name .. i) end
 end
 function include(name)
+    if name=='lib_civilian_crisis.lua' then return dofile('scripts/'..name) end
     if name == 'lib_Animation.lua' then dofile('scripts/' .. name) end
 end
 function getPieceTableByNameGroups() return groups end
@@ -82,7 +95,8 @@ deployTunnels = function()
     Sleep(50)
 end
 
-local function simulate(direction, stopAt)
+local function simulate(direction, stopAt, crisis)
+    GG.GlobalGameState=crisis and 'war' or 'normal'
     routeDirection = direction
     threads, starts, moving, positions, arrivals = {}, {}, {}, {}, {}
     now, semaphore, tunnels = 0, 0, 0
@@ -107,11 +121,17 @@ local function simulate(direction, stopAt)
     assert(starts[back] == 1 and starts[forth] == 1, 'direction has competing drivers')
     assert(tunnels == 2, 'tunnels were deployed more than once per side')
     for _, p in ipairs(groups.Train) do
-        assert((arrivals[p] or 0) >= 3, 'train failed to complete repeated station trips')
+        if crisis and (p==groups.Train[2] or p==groups.Train[3]) then
+            assert((arrivals[p] or 0)==0,'crisis service brought fresh arrivals into the city')
+        else
+            assert((arrivals[p] or 0) >= (crisis and 2 or 3), 'train failed to complete repeated station trips')
+        end
     end
 end
 
 math.randomseed(42)
 simulate(1, 120000)
 simulate(-1, 120000)
+simulate(1,120000,true)
+simulate(-1,120000,true)
 print('PASS: one controller, track readiness, independent trains, full arrivals and repeated trips in both orientations')

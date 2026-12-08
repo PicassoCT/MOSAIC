@@ -5,15 +5,17 @@ local function near(a,b)assert(math.abs(a-b)<.0001,tostring(a)..' ~= '..tostring
 local function world(destination)
     local w={buildings={[1]=true,[2]=true},planes={},spawned={},commands={},moves={},disabled={},destroyed={},nextID=100,
         pads={[1]={[10]={1000,200,3000},[11]={800,180,3200}},[2]={[20]={1400,350,3100}}}}
-    local e=setmetatable({GG={VTOLFlightPads=destination and {{unitID=2,plane=20}} or {},VTOLCounter=99},
+    local e=setmetatable({GG={GlobalGameState='normal',VTOLFlightPads=destination and {{unitID=2,plane=20}} or {},VTOLCounter=99},
+        Game={gameSpeed=30,mapSizeX=8000,mapSizeZ=8000},
         UnitDefs={},y_axis=2,math={},Hide=function()end,Turn=function()end,reset=function()end,
         maRa=function()return false end,randSign=function()return 1 end,randDict=function()return 99 end,
         getCivilianVTOLTypes=function()return {[99]=true}end,
-        getGameConfig=function()return {military={aircraft={maxVtolInAir=6}}}end,
+        getGameConfig=function()return {game={states={normal='normal'}},military={aircraft={maxVtolInAir=6}}}end,
         Sleep=coroutine.yield}, {__index=_G})
     for k,v in pairs(math)do e.math[k]=v end;e.math.random=function(a,b)return a end
     e.doesUnitExistAlive=function(id)return w.buildings[id] or w.planes[id]~=nil end
     e.Spring={
+        GetGameFrame=function() return 0 end,GetGroundHeight=function() return 0 end,
         GetUnitPiecePosDir=function(id,p)
             assert(w.buildings[id],'dead building queried');local point=w.pads[id][p]
             return unpack(point)
@@ -43,6 +45,7 @@ local function world(destination)
         assert(command=='go');w.commands[#w.commands+1]={id=id,x=p.x,y=p.y,z=p.z}
         w.planes[id]={p.x+100,p.y+500,p.z} -- native approach enters horizontal landing radius
     end
+    e.VFS={Include=function(path) local f=assert(loadfile(path));setfenv(f,e);return f() end}
     setfenv(assert(loadstring(source)),e)()
     function w.start(piece)return coroutine.create(function()e.vtolLoop(1,piece or 10,1000,2000,3)end)end
     function w.resume(thread,n)
@@ -78,6 +81,23 @@ do
     assert(w.env.GG.VTOLCounter==1,'an aborted flight still occupies an actual aircraft slot')
 end
 -- Multiple airport pad threads keep their aircraft and origin IDs separate.
+do
+    local w=world(true);local t=w.start()
+    for i=1,100 do w.resume(t);if #w.moves>=80 then break end end
+    w.env.GG.GlobalGameState='war'
+    for i=1,30 do w.resume(t);if next(w.destroyed) then break end end
+    assert(#w.moves==80 and w.disabled[101] and w.destroyed[101],
+        'VTOL failed to abort touchdown, release MoveCtrl and leave the map')
+    assert(#w.commands>=2 and w.commands[#w.commands].x==32,'diversion did not use nearby map exit')
+    local count=#w.spawned
+    w.resume(t,30)
+    assert(#w.spawned<=count+1,'airport produced endless emergency evacuations')
+end
+do
+    local w=world(true);w.env.GG.CivilianTransitDangerUntil={[2]=900}
+    local t=w.start();w.resume(t,20)
+    assert(#w.spawned==0,'healthy origin chose an attacked destination')
+end
 do
     local w=world(true);local a,b=w.start(10),w.start(11)
     w.resume(a);w.resume(b)

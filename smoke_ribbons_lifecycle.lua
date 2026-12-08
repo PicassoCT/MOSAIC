@@ -436,6 +436,16 @@ assert(math.abs(lastPad[4]-math.sqrt(40^2+60^2))<1e-8,'pad contact radius lost m
 assert(matrixCalls[5]==1,'nozzles repeatedly sampled the same pad matrix')
 gadget:Shutdown();gadget={};dofile(path);gadget:Initialize()
 n=drawn;gadget:DrawWorld();assert(drawn==n+2 and lastLanding==1 and lastPad[2]==90,'reload lost landing pad/mode/visibility')
+api.Remove(7,'landing');api.Remove(7,'landing2')
+options.padLocal={2,-3,4,50}
+assert(api.Set(7,'airport',2,options))
+options.padLocal[2]=900 -- Registration owns an independent copy.
+gadget:DrawWorld()
+assert(lastPad[1]==25 and lastPad[2]==94 and lastPad[3]==34 and lastPad[4]==100,
+    'explicit deck contact lost scale, orientation, interpolation or copied options')
+gadget:Shutdown();gadget={};dofile(path);gadget:Initialize();gadget:DrawWorld()
+assert(lastPad[2]==94 and lastPad[4]==100,'reload lost explicit airport deck contact')
+options.padLocal=nil
 producer:UnitDestroyed(7);hidden('destroyed booster retains landing flames')
 -- Launch adds a deck fan without changing the original free-flight flame.
 assert(not api.Set(7,'fan',2,{mode='pad'}),'deck-only mode accepted no pad')

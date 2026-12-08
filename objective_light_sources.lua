@@ -5,7 +5,7 @@ end
 local function unit(scriptName)
     local pieces,names,shown,emitting,smoke={},{},{},{},{}
     local env=setmetatable({unitID=42,unitDefID=1,script={},x_axis=1,y_axis=2,z_axis=3,
-        UnitDefs={},Game={},GG={},math=math}, {__index=_G})
+        UnitDefs={},Game={},GG={GlobalGameState='normal'},math=math}, {__index=_G})
     env.piece=function(name)
         if not pieces[name] then local id=#names+1;pieces[name]=id;names[id]=name end
         return pieces[name]
@@ -17,7 +17,7 @@ local function unit(scriptName)
     env.Sleep=coroutine.yield
     for _,name in ipairs({'StartThread','Move','Turn','WMove','WTurn','Spin','moveT','setFireState'}) do env[name]=function() end end
     env.foreach=function(t,fn) for _,v in pairs(t) do fn(v) end end
-    env.getGameConfig=function() return {game={culture='international'}} end
+    env.getGameConfig=function() return {game={culture='international',states={normal='normal'}}} end
     env.getCultureUnitModelNames_Dict_DefIDName=function() return {} end
     env.getDayTime=function() return 0,0,0,0 end
     env.getObjectiveAboveGroundOffset=function() return 0 end
@@ -31,6 +31,7 @@ local function unit(scriptName)
     env.Spring={SetUnitBlocking=function() end,GetGaiaTeamID=function() return 0 end,
         GetUnitPieceList=function() return names end,GetUnitPieceMap=function() return pieces end,
         GetUnitPieceInfo=function() return {min={-100,-20,-10},max={100,20,10}} end,
+        GetGameFrame=function() return 0 end,
         Echo=function(message) error(message) end}
     env.GG.SetObjectiveRadiancePieceVisible=function(_,p,visible,mode,preset)
         emitting[p]=visible and {mode=mode or 'diffuse',preset=preset} or nil
@@ -38,11 +39,21 @@ local function unit(scriptName)
     env.GG.SmokeRibbon={Set=function(_,slot,p,options) smoke[slot]={piece=p,options=options};return true end,
         Remove=function(_,slot) smoke[slot]=nil end}
     env.include=function(name)
+        if name=='lib_civilian_crisis.lua' then
+            local create=loadIn('scripts/'..name,env)
+            return function(id)
+                local api=create(id)
+                -- This effect fixture yields each movement at its target.
+                api.MoveWhileSafe=function(...) env.WMove(...);return api.Safe() end
+                return api
+            end
+        end
         if name=='lib_radiance_emitters.lua' or name=='lib_objective_ribbon_flames.lua'
             or name=='lib_airport_scramjet_flames.lua' or name=='lib_airport_contrails.lua'
             or name=='lib_airport_ferry_flight.lua' then
             return loadIn('scripts/'..name,env)
         end
+        if name=='lib_airport_departure_damage.lua' then return loadIn('scripts/'..name,env) end
     end
     loadIn('scripts/'..scriptName,env)
     return env,emitting,shown,groups,smoke
@@ -123,9 +134,57 @@ groups.ScramJetRotator={e.piece('ScramJetRotator001'),e.piece('ScramJetRotator00
 e.reset=function() end;e.PlaySoundAtUnitPieceLocatioin=function() end
 e.WMove=function(p,axis,target) return coroutine.yield(target) end
 e.WTurn=function() return coroutine.yield('turn') end
+e.Spring.GetUnitPieceMatrix=function() return 2,0,0,0, 0,2,0,0, 0,0,2,0, 0,0,0,1 end
 e.ShowScramJet(1)
 assert(shown[groups.ScramJet[1]] and shown[groups.ScramJetGear[1]],'ShowScramJet hid the aircraft')
 assert(next(smoke)==nil,'parked scramjet burns')
+-- Land two aircraft concurrently: cruise stays clear; vertical descent curls
+-- against each stationary parking pad and touchdown extinguishes only its jet.
+local arrivals={}
+for nr=1,2 do
+    arrivals[nr]=coroutine.create(e.ScramJetArrival)
+    for _,target in ipairs({-7000,-6000,-5000,-3000,0}) do
+        assert(resume(arrivals[nr],nr)==target)
+        assert(not smoke['airport-scramjet-'..nr],'landing plume ignited in cruise')
+    end
+    assert(resume(arrivals[nr])==3000)
+    local flame=assert(smoke['airport-scramjet-'..nr])
+    local o=flame.options
+    assert(flame.piece==e.piece('ScramJet'..nr..'Thrust'))
+    assert(o.mode=='landing' and o.padPiece==groups.ScramJetRotator[nr])
+    assert(o.padLocal[3]<0 and o.padLocal[4]>0,'parking helper used as physical deck')
+    assert(o.length==148 and o.width==18.4,'landing flame ignored scaled wingspan')
+    assert(o.strands==4 and o.directionSpace=='world' and o.direction[2]==-1)
+    assert(resume(arrivals[nr])=='turn')
+    assert(resume(arrivals[nr])==0 and smoke['airport-scramjet-'..nr])
+end
+for nr=1,2 do
+    resume(arrivals[nr])
+    assert(e.scramJetsPresent[nr] and shown[groups.ScramJet[nr]])
+    assert(not smoke['airport-scramjet-'..nr],'parked arrival retained landing flame')
+    if nr==1 then assert(smoke['airport-scramjet-2'],'touchdown extinguished another arrival') end
+end
+co=coroutine.create(e.ScramJetArrival)
+for i=1,6 do resume(co,1) end
+assert(smoke['airport-scramjet-1'],'repeat landing failed to ignite')
+e.HideScramJet(1);assert(not smoke['airport-scramjet-1'],'hidden arrival retained flame')
+while coroutine.status(co)~='dead' do resume(co) end
+print('PASS: independent airport landing plumes, deck anchors, model scale, touchdown, repeat and hide cleanup')
+e.GG.GlobalGameState='war'
+co=coroutine.create(e.ScramJetArrival);resume(co,1)
+assert(coroutine.status(co)=='dead' and next(smoke)==nil,'new scramjet arrived during crisis')
+e.GG.GlobalGameState='normal'
+co=coroutine.create(e.ScramJetArrival);assert(resume(co,1)==-7000)
+e.GG.GlobalGameState='war'
+assert(resume(co)==150000,'incoming scramjet did not go around')
+assert(smoke['airport-scramjet-1'].options.directionSpace=='piece')
+resume(co)
+assert(not shown[groups.ScramJet[1]] and not e.scramJetsPresent[1] and next(smoke)==nil)
+co=coroutine.create(e.ScramJetDeparture);resume(co,1)
+assert(smoke['airport-scramjet-1'],'crisis blocked evacuation takeoff')
+while coroutine.status(co)~='dead' do resume(co) end
+e.GG.GlobalGameState='normal'
+print('PASS: airport rejects crisis arrivals, diverts an approach, and permits evacuation departures')
 local departures={}
 for nr=1,2 do
     departures[nr]=coroutine.create(e.ScramJetDeparture)
@@ -151,10 +210,72 @@ for nr=1,2 do
     if nr==1 then assert(smoke['airport-scramjet-2'],'one departure extinguished another') end
     resume(departures[nr]);assert(not e.scramJetsPresent[nr])
 end
+-- Run the real watcher while a departure waits on its forward animation.
+local watched,exploded,now={}, {}, 1000
+e.Spring.GetGameFrame=function() return now end
+e.SFX={FALL=0,FIRE=16,SMOKE=8,NO_HEATCLOUD=128,NO_CEG_TRAIL=64}
+e.Explode=function(p) exploded[#exploded+1]=p end
+e.math=setmetatable({random=function(a,b) return a end},{__index=math})
+e.StartThread=function(fn,...)
+    local thread=coroutine.create(fn);watched[#watched+1]=thread;resume(thread,...)
+end
+local function advanceWatchers()
+    now=now+30
+    for _,thread in ipairs(watched) do if coroutine.status(thread)~='dead' then resume(thread) end end
+end
+co=coroutine.create(e.ScramJetDeparture);resume(co,1)
+resume(co);resume(co);resume(co) -- forward flight and old thruster animation both running
+assert(e.script.HitByWeapon(0,0,1,100)==100,'airport hit was swallowed')
+advanceWatchers()
+assert(#exploded==1 and exploded[1]==groups.ScramJet[1],'departing scramjet did not become wreckage')
+assert(not shown[groups.ScramJet[1]] and not shown[e.piece('ScramJet1Thrust')])
+assert(not smoke['airport-scramjet-1'] and not e.scramJetsPresent[1],'crashed aircraft retained engine/parked state')
+resume(co);assert(coroutine.status(co)=='dead','crashed departure continued flight')
+advanceWatchers();assert(not shown[e.piece('ScramJet1Thrust')],'old thruster thread resurrected crash effects')
+print('PASS: real scramjet departure aborts after damage, detaches wreckage and stops both ribbon and old mesh effects')
+-- Ferry crashes release the berth; carrier crashes release the traffic loop.
+groups.MainBirdBody={e.piece('MainBirdBody001')}
+e.showOne=function(t) e.Show(t[1]);return t[1] end
+e.showPlane()
+groups.Shuttle={e.piece('Shuttle1')};groups.Engine={e.piece('Engine1')}
+groups.Gateway={e.piece('Gateway1')}
+e.randSign=function() return 1 end
+e.Spring.GetUnitPieceInfo=function() return {parent='root',offset={0,0,0},min={-100,-20,-10},max={100,20,10}} end
+e.piece('root')
+local ferry=coroutine.create(e.ferryGoUp)
+resume(ferry,1,10000);resume(ferry)
+local wreckCount=#exploded
+advanceWatchers()
+assert(#exploded==wreckCount+2 and not shown[groups.Shuttle[1]] and not shown[groups.Engine[1]])
+resume(ferry)
+assert(coroutine.status(ferry)=='dead' and e.ferryFreeTable[1]==false,'crashed ferry stranded the departure berth')
+e.Signal=function() end;e.SetSignalMask=function() end
+e.maRa=function() return true end
+e.ferryGoUp=function() end;e.ferryGoDown=function() end
+e.playDepartureGong=function() end;e.playAircraftSounds=function() end
+local oldWaitTurn=e.WTurn
+e.WTurn=function() e.boolCircling=false end
+local carrier=coroutine.create(e.turnPlaneAround)
+assert(resume(carrier)==1)
+assert(resume(carrier)==150000)
+wreckCount=#exploded
+advanceWatchers()
+assert(#exploded==wreckCount+4 and not shown[groups.MainBirdBody[1]],'carrier hull/fins did not detach')
+assert(not smoke['airport-contrail-left'] and not smoke['airport-contrail-right'],'crashed carrier retained contrails')
+resume(carrier)
+assert(coroutine.status(carrier)=='dead' and e.boolCirclingDone,'carrier crash stranded airport traffic')
+e.WTurn=oldWaitTurn
+print('PASS: real ferry and carrier crashes clear visibility, effects, berth locks and traffic completion')
+e.StartThread=function() end
+now=now+1000 -- close the prior attack's terminal safety window
 co=coroutine.create(e.ScramJetDeparture);resume(co,1)
 assert(smoke['airport-scramjet-1'],'repeat departure failed to ignite')
+local dyingArrival=coroutine.create(e.ScramJetArrival)
+for i=1,6 do resume(dyingArrival,2) end
+assert(smoke['airport-scramjet-2'],'arrival did not ignite beside departure')
 e.script.Killed();assert(next(smoke)==nil,'airport death retained flame')
-resume(co);resume(co);resume(co)
+while coroutine.status(dyingArrival)~='dead' do resume(dyingArrival) end
+while coroutine.status(co)~='dead' do resume(co) end
 assert(next(smoke)==nil,'forward transition restarted a dead airport flame')
 for id in pairs(lights) do assert(id==runway,'scramjet flame polluted ground radiance') end
 print('PASS: parked scramjets, visible liftoff, independent downward/forward flames, colour, heading, departure cleanup, repeat cycle and death')

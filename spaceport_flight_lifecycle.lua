@@ -22,11 +22,11 @@ GG={GlobalGameState='normal',SmokeRibbon={
     Set=function(_,slot,p,options) ribbons[slot]={piece=p,options=options};return true end,
     Remove=function(_,slot) ribbons[slot]=nil end,
 }}
-Spring={Echo=function(err) error(err) end,PlaySoundFile=function() end,
+Spring={Echo=function(err) error(err) end,PlaySoundFile=function() end,GetGameFrame=function() return 0 end,
     GetUnitPieceInfo=function() return {min={-303,-282,-40},max={210,275,832}} end}
 include=function(name)
     if name=='lib_objective_ribbon_flames.lua' or name=='lib_spaceport_landing_flames.lua'
-        or name=='lib_spaceport_cold_vapor.lua' then
+        or name=='lib_spaceport_cold_vapor.lua' or name=='lib_civilian_crisis.lua' then
         return dofile('scripts/'..name)
     elseif name=='lib_cloud_pieces.lua' then return function() return {Shutdown=function() end} end end
 end
@@ -93,6 +93,11 @@ end
 local launch=coroutine.create(launchAnimation)
 local kind,p=resume(launch)
 assert(kind=='sleep' and p==5000,'fueling interval missing');checkFueling()
+GG.GlobalGameState='war'
+kind,p=resume(launch)
+assert(kind=='sleep' and p==1000 and not ribbons['objective-launch'],'prepared rocket ignited during crisis')
+checkFueling()
+GG.GlobalGameState='normal'
 for _,height in ipairs({3000,12000,18000,32000,58000}) do
     local kind,p,axis,target=resume(launch)
     assert(kind=='move' and p==pieces.Rocket and target==height,'ascent paused or skipped a stage')
@@ -103,6 +108,7 @@ for _,height in ipairs({3000,12000,18000,32000,58000}) do
     local fan=assert(ribbons['objective-launch-pad']).options
     assert(fan.mode=='pad' and fan.padPiece==pieces.LaunchCone and fan.strands==4,'pad streamers missing')
     assert(shown[pieces.MainStageRocket] and shown[pieces.CapsuleRocket])
+    GG.GlobalGameState='war' -- an already ignited rocket must finish its ascent
 end
 local kind,p,axis,target=resume(launch)
 assert(kind=='move' and p==pieces.MainStage and target==92000,'final climb missing')
@@ -151,6 +157,7 @@ for nr=1,3 do
     assert(not shown[groups.ReturningBooster[nr]] and shown[groups.LandedBooster[nr]])
 end
 -- Repeated launch and destruction must not accumulate or resurrect slots.
+GG.GlobalGameState='normal'
 local again=coroutine.create(launchAnimation);resume(again)
 checkFueling();resume(again)
 assert(count()==2 and ribbons['objective-launch'] and ribbons['objective-launch-pad'],'second launch failed to reignite')
