@@ -40,12 +40,12 @@ local Checkpoint = Building:New{
 	objectName        	= "CheckPoint.dae",
 	canCloak = false,
 	name = "Checkpoint",
-	description = " reveals any disguised unit",
+	description = "Reveals disguised units. During anarchy, Protagon border checkpoints evacuate civilians for money.",
 	buildPic = "CheckPoint.png",
 	usepiececollisionvolumes = false,
 	
 	customparams = {
-		helptext		= "MOSAIC Checkpoint",
+		helptext		= "An enabled, completed Protagon checkpoint within 256 map units of a border is a protected evacuation exit during anarchy. Each rescued civilian earns 25 money; refugee trucks include their surviving passengers.",
 		baseclass		= "Building",
 		normaltex = "unittextures/CheckPoint_normal.dds",
     },

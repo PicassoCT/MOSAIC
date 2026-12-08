@@ -1796,6 +1796,13 @@ normalBehavourStateMachine = {
                 end
             end
         end
+        -- Peaceful bystanders can evacuate; keep armed/protesting anarchy jobs.
+        local evacuation = GG.RefugeeEvacuation
+        if not bodyConfig.boolArmed and not bodyConfig.boolProtest and evacuation
+            and evacuation.Route(unitID,Spring.GetGameFrame()) then
+            Sleep(500)
+            return
+        end
         tacticalAnarchy()
         Sleep(500)
 

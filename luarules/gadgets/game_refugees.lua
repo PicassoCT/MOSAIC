@@ -48,6 +48,10 @@ local cityRefugees = {}
 local mathFloor = math.floor
 local mathMax = math.max
 local mathRandom = math.random
+local mathCos = math.cos
+local mathSin = math.sin
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spTestMoveOrder = Spring.TestMoveOrder
 local spEcho = Spring.Echo
 local spGetUnitEstimatedPath = Spring.GetUnitEstimatedPath
 local spGetUnitPieceMap = Spring.GetUnitPieceMap
@@ -114,7 +118,8 @@ function gadget:Initialize()
         setUpRefugeeWayPoints(i)
     end
     exitGuards = VFS.Include("luarules/gadgets/include/refugee_exit_guards.lua").New(
-        Spring, Game, UnitDefs, UnitDefNames, CMD, getRefugeePoint)
+        Spring, Game, UnitDefs, UnitDefNames, CMD, getRefugeePoint,
+        function(id) return GG.RefugeeEvacuation and GG.RefugeeEvacuation.IsProtected(id) end)
     GG.RefugeeExitGuards = exitGuards
 end
 
@@ -258,10 +263,16 @@ function refugeeStream(frame)
                     end
                 end,
             function(id)
-                if not isPeaceTime and cityRefugees[id] then
+                local evacuation = GG.RefugeeEvacuation
+                local anarchy = evacuation and evacuation.Active()
+                if not isPeaceTime and (cityRefugees[id] or anarchy) then
                     exitGuards.Register(id, ((escapeeHash + 1 + indexOffset)%4)+1)
                 end
-                if distanceUnitToPoint(id, ex,ey,ez) < 150 or rStuck[id].counter > MAX_STUCK_COUNTER then
+                if anarchy and evacuation.Route(id,frame) then
+                    rStuck[id].counter=0
+                    return
+                end
+                if not anarchy and (distanceUnitToPoint(id, ex,ey,ez) < 150 or rStuck[id].counter > MAX_STUCK_COUNTER) then
                     spDestroyUnit(id, false, true)
                     refugeeTable[id] = nil
                     if rStuck[id].counter > MAX_STUCK_COUNTER then
@@ -296,6 +307,7 @@ function refugeeStream(frame)
             return
        end
        local id =  spawnUnit("truck_arab"..math.random(1,8), sx, sz)
+       if not id then return end
 --       echo("Start Loading refugee")
        payloadID = loadRefugee(id, "truckpayloadrefugee")
        --assert(payloadID)
@@ -307,6 +319,11 @@ function refugeeStream(frame)
        end
        spSetUnitTooltip(id, "Refugee from ".. getCountryByCulture(GameConfig.game.culture , escapeeHash + mathRandom(0,1)*randSign()))
 
+       if GG.RefugeeEvacuation and GG.RefugeeEvacuation.Active() then
+           exitGuards.Register(id, ((escapeeHash + 1 + indexOffset)%4)+1)
+           if GG.RefugeeEvacuation.Route(id,frame) then return end
+       end
+
         offx, offz = mathRandom(25, 50) * randSign(), mathRandom(25, 50) * randSign()
         spSetUnitMoveGoal(id, ex, ey, ez)
         Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
@@ -316,6 +333,31 @@ end
 local militaryTable = {}
 local mStuck = {}
 local militaryUnitTypesTable = getSpawnedMilitaryUnitTypeTable()
+local militarySpawnSpacing = 96
+local function militarySpawnPosition(name, sx, sz)
+    local defID = UnitDefNames[name].id
+    local def = UnitDefs[defID]
+    local halfSize = mathMax((def.xsize or 4)*4, (def.zsize or 4)*4)
+    local clearance = mathMax(militarySpawnSpacing, halfSize*2+32)
+    -- Search nearby rings instead of placing the whole patrol on one point.
+    -- Earlier units in this batch already appear in the occupancy query.
+    for ring=0,5 do
+        for side=0,(ring==0 and 0 or 15) do
+            local angle = side*math.pi/8
+            local x,z = sx+mathCos(angle)*ring*clearance, sz+mathSin(angle)*ring*clearance
+            if x>=halfSize and z>=halfSize and x<=Game.mapSizeX-halfSize and z<=Game.mapSizeZ-halfSize then
+                local y = spGetGroundHeight(x,z)
+                if (def.canFly or y>=0)
+                    and spTestMoveOrder(defID,x,y,z,0,0,0,true,true,false)
+                    and #spGetUnitsInCylinder(x,z,clearance)==0 then
+                    return x,z
+                end
+            end
+        end
+    end
+    -- A blocked entrance gets another attempt next batch, never an overlapping spawn.
+end
+
 function militaryStream(frame)
     local ex,ez = getMilitaryExitPoint(((escapeeHash + indexOffset)%4)+1)
     local ey = spGetGroundHeight(ex,ez)
@@ -382,13 +424,15 @@ function militaryStream(frame)
     target =  mathMax(0,mathRandom(3,5) - count(militaryTable))
     for i= 1, target, 1 do
        local sx,sz = getMilitarySpawnPoint(((escapeeHash + indexOffset + 1)%4)+1)
-       local id =  spawnUnit(militaryUnitTypesTable[mathRandom(1,#militaryUnitTypesTable)], sx, sz)
-       militaryTable[id]= id         
-      
-        --Spring.AddUnitImpulse(id, math.random(-10,10)/2, 5, math.random(-10,10)/2)
-        offx, offz = mathRandom(25, 50) * randSign(), mathRandom(25, 50) * randSign()
-        spSetUnitMoveGoal(id, ex, ey, ez)
-        Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
+       local name = militaryUnitTypesTable[mathRandom(1,#militaryUnitTypesTable)]
+       sx,sz = militarySpawnPosition(name,sx,sz)
+       local id = sx and spawnUnit(name,sx,sz)
+       if id then
+            militaryTable[id]=id
+            offx, offz = mathRandom(25, 50) * randSign(), mathRandom(25, 50) * randSign()
+            spSetUnitMoveGoal(id, ex, ey, ez)
+            Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
+       end
     end   
 end
 

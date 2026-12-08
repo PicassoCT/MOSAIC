@@ -495,6 +495,14 @@ function getGameConfig()
             anarchy = {
                 armingPercent = 50,
                 coupleSpawnIntervalSeconds = 3 * 60,
+                evacuation = {
+                    borderDistance = 256,
+                    arrivalRadius = 96,
+                    protectionRadius = 128,
+                    moneyPerPerson = 25,
+                    refugeePayloadPeople = 5,
+                    orderFrames = 90,
+                },
             },
             demonstrations = {
                 marchRadius = 50,

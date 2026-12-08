@@ -1030,11 +1030,16 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
         if GG.RefugeeExitGuards and GG.GlobalGameState ~= GameConfig.game.states.normal then
             GG.RefugeeExitGuards.Register(myID, persPack.CivilianEscapeIndex)
         end
+        local evacuation = GG.RefugeeEvacuation
+        local anarchy = evacuation and evacuation.Active()
+        if anarchy and evacuation.Route(myID,frame) then
+            return true, frame+30, persPack
+        end
 
         ex,ez = getEscapePoint(persPack.CivilianEscapeIndex)
         ey = spGetGroundHeight(ex,ez)
 
-        if distanceUnitToPoint(myID, ex,ey,ez) < 150 then
+        if not anarchy and distanceUnitToPoint(myID, ex,ey,ez) < 150 then
             spDestroyUnit(myID, false, true)
             return true, nil, persPack
         else
@@ -1401,8 +1406,10 @@ function travellFunction(evtID, frame, persPack, startFrame)
     boolDone, retFrame, persPack = unitInternalLogic(evtID, frame, persPack, startFrame, myID)
     if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
 
-    boolDone, retFrame, persPack = stuckDetection(evtID, frame, persPack, startFrame, myID, x, y, z)
-    if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
+    if not (persPack.boolRefugee and GG.RefugeeEvacuation and GG.RefugeeEvacuation.Active()) then
+        boolDone, retFrame, persPack = stuckDetection(evtID, frame, persPack, startFrame, myID, x, y, z)
+        if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
+    end
 
     if GG.GlobalGameState == GameConfig.game.states.normal and not persPack.boolTraumatized then
 

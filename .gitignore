@@ -58,6 +58,8 @@ __pycache__/
 !scripts/lib_spaceport_vtol_flight.lua
 !scripts/lib_airport_departure_damage.lua
 !scripts/lib_civilian_crisis.lua
+!luarules/gadgets/game_refugee_evacuation.lua
+!luarules/gadgets/include/refugee_evacuation.lua
 
 # Shared civilian death animation
 !scripts/lib_civilian_death.lua

@@ -61,6 +61,7 @@ function revelioThread()
 
 	while true do
 			if boolActive == true then
+			local evacuationExit = GG.RefugeeEvacuation and GG.RefugeeEvacuation.IsExit(unitID)
 			foreach(
 				 getAllNearUnit(unitID, gameConfig.police.checkpoints.revealRange),
 				 function(id)
@@ -85,6 +86,13 @@ function revelioThread()
 					return id
 				 end,
 				 function(id)
+                    -- Evacuees earn rescue income; do not charge the owner the
+                    -- ordinary propaganda/fine transaction for those civilians.
+                    if evacuationExit and GG.RefugeeEvacuation.IsProtected(id) then
+                        StartThread(hideShowLamps,"good")
+                        cachedNonInterest[id] = spGetGameFrame()
+                        return
+                    end
                     if  not hasFunding(myTeamID, gameConfig.police.checkpoints.propagandaCostMoney, "m") then return end
 				 	
 				 	defID = spGetUnitDefID(id)

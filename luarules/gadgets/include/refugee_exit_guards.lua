@@ -8,7 +8,7 @@ local guardProfile = {
     arrivalRadius = 48,
 }
 
-function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit)
+function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected)
     local api = {}
     local gaia = Spring.GetGaiaTeamID()
     local ally = Spring.GetTeamAllyTeamID(gaia)
@@ -42,6 +42,11 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit)
 
     function api.Register(id, exitIndex)
         if id and exitIndex then refugees[id] = exitIndex end
+    end
+    function api.IsGuard(id)
+        if not id then return false end
+        for _,guard in pairs(guards) do if guard.id==id and ownedAlive(id) then return true end end
+        return false
     end
 
     function api.UnitDestroyed(id)
@@ -95,7 +100,8 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit)
         if not gx then return end
         local best, bestDistance = nil, range * range
         for id, refugeeExit in pairs(refugees) do
-            if refugeeExit == index and not Spring.GetUnitIsCloaked(id) then
+            if refugeeExit == index and not Spring.GetUnitIsCloaked(id)
+                and not (isProtected and isProtected(id)) then
                 local los = Spring.GetUnitLosState(id, ally)
                 if los and los.los then
                     local x, _, z = Spring.GetUnitPosition(id)
