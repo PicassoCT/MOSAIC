@@ -55,12 +55,13 @@ local api=controller.New(Spring,{mapSizeX=4000,mapSizeZ=4000},
 
 api.Step(true,1)
 assert(#created==0,'peace must not create checkpoints')
+assert(not api.IsBorderGuarded())
 civilian(1,450,1000); civilian(2,450,1000); civilian(3,300,1000)
 api.Register(2,1); api.Register(1,1)
 api.Step(false,1)
 local first=created[1]
 assert(first and units[first].target==1,'stable tie-break targets registered city refugees only')
-assert(api.IsGuard(first) and not api.IsGuard(1))
+assert(api.IsGuard(first) and not api.IsGuard(1) and api.IsBorderGuarded())
 protected[1]=true;api.Step(false,1)
 assert(units[first].target==2,'military ignored checkpoint protection')
 protected[2]=true;api.Step(false,1)
@@ -80,7 +81,7 @@ assert(not units[first].target,'guard must not chase distant refugees')
 units[1].x=450; units[1].team=1; api.Step(false,1)
 assert(not units[first].target,'captured refugee must leave checkpoint registry')
 units[2].visible=true
-units[first].dead=true; api.UnitDestroyed(first); api.Step(false,1)
+units[first].dead=true; api.UnitDestroyed(first); assert(not api.IsBorderGuarded()); api.Step(false,1)
 local replacement=created[2]
 assert(replacement and units[replacement].target==2,'destroyed guard must be replaced')
 

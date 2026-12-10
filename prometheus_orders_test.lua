@@ -10,6 +10,7 @@ local function definitions()
         for k,v in pairs(t) do result[type(k)=='string' and k:lower() or k]=type(v)=='table' and lower(v) or v end
         return result
     end
+    e.VFS={Include=function(path) return loadIn(path,e) end}
     e.lowerkeys=lower
     local function merge(a,b)
         for k,v in pairs(b) do
@@ -25,6 +26,7 @@ local function definitions()
         for name,def in pairs(loadIn('baseclasses/units/'..p..'.lua',e)) do e[name]=def end
     end
     local paths={
+        'units/shared/resourceexchange.lua','units/antagon/armsdealersmuggleroutpost.lua','units/antagon/smuggledmaterial.lua',
         'units/antagon/OperativePropagator.lua','units/protagon/operativeInvestigator.lua',
         'units/antagon/antagonSafehouse.lua','units/protagon/protagonSafehouse.lua',
         'units/shared/house_expansions/propagandaserver.lua','units/shared/house_expansions/Assembly.lua',
@@ -87,6 +89,14 @@ local function definitions()
     return defs,byName
 end
 local defs,names=definitions()
+eq(names.icon_buy_material.metalCost,1000);eq(names.icon_buy_material.energyCost,0)
+eq(names.icon_sell_material.energyCost,1000);eq(names.icon_sell_material.buildTime,30)
+eq(names.icon_smuggledmaterial.metalCost,500);eq(names.icon_smuggledmaterial.energyCost,0)
+eq(names.icon_smuggledmaterial.buildTime,30);eq(names.armsdealersmuggleroutpost.energyCost,0)
+for _,house in ipairs({'protagonsafehouse','antagonsafehouse'}) do
+    local options={};for _,id in ipairs(names[house].buildOptions) do options[id]=true end
+    assert(options[names.icon_buy_material.id] and options[names.icon_sell_material.id], 'exchange must be in both build menus')
+end
 local function world(side)
     local w={frame=0,units={},orders={},logs={},packets={},metal=30000,energy=30000,rules={},fail=false,menus=true,buildable=true}
     local function add(id,name,t,x,z,built)
@@ -99,7 +109,7 @@ local function world(side)
         GetTeamList=function() return {0,1,2} end,
         GetTeamInfo=function(t) return t,t==1 and 7 or 8,false,true,t==1 and side or '',t end,
         GetTeamLuaAI=function(t) return t==1 and 'Prometheus' or '' end,
-        GetTeamRulesParam=function() return nil end,
+        GetTeamRulesParam=function(t,key) return w.rules[key] end,
         SetTeamRulesParam=function(t,k,v) w.rules[k]=v end,
         GetTeamUnits=function(t) local r={};for id,u in pairs(w.units) do if u.team==t then r[#r+1]=id end end;return r end,
         GetAllUnits=function() local r={};for id in pairs(w.units) do r[#r+1]=id end;return r end,
@@ -773,4 +783,27 @@ do
         assert(order.cmd~=10 or order.params[1]~=900,'removed graph must not keep issuing interception orders')
     end
 end
+-- A blockaded Antagon can recover from zero material through a money-only
+-- border factory, then submit actual material batches through its build queue.
+do
+    local w=world('antagon');w.energy=0;w.metal=5000;w.rules.material_income_factor=0
+    w.add(10,'operativepropagator',1,500,500)
+    w.add(20,'antagonsafehouse',1,800,800)
+    w.tick(2)
+    local order=assert(w.has(-names.armsdealersmuggleroutpost.id,10),'AI must establish border supply at zero material')
+    assert(math.min(order.params[1],order.params[3],4096-order.params[1],4096-order.params[3])<=384)
+    w.created(30,'armsdealersmuggleroutpost',10,order.params[1],order.params[3])
+    w.orders={};w.tick(92)
+    assert(w.has(-names.icon_smuggledmaterial.id,30),'AI must queue paid smuggler production')
+end
 print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec, containment, launch security and revealed networks')
+
+do
+ for _,returnAmount in ipairs({100,2000}) do
+  local w=world('protagon');w.energy=0;w.metal=5000;w.rules.material_buy_return=returnAmount
+  w.add(10,'operativeinvestigator',1);w.add(20,'protagonsafehouse',1)
+  w.tick(2)
+  assert((w.has(-names.icon_buy_material.id,20)~=nil)==(returnAmount==2000),'AI must use favorable purchases only during mobilization')
+ end
+end
+print('PASS: Protagon AI uses emergency material exchange without spending the infrastructure reserve')

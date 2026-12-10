@@ -88,6 +88,7 @@ SFX = {EXPLODE = 1, SMOKE = 2, FIRE = 4}; Explode = noop; createTankCorpse = noo
 showCloakAnimation(); script.Killed(10, 100)
 assert(rules.tank_camo_count == 0 and not isStealthTank)
 
+UnitDefNames.armsdealersmuggleroutpost={id=2}
 -- Renderer lifecycle: hidden enemies, icons, construction, stale frames, resize,
 -- full-view spectators, one shared capture and ordinary-panel fallback.
 local alloc, copies, draws, deleted = 0, 0, 0, 0
@@ -100,6 +101,7 @@ gadget = {}; gadgetHandler = {IsSyncedCode = function() return false end, Remove
 VFS = {LoadFile = function(path) local f = assert(io.open(path)); local s = f:read("*a"); f:close(); return s end}
 GL = {ALL_ATTRIB_BITS = 1, LEQUAL = 2, RGB8 = 3, NEAREST = 4, CLAMP_TO_EDGE = 5}
 Game = {gameSpeed = 30}
+Spring.GetUnitDefID = function(id) return id==12 and 2 or 1 end
 Spring.GetSpectatingState = function() return fullView, fullView end
 Spring.GetMyAllyTeamID = function() return 1 end
 Spring.GetUnitIsDead = function() return dead end
@@ -108,7 +110,10 @@ Spring.GetUnitIsCloaked = function() return cloaked end
 Spring.GetUnitLosState = function() return {los = los} end
 Spring.GetUnitHealth = function() return 100, 100, 0, 0, build end
 Spring.GetVisibleUnits = function(_, _, icons) assert(icons == false); return visible end
-Spring.GetUnitRulesParam = function(_, key) return ({tank_camo_count = 2, tank_camo_piece_1 = 20, tank_camo_piece_2 = 21})[key] end
+Spring.GetUnitRulesParam = function(id, key)
+ if id==12 then return ({smuggler_camo_count=1,smuggler_camo_piece_1=30})[key] end
+ return ({tank_camo_count=2,tank_camo_piece_1=20,tank_camo_piece_2=21})[key]
+end
 Spring.GetViewGeometry = function() return vw, vh, ox, oy end
 Spring.GetGameFrame = function() return 60 end
 Spring.GetFrameTimeOffset = function() return 0 end
@@ -120,7 +125,7 @@ gl = {
     CopyToTexture = function(...) copies = copies + 1; copyArgs = {...} end,
     PushAttrib = function() attributes = attributes + 1 end, PopAttrib = function() attributes = attributes - 1 end,
     PushMatrix = function() matrices = matrices + 1 end, PopMatrix = function() matrices = matrices - 1 end,
-    UnitPiece = function(_, id) assert(id == 20 or id == 21); draws = draws + 1 end,
+    UnitPiece = function(_, id) assert(id == 20 or id == 21 or id==30); draws = draws + 1 end,
     Uniform = function(name, ...) if name == "viewport" then viewport = {...} end end,
     DepthTest = function(mode) assert(mode == GL.LEQUAL, "foreground depth ignored") end,
     DepthMask = function(on) assert(not on, "overlay modified depth") end,
@@ -143,6 +148,14 @@ render(); assert(alloc == 1 and copies == 2)
 gadget:DrawWorldPreUnit(); los = false; gadget:DrawWorld(); assert(draws == 8, "LOS recheck missing")
 fullView = true; render(); assert(draws == 12)
 vw = 800; vh = 600; gadget:ViewResize(); render(); assert(alloc == 2 and deleted == 1)
+-- Mixed tanks/outpost share one terrain copy; only the netting is overdrawn.
+visible={10,12};fullView=false;los=true
+local beforeCopies,beforeDraws=copies,draws
+render();assert(copies==beforeCopies+1 and draws==beforeDraws+3)
+visible={12};beforeDraws=draws;render();assert(draws==beforeDraws+1)
+cloaked=true;beforeCopies=copies;render();assert(copies==beforeCopies,'hidden outpost leaked through net shader')
+cloaked=false;los=false;render();assert(copies==beforeCopies,'outpost outside LOS drew camouflage')
+los=true
 gadget:Shutdown(); assert(deleted == 2)
 -- A failed allocation removes the effect without hiding any engine mesh.
 gl.CreateTexture = function() return nil end

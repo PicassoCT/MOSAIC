@@ -1,0 +1,67 @@
+VFS={Include=function(path) return dofile(path) end}
+local policy=dofile('luarules/configs/material_economy.lua')
+local cfg=policy.smuggler
+local defs,names={},{}
+for i,name in ipairs({cfg.name,cfg.product,cfg.truck,cfg.payload,'ground_tank_day','air_copter_mg','operativeinvestigator','house_asian0'}) do
+ defs[i]={id=i,name=name,speed=(i==5 or i==6) and 60 or 0,canFly=i==6}
+ names[name]=defs[i]
+end
+local u,pay,orders,nextID={},0,{},100
+local function add(id,def,team,x,z,built)
+ u[id]={id=id,def=def,team=team,x=x or 100,z=z or 1000,built=built or 1,active=true,rules={}}
+ return u[id]
+end
+local function all() local r={};for id,v in pairs(u) do if not v.dead then r[#r+1]=id end end;table.sort(r);return r end
+local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u[id]~=nil end,
+ GetUnitIsDead=function(id) return not u[id] or u[id].dead end,GetUnitTeam=function(id) return u[id].team end,
+ GetUnitDefID=function(id) return u[id] and u[id].def end,GetAllUnits=all,
+ GetUnitHealth=function(id) if u[id] and not u[id].dead then return 100,100,u[id].stun or 0,0,u[id].built end end,
+ GetUnitIsActive=function(id) return u[id].active end,GetUnitPosition=function(id) return u[id].x,0,u[id].z end,
+ GetUnitRulesParam=function(id,k) return u[id].rules[k] end,SetUnitRulesParam=function(id,k,v) u[id].rules[k]=v end,
+ SetUnitCloak=function(id,v) u[id].cloaked=v end,SetUnitStealth=function(id,v) u[id].stealth=v end,
+ AreTeamsAllied=function(a,b) return a==b end,GetUnitIsBuilding=function(id) return u[id].making end,
+ GetUnitsInCylinder=function(x,z,r) local a={};for _,id in ipairs(all()) do
+  if (u[id].x-x)^2+(u[id].z-z)^2<=r*r then a[#a+1]=id end end;return a end,
+ GetGroundHeight=function() return 0 end,TestMoveOrder=function() return true end,
+ CreateUnit=function(name,x,y,z,facing,team) nextID=nextID+1;add(nextID,names[name].id,team,x,z);return nextID end,
+ GetUnitPieceMap=function() return {attachPoint=1} end,
+ UnitAttach=function(id,payload) u[payload].parent=id end,GetUnitTransporter=function(id) return u[id].parent end,
+ GiveOrderToUnit=function(id,cmd,p) orders[#orders+1]={id=id,cmd=cmd,p=p} end,
+ DestroyUnit=function(id) u[id].dead=true end,
+ AddTeamResource=function(team,res,v) assert(team==2 and res=='energy');pay=pay+v end}
+local G={MaterialEconomy={Side=function(t) return t==2 and 'antagon' or 'protagon' end}}
+local api=dofile('luarules/gadgets/include/smuggler_outposts.lua').New(S,G,{mapSizeX=4000,mapSizeZ=4000},defs,names,{MOVE=10},policy,{[8]=true})
+assert(api.CanCreate(1,99,2,100,1000));assert(not api.CanCreate(1,99,2,2000,2000))
+assert(not api.CanCreate(1,99,1,100,1000));assert(not api.CanCreate(1,99,2,-100,1000))
+assert(not api.CanCreate(2,99,2));assert(api.CanCreate(3,99,2))
+add(10,1,2);api.Track(10,1,2);assert(u[10].cloaked)
+assert(api.CanCreate(2,10,2));u[10].built=.5;assert(not api.CanCreate(2,10,2));u[10].built=1
+add(20,2,2,100,1000,.1);api.Track(20,2,2,10);u[10].making=20
+assert(api.BuildStep(10,2,20,2,.1));assert(not api.BuildStep(11,2,20,2,.1))
+u[10].active=false;assert(not api.BuildStep(10,2,20,2,.1));u[10].active=true
+add(30,8,0,1800,1000)
+api.Frame(15)
+assert(#orders==1 and u[orders[1].id].def==3,'productive batch must send a refugee truck')
+local truck=orders[1].id;assert(orders[1].p[1]==1800 and orders[1].p[3]==1000,'truck not going into city')
+local payload=truck+1;assert(u[payload].parent==truck and u[truck].team==0)
+local before=nextID
+api.Frame(315);assert(nextID==before,'stalled production spawned trucks')
+u[20].built=.4;api.Frame(330);assert(nextID==before+2,'resumed production failed to send traffic')
+u[20].built=1;api.Finish(20,2,2);assert(pay==cfg.batchMaterial)
+api.Finish(20,2,2);assert(pay==cfg.batchMaterial,'duplicate completion paid twice')
+api.Frame(331);assert(u[20].dead)
+-- Foreign or unfinished/captured factories cannot cash free products.
+add(21,2,2);api.Finish(21,2,2);assert(pay==cfg.batchMaterial)
+add(22,2,2,100,1000,.5);api.Track(22,2,2,10);api.Capture(10);u[10].team=1
+assert(not api.BuildStep(10,2,22,2,.1));api.Finish(22,2,1);assert(pay==cfg.batchMaterial)
+u[10].team=2
+-- No reveal from friendly armor, airborne aircraft, or agents.
+add(40,5,2,110,1000);add(41,6,1,120,1000);add(42,7,1,130,1000)
+api.Frame(345);assert(u[10].cloaked and api.Cloak(10))
+add(43,5,0,150,1000);api.Frame(360)
+assert(not u[10].cloaked and u[10].rules.smuggler_revealed==1 and not api.Cloak(10))
+u[43].dead=true;api.Frame(375);assert(not api.Cloak(10),'discovered outpost recloaked')
+-- Destroying the outpost does not magically remove trucks already en route.
+api.Remove(10);assert(not u[truck].dead)
+u[truck].x=1800;api.Frame(390);assert(u[truck].dead and u[payload].dead,'arriving convoy leaked units')
+print('PASS: border and faction placement, paid production, stalls, bounded inbound traffic, one-time payout, captures, military-only discovery and convoy cleanup')
