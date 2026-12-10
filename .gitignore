@@ -108,3 +108,5 @@ __pycache__/
 !units/shared/resourceexchange.lua
 !objects3d/armsdealersmuggleroutpost.dae.lua
 !luaui/configs/material_status.lua
+!luarules/gadgets/gfx_border_blockade.lua
+!luarules/gadgets/include/border_warning_geometry.lua
