@@ -45,3 +45,14 @@ if UnitDefs and UnitDefs["icon_emc"] then
 	UnitDefs["icon_emc"].customparams = UnitDefs["icon_emc"].customparams or {}
 	UnitDefs["icon_emc"].customparams.helptext = "Electronic warfare unit that removes enemy software entities, clears camera deception within 100 elmos and captures hackable surveillance cameras"
 end
+
+-- Native energyMake bypasses Lua resource modifiers. Move the same base
+-- production into controlled per-unit resourcing so blockade income is zero.
+for _, def in pairs(UnitDefs) do
+    local income = tonumber(def.energymake) or 0
+    if income > 0 then
+        def.customparams = def.customparams or {}
+        def.customparams.mosaic_material_income = income
+        def.energymake = 0
+    end
+end

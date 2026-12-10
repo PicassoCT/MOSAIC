@@ -7,7 +7,7 @@ local AntagonSafeHouse = Building:New{
 	MaxSlope 			= 100,
 	explodeAs			= "none",
 	name = "Safehouse",
-	description= " base of operation <recruits Agents/ builds upgrades>",
+	description= " Recruits agents, builds upgrades; emergency money/material exchange at 10:1",
 	buildPic = "antagonsafehouse.png",
 	iconType					= "antagonsafehouse",
 	
@@ -71,7 +71,9 @@ local AntagonSafeHouse = Building:New{
     fireState = 1,
 	
 	buildoptions={
-		"operativeasset",
+		"icon_buy_material",
+        "icon_sell_material",
+        "operativeasset",
 		"operativepropagator",
 		"civilianagent",
 		"truck_western0",

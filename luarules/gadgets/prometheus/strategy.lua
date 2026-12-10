@@ -32,6 +32,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     }
     local morphs=VFS.Include("luarules/configs/side_morph_defs/"..(side=="antagon" and "Antagon" or "Protagon")..".lua")
     local morphOptions=morphs[safe] or {}
+    local materialPolicy=VFS.Include('luarules/configs/material_economy.lua')
     local standoffPolicy=VFS.Include("luarules/configs/eye_for_an_eye.lua")
     local standoffMilitary={}
     for name in pairs(standoffPolicy.mobileMilitary) do
@@ -52,7 +53,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local diagnostics={ticks=0,queued=0,rejected=0,economy="not started",recon="not started",tactics="not started"}
     local nextReport=0
     local home={x=Game.mapSizeX/2,z=Game.mapSizeZ/2}
-    local economicNames={[safe]=true,propagandaserver=true,[assembly]=true}
+    local economicNames={[safe]=true,propagandaserver=true,[assembly]=true,[materialPolicy.smuggler.name]=true}
     for name in pairs(objectivePolicy.infrastructure) do economicNames[name]=true end
     local specialistNames={[operative]=true,operativeasset=true,civilianagent=true,air_copter_scoutlett=true}
     specialistNames[objectivePolicy.transport]=true
@@ -139,7 +140,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
         for id,p in pairs(pending) do
-            if p.house and p.target==safe and alive(id) then
+            if ((p.house and p.target==safe) or p.smuggler) and alive(id) then
                 local current=position(id)
                 if current and p.progressPos and distance(current,p.progressPos)>=64^2 then
                     -- Crossing half a map can exceed the old one-minute order
@@ -271,10 +272,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         return best
     end
+    local function materialCost(def)
+        return (def.energyCost or 0)*(side=='protagon' and materialPolicy.militaryNames[def.name]
+            and materialPolicy.protagonMaterialMultiplier or 1)
+    end
     local function build(id,name,h)
         local def=UnitDefNames[name]
         if not def or not canBuild(id,def.id) or productionBusy(id) then return false end
-        if not afford(def.metalCost,def.energyCost) then diagnostics.economy="waiting: resources for "..name;diagnostics.economyBlocker=diagnostics.economyBlocker or diagnostics.economy;return false end
+        if not afford(def.metalCost,materialCost(def)) then diagnostics.economy="waiting: resources for "..name;diagnostics.economyBlocker=diagnostics.economyBlocker or diagnostics.economy;return false end
         local params={}
         if not definition(id).isFactory then
             if not h then return false end
@@ -283,9 +288,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if send(id,-def.id,params,"produce "..name) then
             pending[id]={target=name,source=definition(id).id,house=h and h.id,pos=h and h.pos,
                 progressPos=h and position(id),
-                containment=h and h.containment,security=h and h.security,expires=frame+1800}
+                containment=h and h.containment,security=h and h.security,smuggler=h and h.smuggler,expires=frame+1800}
             counts[name]=count(name)+1
-            reserve(def.metalCost,def.energyCost)
+            reserve(def.metalCost,materialCost(def))
             diagnostics.economy="building "..name
             return true
         end
@@ -341,9 +346,41 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             productionBusy=productionBusy,build=build,send=send,move=move,risk=risk,funded=afford,
             busy=busy,job=function(id) return orders[id] and orders[id].job end}
     end
+    local function smuggle()
+        if side~='antagon' then return end
+        local cfg=materialPolicy.smuggler
+        if not UnitDefNames[cfg.name] or not UnitDefNames[cfg.product] then return end
+        local factor=Spring.GetTeamRulesParam(teamID,'material_income_factor') or 1
+        if factor==1 then return end
+        if count(cfg.name)==0 then
+            -- Border sites use only terrain, owned builders and visible threats.
+            local best,builder,score
+            local inset=math.min(192,cfg.borderDistance)
+            for _,id in ipairs(owned) do
+                if available(id) and canBuild(id,UnitDefNames[cfg.name].id) and not productionBusy(id) then
+                    local pos=position(id)
+                    for i=1,15 do
+                        for _,p in ipairs({{x=inset,z=Game.mapSizeZ*i/16},{x=Game.mapSizeX-inset,z=Game.mapSizeZ*i/16},
+                            {x=Game.mapSizeX*i/16,z=inset},{x=Game.mapSizeX*i/16,z=Game.mapSizeZ-inset}}) do
+                            local y=Spring.GetGroundHeight(p.x,p.z)
+                            if y>=0 and risk(p,650)<2 and Spring.TestBuildOrder(UnitDefNames[cfg.name].id,p.x,y,p.z,0)>0 then
+                                local d=distance(pos,p)
+                                if not score or d<score then best,builder,score={pos=p,facing=0,smuggler=true},id,d end
+                            end
+                        end
+                    end
+                end
+            end
+            if best then build(builder,cfg.name,best) end
+        end
+        for _,id in ipairs(owned) do
+            if available(id) and definition(id).name==cfg.name and budgetE<2500 then build(id,cfg.product) end
+        end
+    end
     local function economy()
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
+        smuggle()
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,adaptation.tier))
         local wantedUpgrade=launchProgram.Upgrade(count,frame) or count("propagandaserver")<desiredServers and "propagandaserver"
             or (count(assembly)<1+math.floor(adaptation.tier/3) and count("propagandaserver")>=2 and assembly or nil)
@@ -486,19 +523,30 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     if airborne>0 then table.insert(roster,1,"ground_truck_rocket") end
                     for _,name in ipairs(roster) do if count(name)<3+math.floor(adaptation.tier/2) then choices[#choices+1]=name end end
                 end
+                local materialShortfall=budgetE<reserveEnergy
                 for _,name in ipairs(choices) do
                     local def=UnitDefNames[name]
+                    if def and canBuild(id,def.id) and budgetM>=(def.metalCost or 0)+reserveMetal
+                        and budgetE<materialCost(def)+reserveEnergy then materialShortfall=true end
                     local essential=(name==operative and count(operative)<2)
                         or (name=="civilianagent" and count(name)<1)
                         or (name=="air_copter_scoutlett" and count(name)<1)
                     local funded=def and budgetM-(def.metalCost or 0)>=reserveMetal
-                        and budgetE-(def.energyCost or 0)>=reserveEnergy
+                        and budgetE-materialCost(def)>=reserveEnergy
                     if essential or funded then
                         if build(id,name) then
                             if not specialistNames[name] then combatCount=combatCount+1 end
                             break
                         end
                     end
+                end
+                -- Use the mobilization purchase only when material blocks a
+                -- planned job, while preserving the next infrastructure budget.
+                local trade=materialPolicy.trade
+                if side=='protagon' and def.name==safe and materialShortfall
+                    and (Spring.GetTeamRulesParam(teamID,'material_buy_return') or trade.receive)>trade.receive
+                    and budgetM-trade.spend>=reserveMetal and count(trade.buy)==0 then
+                    build(id,trade.buy)
                 end
             end
         end

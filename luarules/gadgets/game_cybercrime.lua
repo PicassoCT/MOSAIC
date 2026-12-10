@@ -198,7 +198,7 @@ function gadget:GameFrame(frame)
                 local bonus, energy = comeback(node.team)
                 if GG.Bank then GG.Bank:TransferToTeam(amount+bonus, node.team, id)
                 else spAddTeamResource(node.team, "metal", amount+bonus) end
-                if energy > 0 then spAddTeamResource(node.team, "energy", energy) end
+                if energy > 0 then spAddTeamResource(node.team, "energy", energy * (GG.MaterialEconomy and GG.MaterialEconomy.Factor(node.team) or 1)) end
                 if bonus > 0 then spSetUnitRulesParam(id, "cybercrime_comeback", bonus, private) end
                 node.paid = (node.paid or 0) + amount+bonus
                 spSetUnitRulesParam(id, "cybercrime_paid", node.paid, private)

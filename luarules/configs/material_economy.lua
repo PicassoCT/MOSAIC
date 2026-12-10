@@ -1,0 +1,23 @@
+-- Engine metal is money; engine energy is material.
+local doctrine = VFS.Include('luarules/configs/eye_for_an_eye.lua')
+local military = {}
+for name in pairs(doctrine.mobileMilitary) do military[name] = true end
+for name in pairs(doctrine.carriedWeapons) do military[name] = true end
+for name in pairs({satelliteanti=true, ground_turret_cm_transport=true,
+    air_copter_scoutlett=true}) do military[name] = true end
+return {
+    militaryNames = military,
+    protagonMaterialMultiplier = 2,
+    protagonEscalationIncomeMultiplier = 2,
+    crisisIncomeMultiplier = 0.1,
+    trade = {spend=1000, receive=100, protagonEscalationReceive=2000, buildTime=30, moneyDeposit=1,
+        buy='icon_buy_material', sell='icon_sell_material'},
+    smuggler = {
+        name='armsdealersmuggleroutpost', product='icon_smuggledmaterial',
+        borderDistance=384, revealRadius=450, health=600,
+        buildMoney=1500, buildTime=30,
+        batchMoney=500, batchMaterial=250, batchTime=30,
+        truckIntervalFrames=10*30, maxTrucks=6, truckLifetimeFrames=180*30,
+        truck='truck_western0', payload='truckpayloadrefugee',
+    },
+}

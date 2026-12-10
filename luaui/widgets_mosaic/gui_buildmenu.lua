@@ -256,6 +256,7 @@ function wrap(str, limit)
 end
 
 local unitBuildPic = {}
+local materialPolicy = VFS.Include("luarules/configs/material_economy.lua")
 local unitEnergyCost = {}
 local unitMetalCost = {}
 local unitGroup = {}
@@ -1251,7 +1252,8 @@ local function drawCell(cellRectID, usedZoom, cellColor, progress, highlightColo
 	-- price
 	if showPrice then
 		--doCircle(x, y, z, radius, sides)
-		font2:Print("\255\245\245\245" .. unitMetalCost[uDefID] .. "\n\255\255\255\000" .. unitEnergyCost[uDefID], cellRects[cellRectID][1] + cellPadding + (cellInnerSize * 0.05), cellRects[cellRectID][2] + cellPadding + (priceFontSize * 1.38), priceFontSize, "o")
+		font2:Print("\255\245\245\245" .. unitMetalCost[uDefID] .. "\n\255\255\255\000" .. (unitEnergyCost[uDefID] * (materialPolicy.militaryNames[UnitDefs[uDefID].name] and
+            (spGetTeamRulesParam(myTeamID, "military_material_multiplier") or 1) or 1)), cellRects[cellRectID][1] + cellPadding + (cellInnerSize * 0.05), cellRects[cellRectID][2] + cellPadding + (priceFontSize * 1.38), priceFontSize, "o")
 	end
 
 	-- debug order value
@@ -1591,7 +1593,13 @@ function widget:DrawScreen()
 							local alt, ctrl, meta, shift = Spring.GetModKeyState()
 							if showTooltip and WG['tooltip'] and not meta then
 								-- when meta: unitstats does the tooltip
-								local text = "\255\215\255\215" .. unitHumanName[uDefID] .. "\n\255\240\240\240" .. unitTooltip[uDefID]
+								local description = unitTooltip[uDefID]
+                                if UnitDefs[uDefID].name == materialPolicy.trade.buy then
+                                    local trade = materialPolicy.trade
+                                    local receive = spGetTeamRulesParam(myTeamID, "material_buy_return") or trade.receive
+                                    description = trade.spend .. " money -> " .. receive .. " material (" .. trade.buildTime .. " seconds). Rate at completion; uses recruitment queue."
+                                end
+                                local text = "\255\215\255\215" .. unitHumanName[uDefID] .. "\n\255\240\240\240" .. description
 								WG['tooltip'].ShowTooltip('buildmenu', text)
 							end
 

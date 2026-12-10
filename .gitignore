@@ -94,3 +94,17 @@ __pycache__/
 !luarules/gadgets/include/raid_exposure.lua
 !objects3d/civilian_stone1.dae.lua
 !objects3d/civilian_stone2.dae.lua
+
+# Crisis economy and border arms smuggling
+!luarules/configs/material_economy.lua
+!luarules/gadgets/game_material_economy.lua
+!luarules/gadgets/include/material_economy.lua
+!luarules/gadgets/game_smuggler_outposts.lua
+!luarules/gadgets/include/smuggler_outposts.lua
+!units/antagon/armsdealersmuggleroutpost.lua
+!units/antagon/smuggledmaterial.lua
+!scripts/armsdealersmuggleroutpostscript.lua
+!scripts/smuggledmaterialscript.lua
+!units/shared/resourceexchange.lua
+!objects3d/armsdealersmuggleroutpost.dae.lua
+!luaui/configs/material_status.lua

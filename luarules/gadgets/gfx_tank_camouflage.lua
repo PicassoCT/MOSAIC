@@ -1,7 +1,7 @@
 function gadget:GetInfo()
     return {
         name = "Tank Canopy Camouflage",
-        desc = "Imperfect pixelated terrain projection on unfolded tank panels",
+        desc = "Imperfect terrain projection on tank panels and smuggler camouflage netting",
         author = "PicassoCT, Codex",
         license = "GPL3",
         layer = -100,
@@ -10,8 +10,12 @@ function gadget:GetInfo()
 end
 
 if gadgetHandler:IsSyncedCode() then return false end
-local tankDef = UnitDefNames.ground_tank_day
-if not tankDef then return false end
+local camouflageProfiles = {}
+for name,prefix in pairs({ground_tank_day='tank_camo_',armsdealersmuggleroutpost='smuggler_camo_'}) do
+    local def=UnitDefNames[name]
+    if def then camouflageProfiles[def.id]={count=prefix..'count',piece=prefix..'piece_'} end
+end
+if not next(camouflageProfiles) then return false end
 
 local shader, terrainTexture
 local uniforms = {}
@@ -106,12 +110,13 @@ function gadget:DrawWorldPreUnit()
     -- Unsynced gadgets may read every unit: both LOS and the non-icon visible
     -- list are required. Do this before allocating or copying any framebuffer.
     for _, unitID in ipairs(spGetVisibleUnits(-1, nil, false) or {}) do
-        if spGetUnitDefID(unitID) == tankDef.id and canDraw(unitID, allyTeam, fullView) then
-            local count = spGetUnitRulesParam(unitID, "tank_camo_count") or 0
+        local profile=camouflageProfiles[spGetUnitDefID(unitID)]
+        if profile and canDraw(unitID, allyTeam, fullView) then
+            local count = spGetUnitRulesParam(unitID, profile.count) or 0
             if count > 0 then
                 local pieces = {}
                 for i = 1, count do
-                    local id = spGetUnitRulesParam(unitID, "tank_camo_piece_" .. i)
+                    local id = spGetUnitRulesParam(unitID, profile.piece .. i)
                     if not id then break end
                     pieces[i] = id
                 end

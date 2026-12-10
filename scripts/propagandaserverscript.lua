@@ -14,24 +14,9 @@ local houseTypeTable = getCultureUnitModelTypes(GameConfig.game.culture,
 
 function script.Create()
     Spring.SetUnitBlocking(unitID, false, false, false)
-    team = Spring.GetUnitTeam(unitID)
-    if not GG.Propgandaservers then GG.Propgandaservers = {} end
-    if not GG.Propgandaservers[team] then GG.Propgandaservers[team] = 0 end
-    GG.Propgandaservers[team] = GG.Propgandaservers[team] + 1
-
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
     StartThread(propagandaLoop)
     StartThread(delayedSpinStart)
-    StartThread(amplifyPropaganda)
-end
-
-function amplifyPropaganda()
-    waitTillComplete(unitID)
-    while true do
-        Spring.AddUnitResource (unitID, "m" ,GG.Propgandaservers[team] ) 
-        Spring.AddUnitResource (unitID, "e" ,GG.Propgandaservers[team] ) 
-        Sleep(1000)
-    end
 end
 
 function delayedSpinStart()
@@ -44,7 +29,6 @@ function delayedSpinStart()
 end
 
 function script.Killed(recentDamage, _)
-    GG.Propgandaservers[team] = math.max(0, GG.Propgandaservers[team] - 1)
     return 1
 end
 

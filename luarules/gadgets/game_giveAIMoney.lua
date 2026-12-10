@@ -28,7 +28,7 @@ if (gadgetHandler:IsSyncedCode()) then
                  nteamID, leader, isDead, isAiTeam, side, allyTeam, incomeMultiplier, customTeamKeys =  spGetTeamInfo(id)
                     if not isDead and isAiTeam then
                         spAddTeamResource (id,"metal", 350)
-                        spAddTeamResource (id,"energy",350)
+                        spAddTeamResource (id,"energy",350 * (GG.MaterialEconomy and GG.MaterialEconomy.Factor(id) or 1))
                     end
             end
         end    

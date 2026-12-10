@@ -43,6 +43,12 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected)
     function api.Register(id, exitIndex)
         if id and exitIndex then refugees[id] = exitIndex end
     end
+    function api.IsBorderGuarded()
+        for _,guard in pairs(guards) do
+            if ownedAlive(guard.id) then return true end
+        end
+        return false
+    end
     function api.IsGuard(id)
         if not id then return false end
         for _,guard in pairs(guards) do if guard.id==id and ownedAlive(id) then return true end end

@@ -6,7 +6,7 @@ local ProtagonSafeHouse =    Building:New{
   buildTime =    15,
   explodeAs =      "none",
   name =    "Safehouse",
-  description =   " base of operation <recruits Agents/ builds upgrades>",
+  description =   "Recruits agents and builds upgrades; favorable material purchases during escalation",
 	buildPic = "protagonsafehouse.png",
 	iconType = "protagonsafehouse",
 
@@ -69,7 +69,9 @@ local ProtagonSafeHouse =    Building:New{
   },
 
   buildoptions =  {
-    "operativeasset",
+    "icon_buy_material",
+        "icon_sell_material",
+        "operativeasset",
     "operativeinvestigator",
     "civilianagent",    
     "truck_western0",

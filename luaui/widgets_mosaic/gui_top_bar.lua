@@ -11,6 +11,9 @@ function widget:GetInfo()
 	}
 end
 
+local materialStatus=VFS.Include('luaui/configs/material_status.lua')
+local spGetTeamRulesParam=Spring.GetTeamRulesParam
+
 local ui_opacity = tonumber(Spring.GetConfigFloat("ui_opacity",0.66) or 0.66)
 
 local fontfile = LUAUI_DIRNAME .. "fonts/" .. Spring.GetConfigString("bar_font", "Poppins-Regular.otf")
@@ -1186,6 +1189,24 @@ function updateAllyTeamOverflowing()
 	end
 end
 
+local function drawMaterialStatus(mx,my)
+    local area=resbarArea.energy
+    if not area then return end
+    local label,text,color=materialStatus(spGetTeamRulesParam(myTeamID,'material_income_reason'))
+    if not label then return end
+    local bottom,top=area[2]-20*widgetScale,area[2]-2*widgetScale
+    glColor(.035,.045,.04,.94)
+    RectRound(area[1],bottom,area[3],top,3*widgetScale)
+    font2:Begin()
+    font2:SetTextColor(unpack(color))
+    font2:Print(label,(area[1]+area[3])/2,bottom+4*widgetScale,11*widgetScale,'oc')
+    font2:SetTextColor(1,1,1,1)
+    font2:End()
+    if WG['tooltip'] and mx>=area[1] and mx<=area[3] and my>=bottom and my<=top then
+        WG['tooltip'].ShowTooltip('material_supply_status',text,area[1],bottom-12*widgetScale)
+    end
+end
+
 function widget:DrawScreen()
 	if chobbyInterface then return end
 
@@ -1253,6 +1274,8 @@ function widget:DrawScreen()
       	glCallList(dlistResbar[res][3])
 		glCallList(dlistResbar[res][2])
 	end
+
+    drawMaterialStatus(x,y)
 
 	if dlistWind1 then
 		glPushMatrix()
@@ -1792,6 +1815,7 @@ function Shutdown()
 	if WG['tooltip'] ~= nil then
 		WG['tooltip'].RemoveTooltip('wind')
 		WG['tooltip'].RemoveTooltip('rejoin')
+        WG['tooltip'].RemoveTooltip('material_supply_status')
 		local res ={'metal', 'energy'} 
 	
 		

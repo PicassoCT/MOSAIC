@@ -515,7 +515,8 @@ function checkFirstUnit()
         med = val
         if val > 0 then
             Spring.AddUnitResource(unitID, "m", val)
-            Spring.AddUnitResource(unitID, "e", val)
+            Spring.AddUnitResource(unitID, "e", val * (GG.MaterialEconomy and
+                GG.MaterialEconomy.Factor(Spring.GetUnitTeam(unitID)) or 1))
         else
             val = math.abs(val)
             Spring.UseUnitResource(unitID, "m", val)

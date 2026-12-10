@@ -57,6 +57,7 @@ local OperativePropagator = Human:New{
 	buildoptions = 
 	{
 		"antagonsafehouse",
+		"armsdealersmuggleroutpost",
 		"checkpoint",
 		"barricade",
 		"brehmerwall",
