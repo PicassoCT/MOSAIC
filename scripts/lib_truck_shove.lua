@@ -89,7 +89,6 @@ return function(id, defID)
                     local targetMass = Spring.GetUnitMass(target) or UnitDefs[Spring.GetUnitDefID(target)].mass
                     local shove = settings.ImpulseSpeed(mass, topSpeed, targetMass or 100)
                     Spring.AddUnitImpulse(target, dx * shove, math.min(0.25, shove * 0.08), dz * shove)
-                    Spring.AddUnitDamage(target, settings.damage, 0, id, -1)
                     targetReady[target] = frame + targetReloadFrames
                     hit = true
                 end

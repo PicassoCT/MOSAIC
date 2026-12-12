@@ -7,7 +7,6 @@ local M = {
     targetReloadTimeMs = 800,
     minimumTravel = 12,
     minimumForwardSpeed = 0.1, -- GetUnitVelocity units/frame
-    damage = 2,
     retainedSpeed = 0.9, -- one 10% horizontal speed loss per successful pulse
     hitNeutralCivilians = false,
     defaultRadius = 30,
