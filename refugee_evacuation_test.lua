@@ -124,8 +124,11 @@ print('PASS: peaceful civilian evacuation coexists with armed/protesting anarchy
 
 -- Protected arrivals must not also trigger the checkpoint's ordinary fee.
 local protected,funding,fees=true,0,0
+VFS={Include=dofile}
 S.GetGameFrame=function() return 100 end
-local env=setmetatable({unitID=11,script={},Spring=S,UnitDefs={},
+local env=setmetatable({unitID=11,script={},Spring=S,UnitDefs={},UnitDefNames=names,
+    VFS={Include=dofile},Cultures={international='international'},
+    getCultureUnitModelTypes=function() return {[3]=true} end,
     GG={DisguiseCivilianFor={},RefugeeEvacuation={IsExit=function() return protected end,
         IsProtected=function() return protected end}},include=function() end,
     getGameConfig=configEnv.getGameConfig,getCivilianTypeTable=function() return {[2]=true} end,

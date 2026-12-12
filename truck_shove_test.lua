@@ -65,11 +65,11 @@ local function harness()
             end
             return ids
         end,
-        AddUnitImpulse=function(id,x,y,z) h.impulses[#h.impulses+1]={id=id,x=x,y=y,z=z,frame=h.frame} end,
-        AddUnitDamage=function(id,damage,paralyze,attacker,weapon)
-            assert(damage==2 and paralyze==0 and attacker==1 and weapon==-1)
+        AddUnitImpulse=function(id,x,y,z)
+            h.impulses[#h.impulses+1]={id=id,x=x,y=y,z=z,frame=h.frame}
             h.hits[#h.hits+1]={id=id,frame=h.frame}
         end,
+        AddUnitDamage=function() error('A truck shove must never deal damage or attribute an attack') end,
         SetUnitVelocity=function(id,x,y,z)
             assert(id==1);near(x,h.vx*.9);near(y,h.vy);near(z,h.vz*.9)
             h.slows[#h.slows+1]=h.frame;h.vx,h.vy,h.vz=x,y,z
@@ -217,7 +217,7 @@ for _,stopCallback in ipairs({false,true}) do
  h.add(2,{y=0,height=100});h.vz=0
  if stopCallback then h.controller.Stop() end
  h.step(3);assert(#h.hits==1,'armed contact was lost when movement stopped')
- h.step(60);assert(#h.hits==1,'stationary truck kept dealing damage')
+ h.step(60);assert(#h.hits==1,'stationary truck kept shoving')
 end
 -- Neither an unarmed start nor prohibited firing can produce the final hit.
 for _,reason in ipairs({'unarmed','holdfire','stunned','transported','restricted','reverse','captured'}) do
