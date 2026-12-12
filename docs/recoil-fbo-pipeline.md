@@ -1,20 +1,36 @@
 # MOSAIC rendering on BAR Recoil
 
-The branch keeps the draw order and the existing shading equations. It changes how LuaUI allocates, binds and reuses framebuffer objects (FBOs) and fixes the sepia pass's scene capture and vertex transform. The biggest recurring costs that can be removed without lowering quality are repeated work in the world lighting resolve and extra full-screen transfers in the GUI.
+LuaUI reuses framebuffer objects (FBOs) while preserving the original draw order. The largest savings come from removing repeated lighting calculations and extra full-screen transfers in the GUI. Location grading and classic sepia share the same screen pass.
 
 ## Switch and measure
 
 **Options → Graphics → MOSAIC FBO pipeline** defaults to on. Change it and use `/luaui reload` or start another game. The switch is local to the client (`MosaicFBO`). The off setting uses separate SSAO passes and a third AO texture, the two original lighting resolves, texture-backed rain rendering and separate GUI copy and presentation draws. Both modes retain the resource cleanup, rain depth binding and GUI mask fixes.
 
-**Options → Graphics → Sepia on this map** and **Sepia peak strength** apply immediately in both modes. The client remembers both settings by full map name, including the version. Last Day of Dubai and Tabula default to off. Other maps default to on. The original daylight curve peaks at 0.75 at noon and reaches zero at 06:00 and 18:00. Setting the peak to zero skips the pass even at noon. Switching the effect off preserves the peak for later.
+**Options → Graphics → Colour grading on this map** applies immediately in both modes. Use **Classic sepia** to switch back to the original filter. Its tooltip names the automatic location grade. **Grading strength at noon** defaults to 0.75. The daylight curve reaches zero at 06:00 and 18:00 and stays off overnight. A zero peak skips the pass all day. Switching the effect off preserves the peak. The client remembers all three settings by full map name, including the version. Last Day of Dubai and Tabula default to off. Other maps default to automatic grading.
 
-To compare on a gaming GPU, use the same replay, time, camera, resolution, graphics preset, driver and VSync setting. Keep the sepia settings identical across runs. Enable `/luaui enablewidget Frame Grapher`. After each reload, reapply any local weather override and allow the 512-frame history to fill before recording mean and p95 frame time. Check the same three cases in both modes.
+To compare on a gaming GPU, use the same replay, time, camera, resolution, graphics preset, driver and VSync setting. Keep the grading settings identical across runs. Enable `/luaui enablewidget Frame Grapher`. After each reload, reapply any local weather override and allow the 512-frame history to fill before recording mean and p95 frame time. Check the same three cases in both modes.
 
 1. Zoom out over a dense city with SSAO enabled. Test each preset. The release target of 25 FPS corresponds to a 40 ms frame.
 2. Zoom down to an illuminated street, use `/Weatherman on`, then `/Weatherman off`. Verify neon, vehicle lights, roofs, reflections and residual runoff through the transition.
 3. Open and close a translucent panel, switch to a full-screen menu, resize and repeat. Check sharp areas outside the mask, viewport edges and the return to gameplay.
 
 Record a GPU capture if a draw count improves but the frame time does not. This change cannot address simulation time or the cost of drawing individual buildings.
+
+## Location grading
+
+The [widget](../luaui/widgets_mosaic/gfx_mapSpecificSepiaShader.lua) calls the same `getCityGeography(Game)` resolver as the city title. A map can specify an exact point in its own `mosaic/location.lua` archive entry.
+
+```lua
+return {country = "Turkey", latitude = 39, longitude = 35}
+```
+
+Coordinates are signed degrees north and east. Either field can be a number or a numeric string. Valid ranges are −90 to 90 and −180 to 180, including zero. Missing or invalid coordinates fall back independently to the named city or the selected country's approximate centre. The resolver uses the [existing deterministic map selection](city-war-ruins.md#city-location-and-metadata) when the archive omits the country. Longitude has no effect on city generation.
+
+On a region-only map, the grade uses a representative point for that region instead of relying on an unrelated procedural country. A custom location with no known coordinates or geographic region gets soft Daylight. A custom location with only a latitude and no longitude fallback blends Sunlit and Steel with Daylight according to distance from the equator. The gameplay placeholder latitude for fictional places is ignored.
+
+The [palette](../luaui/widgets_mosaic/include/location_grading.lua) defines artistic reference points. Mexico samples Ochre, Saudi Arabia samples Amber, Ukraine samples Steel, Thailand samples Jade and the United States samples Sunlit. All points contribute with weights proportional to the inverse fourth power of the straight-line distance between points on the unit sphere. An exact match uses that point's profile. This keeps transitions continuous across the date line. Turkey's example above blends mainly Steel and Amber.
+
+Lua blends shadow tint, highlight tint, contrast and saturation once on widget load. The shader receives those settings at compilation. The location filter softens its effect near black and white and protects strongly saturated colours such as neon. Classic sepia retains its original RGB matrix. Both preserve alpha. They use the existing viewport copy and draw, with no additional framebuffer or pass.
 
 ## Frame ownership
 
@@ -57,6 +73,7 @@ The comparison baseline was MOSAIC [c41b240](https://github.com/PicassoCT/MOSAIC
 - 102 SSAO frame comparisons matched the baseline byte for byte. They covered all presets, 1080p, odd dimensions, nonzero origins, both depth conventions, changed material masks, disabled chaining and rejected R8 targets.
 - 24 GUI comparisons between the two corrected schedules matched at 1080p. Other tested viewports differed by at most one RGBA8 step. Both schedules correct the earlier stencil unbind, so the intended blur can be more visible than on master.
 - In 52 sepia frame checks, 26 active frames each issued one copy and one draw. All 26 inactive frames skipped both and never bound the shader. Colors matched the original sepia formula within one RGBA8 step, alpha was exact and pixels outside offset viewports stayed unchanged. Checks included dawn, dusk, repeated draws of one simulation frame, resize, per-map overrides and zero strength.
+- Location grading checks covered all 205 place names, 16,471 sampled coordinates, per-map settings and mode changes. Across 132 offscreen frames, all 99 active draws matched the reference formula within one RGBA8 step and all 33 zero-strength frames skipped rendering. The geography and city ruin regression suites passed.
 - The rain lifecycle checks covered dry and wet startup, retained wetness, viewport changes, allocation failures and shutdown. Of 23 rain-related EGL scripts, 21 passed. Two also failed on the unchanged baseline. `rain_cliff_runoff_gpu.py` calls the missing `terrainCliffChart` function and `rain_network_gpu.py` reports relief on a flat film. Rain GLSL was unchanged.
 
 ## Sources inspected

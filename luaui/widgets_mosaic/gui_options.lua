@@ -1934,11 +1934,15 @@ function init()
 		 onchange = function(i, value) saveOptionValue('Darken map', 'darkenmap', 'setDarkenFeatures', {'darkenFeatures'}, value) end,
 		},
 
-		{id="sepiamap", group="gfx", basic=true, name="Sepia on this map", type="bool", value=false,
-		 description="Apply a warm daylight tint. This setting is saved separately for each map.",
+		{id="sepiamap", group="gfx", basic=true, name="Colour grading on this map", type="bool", value=false,
+		 description="Use a daylight colour grade based on the city's location. Settings are saved separately for each map.",
 		 onchange=function(i, value) if WG.sepia then WG.sepia.setEnabled(value) end end,
 		},
-		{id="sepiastrength", group="gfx", basic=true, name=widgetOptionColor.."   Sepia peak strength", type="slider", min=0, max=1, step=0.05, value=0.75,
+		{id="sepiaclassic", group="gfx", basic=true, name=widgetOptionColor.."   Classic sepia", type="bool", value=false,
+		 description="Override the location grade with the original sepia filter on this map.",
+		 onchange=function(i, value) if WG.sepia then WG.sepia.setClassic(value) end end,
+		},
+		{id="sepiastrength", group="gfx", basic=true, name=widgetOptionColor.."   Grading strength at noon", type="slider", min=0, max=1, step=0.05, value=0.75,
 		 description="Set the noon strength for this map. The tint fades to zero at dawn and dusk. Zero skips the effect all day.",
 		 onchange=function(i, value) if WG.sepia then WG.sepia.setStrength(value) end end,
 		},
@@ -3751,9 +3755,13 @@ function init()
 
 	if WG.sepia then
 		options[getOptionByID('sepiamap')].value = WG.sepia.getEnabled()
+		local classic = options[getOptionByID('sepiaclassic')]
+		classic.value = WG.sepia.getClassic()
+		classic.description = classic.description .. "\n\nThis location uses " .. WG.sepia.getGradeName() .. "."
 		options[getOptionByID('sepiastrength')].value = WG.sepia.getStrength()
 	else
 		options[getOptionByID('sepiamap')] = nil
+		options[getOptionByID('sepiaclassic')] = nil
 		options[getOptionByID('sepiastrength')] = nil
 	end
 

@@ -1,7 +1,7 @@
 function widget:GetInfo()
     return {
         name = "Sepia Shader Filter",
-        desc = "provides maps with a sepia tone colour grading shader",
+        desc = "Daylight colour grading by city location, with optional classic sepia",
         author = "ChatGPT",
         date = "2025-06-28",
         license = "MIT",
@@ -10,9 +10,15 @@ function widget:GetInfo()
     }
 end
 
-local geography = VFS.Include("scripts/lib_city_geography.lua")
+-- Share the location widget's map metadata and deterministic city selection.
+-- Load only the config helpers, without initializing synced game state.
+local MosaicConfig = VFS.Include("scripts/lib_mosaic.lua",
+    setmetatable({MOSAIC_CONFIG_ONLY = true}, {__index = getfenv and getfenv(1) or _ENV}))
+local location = MosaicConfig.getCityGeography(Game)
+local grading = VFS.Include("luaui/widgets_mosaic/include/location_grading.lua")
+local grade = grading.Resolve(location)
 local mapKey = Game.mapName:lower()
-local defaultEnabled = not geography.IsDubaiMap(mapKey) and not mapKey:find("tabula", 1, true)
+local defaultEnabled = not location.isDubaiMap and not mapKey:find("tabula", 1, true)
 
 local defaultStrength = 0.75
 local dayLength = 28800
@@ -38,17 +44,24 @@ local glDepthMask = gl.DepthMask
 local glCulling = gl.Culling
 local attribMask = GL.ENABLE_BIT + GL.DEPTH_BUFFER_BIT + GL.TEXTURE_BIT + GL.CURRENT_BIT
 local sepiaShader, sepiaUniformIntensity, sceneTexture
+local classicUniform, lastClassic
 local vsx, vsy, vpx, vpy
 local allocationFailed = false
 
 -- Keep the controls available even when the map defaults to off.
-local enabledByMap, strengthByMap = {}, {}
-local enabled, strength = defaultEnabled, defaultStrength
+local enabledByMap, strengthByMap, classicByMap = {}, {}, {}
+local enabled, strength, classic = defaultEnabled, defaultStrength, false
 local function clampStrength(value)
     return math.max(0, math.min(1, value))
 end
 
 local sepia = {
+    getGradeName = function() return grade.name end,
+    getClassic = function() return classic end,
+    setClassic = function(value)
+        classic = value == true
+        classicByMap[mapKey] = classic
+    end,
     getEnabled = function() return enabled end,
     setEnabled = function(value)
         enabled = value == true
@@ -62,12 +75,14 @@ local sepia = {
 }
 
 function widget:GetConfigData()
-    return { enabledByMap = enabledByMap, strengthByMap = strengthByMap }
+    return { enabledByMap = enabledByMap, strengthByMap = strengthByMap, classicByMap = classicByMap }
 end
 
 function widget:SetConfigData(data)
     enabledByMap = data.enabledByMap or {}
     strengthByMap = data.strengthByMap or {}
+    classicByMap = data.classicByMap or {}
+    classic = classicByMap[mapKey] == true
     enabled = enabledByMap[mapKey]
     if enabled == nil then enabled = defaultEnabled end
     strength = clampStrength(strengthByMap[mapKey] or defaultStrength)
@@ -78,21 +93,35 @@ local function CreateSepiaShader()
         fragment = [[
             uniform sampler2D tex0;
             uniform float intensity;
+            uniform float classicSepia;
+            uniform vec3 shadowTint;
+            uniform vec3 highlightTint;
+            uniform float saturation;
+            uniform float contrast;
+
+            vec3 sepia(vec3 rgb) {
+                return vec3(
+                    dot(rgb, vec3(0.393, 0.769, 0.189)),
+                    dot(rgb, vec3(0.349, 0.686, 0.168)),
+                    dot(rgb, vec3(0.272, 0.534, 0.131))
+                );
+            }
+
+            vec3 locationGrade(vec3 rgb) {
+                float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+                vec3 tint = mix(shadowTint, highlightTint, smoothstep(0.1, 0.82, luma));
+                vec3 adjustment = tint + (rgb - luma) * (saturation - 1.0)
+                    + (luma - 0.5) * (contrast - 1.0);
+                // Leave black, white and high-chroma signals such as neon alone.
+                float chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
+                float mask = 4.0 * luma * (1.0 - luma) * (1.0 - smoothstep(0.35, 0.72, chroma));
+                return clamp(rgb + mask * adjustment, 0.0, 1.0);
+            }
+
             void main() {
                 vec4 color = texture2D(tex0, gl_TexCoord[0].st);
-
-                float r = color.r;
-                float g = color.g;
-                float b = color.b;
-
-                vec3 sepia = vec3(
-                    dot(vec3(r, g, b), vec3(0.393, 0.769, 0.189)),
-                    dot(vec3(r, g, b), vec3(0.349, 0.686, 0.168)),
-                    dot(vec3(r, g, b), vec3(0.272, 0.534, 0.131))
-                );
-
-                vec3 finalColor = mix(color.rgb, sepia, intensity);
-                gl_FragColor = vec4(finalColor, color.a);
+                vec3 graded = classicSepia > 0.5 ? sepia(color.rgb) : locationGrade(color.rgb);
+                gl_FragColor = vec4(mix(color.rgb, graded, intensity), color.a);
             }
         ]],
         vertex = [[
@@ -105,7 +134,10 @@ local function CreateSepiaShader()
             tex0 = 0,
         },
         uniformFloat = {
-            intensity = 0.0
+            shadowTint = grade.shadows,
+            highlightTint = grade.highlights,
+            contrast = grade.contrast,
+            saturation = grade.saturation,
         }
     })
 
@@ -146,6 +178,7 @@ local function prepareScene()
             return false
         end
         sepiaUniformIntensity = gl.GetUniformLocation(sepiaShader, "intensity")
+        classicUniform = gl.GetUniformLocation(sepiaShader, "classicSepia")
     end
     sceneTexture = gl.CreateTexture(vsx, vsy, {
         format = GL.RGBA8,
@@ -185,6 +218,10 @@ function widget:DrawScreenEffects()
     glDepthMask(false)
     glCulling(false)
     glUseShader(sepiaShader)
+    if lastClassic ~= classic then
+        glUniform(classicUniform, classic and 1 or 0)
+        lastClassic = classic
+    end
     glUniform(sepiaUniformIntensity, intensity)
     glTexture(0, sceneTexture)
     glTexRect(0, 0, vsx, vsy, 0, 0, 1, 1)
