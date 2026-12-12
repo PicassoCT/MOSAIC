@@ -21,13 +21,13 @@ return lowerkeys({armsdealersmuggleroutpost=Building:New{
         helptext='Build within '..cfg.borderDistance..' of a map border. Each '..cfg.batchTime..
             '-second batch costs '..cfg.batchMoney..' money and yields '..cfg.batchMaterial..
             ' material. Refugee trucks leave during production. Enemy ground military within '..cfg.revealRadius..
-            ' reveals this fragile outpost permanently. Four machine guns and one RPG defend it.'},
+            ' reveals this fragile outpost permanently. Four machine guns and one mortar defend it.'},
     weapons={
         {name='heavymachinegun',onlyTargetCategory='GROUND BUILDING'},
         {name='heavymachinegun',onlyTargetCategory='GROUND BUILDING'},
         {name='heavymachinegun',onlyTargetCategory='GROUND BUILDING'},
         {name='heavymachinegun',onlyTargetCategory='GROUND BUILDING'},
-        {name='rpg7',onlyTargetCategory='GROUND BUILDING'},
+        {name='mortar',onlyTargetCategory='GROUND BUILDING'},
     },
     category='GROUND BUILDING',
 }})

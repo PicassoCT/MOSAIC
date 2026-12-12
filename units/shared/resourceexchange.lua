@@ -9,11 +9,13 @@ local product=Abstract:New{
 }
 return lowerkeys({
     [cfg.buy]=product:New{
+        buildPic='buy_material.png',
         name='Buy material', description=cfg.spend..' money → '..cfg.receive..' material; Protagon escalation: '..cfg.protagonEscalationReceive..' material',
         buildCostMetal=cfg.spend, buildCostEnergy=0,
         customparams={helptext='Safehouse exchange, '..cfg.buildTime..' seconds. Paid during production; the rate at completion determines the payout. Protagon receives '..cfg.protagonEscalationReceive..' material during escalation or a standoff, otherwise '..cfg.receive..'. Uses the recruitment queue.'},
     },
     [cfg.sell]=product:New{
+        buildPic='sell_material.png',
         name='Sell material', description=cfg.spend..' material → '..cfg.receive..' money ('..cfg.buildTime..' seconds)',
         -- Spring requires at least one money for every build. Return that
         -- deposit with the proceeds, so the net conversion remains 10:1.

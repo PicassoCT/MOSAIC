@@ -1,7 +1,7 @@
 local cfg=VFS.Include('luarules/configs/material_economy.lua').smuggler
 return lowerkeys({[cfg.product]=Abstract:New{
     name='Smuggled material', description=cfg.batchMoney..' money → '..cfg.batchMaterial..' material',
-    buildPic='placeholder.png', iconType='placeholder',
+    buildPic='smuggled_material.png', iconType='placeholder',
     objectName='DeadDrop.dae', script='smuggledmaterialscript.lua',
     buildCostMetal=cfg.batchMoney, buildCostEnergy=0, buildTime=cfg.batchTime,
     maxDamage=100, mass=1, corpse='', explodeAs='none',
