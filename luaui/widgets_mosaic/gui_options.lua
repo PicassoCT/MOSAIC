@@ -1646,7 +1646,7 @@ function applyOptionValue(i, skipRedrawWindow)
 	end
 	assert(options[i])
 	assert(options[i].onchange)
-	assert(options[i].value)
+	assert(options[i].value ~= nil)
 	if options[i].onchange then
 		options[i].onchange(i, options[i].value)
 	end
@@ -1932,6 +1932,15 @@ function init()
 		{id="darkenmap_darkenfeatures", group="gfx", name=widgetOptionColor.."   darken features", type="bool", value=false, description='Darkens features (trees, wrecks, ect..) along with darken map slider above\n\nNOTE: Can be CPU intensive: it cycles through all visible features \nand renders them another time.',
 		 onload = function(i) end,
 		 onchange = function(i, value) saveOptionValue('Darken map', 'darkenmap', 'setDarkenFeatures', {'darkenFeatures'}, value) end,
+		},
+
+		{id="sepiamap", group="gfx", basic=true, name="Sepia on this map", type="bool", value=false,
+		 description="Apply a warm daylight tint. This setting is saved separately for each map.",
+		 onchange=function(i, value) if WG.sepia then WG.sepia.setEnabled(value) end end,
+		},
+		{id="sepiastrength", group="gfx", basic=true, name=widgetOptionColor.."   Sepia peak strength", type="slider", min=0, max=1, step=0.05, value=0.75,
+		 description="Set the noon strength for this map. The tint fades to zero at dawn and dusk. Zero skips the effect all day.",
+		 onchange=function(i, value) if WG.sepia then WG.sepia.setStrength(value) end end,
 		},
 
 		{id="mosaicfbo", group="gfx", basic=true, name="MOSAIC FBO pipeline", type="bool",
@@ -3738,6 +3747,14 @@ function init()
 
 	if WG['snow'] ~= nil and WG['snow'].getSnowMap ~= nil then
 		options[getOptionByID('snowmap')].value = WG['snow'].getSnowMap()
+	end
+
+	if WG.sepia then
+		options[getOptionByID('sepiamap')].value = WG.sepia.getEnabled()
+		options[getOptionByID('sepiastrength')].value = WG.sepia.getStrength()
+	else
+		options[getOptionByID('sepiamap')] = nil
+		options[getOptionByID('sepiastrength')] = nil
 	end
 
 	if (WG['darkenmap'] == nil) then

@@ -1,12 +1,14 @@
 # MOSAIC rendering on BAR Recoil
 
-The branch keeps the existing GLSL and draw order. It changes how LuaUI allocates, binds and reuses framebuffer objects (FBOs). The biggest recurring costs that can be removed without lowering quality are repeated work in the world lighting resolve and extra full-screen transfers in the GUI.
+The branch keeps the draw order and the existing shading equations. It changes how LuaUI allocates, binds and reuses framebuffer objects (FBOs) and fixes the sepia pass's scene capture and vertex transform. The biggest recurring costs that can be removed without lowering quality are repeated work in the world lighting resolve and extra full-screen transfers in the GUI.
 
 ## Switch and measure
 
 **Options → Graphics → MOSAIC FBO pipeline** defaults to on. Change it and use `/luaui reload` or start another game. The switch is local to the client (`MosaicFBO`). The off setting uses separate SSAO passes and a third AO texture, the two original lighting resolves, texture-backed rain rendering and separate GUI copy and presentation draws. Both modes retain the resource cleanup, rain depth binding and GUI mask fixes.
 
-To compare on a gaming GPU, use the same replay, time, camera, resolution, graphics preset, driver and VSync setting. Enable `/luaui enablewidget Frame Grapher`. After each reload, reapply any local weather override and allow the 512-frame history to fill before recording mean and p95 frame time. Check the same three cases in both modes.
+**Options → Graphics → Sepia on this map** and **Sepia peak strength** apply immediately in both modes. The client remembers both settings by full map name, including the version. Last Day of Dubai and Tabula default to off. Other maps default to on. The original daylight curve peaks at 0.75 at noon and reaches zero at 06:00 and 18:00. Setting the peak to zero skips the pass even at noon. Switching the effect off preserves the peak for later.
+
+To compare on a gaming GPU, use the same replay, time, camera, resolution, graphics preset, driver and VSync setting. Keep the sepia settings identical across runs. Enable `/luaui enablewidget Frame Grapher`. After each reload, reapply any local weather override and allow the 512-frame history to fill before recording mean and p95 frame time. Check the same three cases in both modes.
 
 1. Zoom out over a dense city with SSAO enabled. Test each preset. The release target of 25 FPS corresponds to a 40 ms frame.
 2. Zoom down to an illuminated street, use `/Weatherman on`, then `/Weatherman off`. Verify neon, vehicle lights, roofs, reflections and residual runoff through the transition.
@@ -34,6 +36,7 @@ BAR's screen-copy manager can share a snapshot until a writer invalidates it. A 
 | Neon | Two identical world resolves at intensity 1. Four cascades and two resolves take 12 binds. | Preview and scene borrow the same result at unit intensity. Four cascades plus one resolve take 6 binds. A non-unit intensity still produces a separate scaled result. A different scene height band keeps its own output. |
 | Rain | Two initial allocations of five textures and unused normal targets that survived resize. Scene copies overwrote the model depth binding. | No full-screen targets while dry. Only color, combined depth and the half-float canvas while wet. Copy before binding the separate model and map inputs. |
 | GUI blur | One identity draw, four filter draws and one presentation draw at the default strength. | Capture directly into the first blur texture, alternate two targets and write the final filter to the caller. Four draws and 4 binds instead of six draws and 10 binds, excluding mask regeneration. Keep the correct mask bound through both pairs. |
+| Sepia | The texture had no FBO, so Recoil skipped the render callback. The widget never copied the scene. The vertex shader treated pixel coordinates as clip coordinates and the widget still submitted the quad at zero strength. | When active, copy the current viewport once and draw one full-screen quad using the screen projection. When disabled or at zero influence, release the snapshot and skip all copies, shader binds and draws. The corrected active effect adds a real scene copy compared with the broken path. |
 
 At 1920 × 1080 the SSAO texture formats and reuse remove about 6.8 MiB on low and 13.8 MiB on high. A default neon resolve saves 2 MiB of RGBA16F storage and 262,144 fragment invocations per refresh. GUI blur saves a 7.9 MiB RGBA8 texture when active. These are nominal texture payloads. Allocator padding, driver compression and actual VRAM consumption vary.
 
@@ -46,6 +49,7 @@ The comparison baseline was MOSAIC [c41b240](https://github.com/PicassoCT/MOSAIC
 - The production radiance shaders produced identical readbacks for all four cascade textures and their resolves with synthetic emission, a narrow occluder, gains of 1 and 0.375, and a separate scene solve. A 1024 × 1024 emission field and 512 × 512 occupancy field were used. Over 12 warmed, alternating trials per version, the median time for four cascades and the default resolve work, including a GPU completion wait, went from 84.2 ms to 64.7 ms on the software renderer. This measures a single atlas update. It cannot predict whole-game FPS.
 - 102 SSAO frame comparisons matched the baseline byte for byte. They covered all presets, 1080p, odd dimensions, nonzero origins, both depth conventions, changed material masks, disabled chaining and rejected R8 targets.
 - 24 GUI comparisons between the two corrected schedules matched at 1080p. Other tested viewports differed by at most one RGBA8 step. Both schedules correct the earlier stencil unbind, so the intended blur can be more visible than on master.
+- In 52 sepia frame checks, 26 active frames each issued one copy and one draw. All 26 inactive frames skipped both and never bound the shader. Colors matched the original sepia formula within one RGBA8 step, alpha was exact and pixels outside offset viewports stayed unchanged. Checks included dawn, dusk, repeated draws of one simulation frame, resize, per-map overrides and zero strength.
 - The rain lifecycle checks covered dry and wet startup, retained wetness, viewport changes, allocation failures and shutdown. Of 23 rain-related EGL scripts, 21 passed. Two also failed on the unchanged baseline. `rain_cliff_runoff_gpu.py` calls the missing `terrainCliffChart` function and `rain_network_gpu.py` reports relief on a flat film. Rain GLSL was unchanged.
 
 ## Sources inspected

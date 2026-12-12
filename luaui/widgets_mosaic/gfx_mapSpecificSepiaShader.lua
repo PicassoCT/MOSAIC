@@ -7,38 +7,71 @@ function widget:GetInfo()
         license = "MIT",
         layer = 0,
         enabled = true,
-
     }
 end
 
--- CONFIGURATION
-local TARGET_MAPS = {"lastdayofdubai", "tabula"}
-local DAYLENGTH             = 28800
-local morningOffset = (DAYLENGTH / 2)
-local function getDayTime()
-    local Frame = (Spring.GetGameFrame() + morningOffset) % DAYLENGTH
-    local percent = Frame / DAYLENGTH
-    local hours = math.floor((Frame / DAYLENGTH) * 24)
-    local minutes = math.ceil((((Frame / DAYLENGTH) * 24) - hours) * 60)
-    local seconds = 60 - ((24 * 60 * 60 - (hours * 60 * 60) - (minutes * 60)) % 60)
-    return hours, minutes, seconds, percent
-end
+local geography = VFS.Include("scripts/lib_city_geography.lua")
+local mapKey = Game.mapName:lower()
+local defaultEnabled = not geography.IsDubaiMap(mapKey) and not mapKey:find("tabula", 1, true)
 
--- Shader variables
-local sepiaShader
-local sepiaRenderTexture = nil
-
+local defaultStrength = 0.75
+local dayLength = 28800
+local sunrise = dayLength / 4
+local sunset = 3 * sunrise
+local radiansPerFrame = 2 * math.pi / dayLength
+local spGetGameFrame = Spring.GetGameFrame
+local spGetViewGeometry = Spring.GetViewGeometry
+local mathSin = math.sin
 local glCreateShader = gl.CreateShader
 local glUseShader = gl.UseShader
 local glDeleteShader = gl.DeleteShader
 local glTexture = gl.Texture
 local glTexRect = gl.TexRect
-local glRenderToTexture = gl.RenderToTexture
+local glCopyToTexture = gl.CopyToTexture
 local glUniform = gl.Uniform
-local sepiaMax = 0.75
-local sepiaUniformIntensity
-local sepiaIntensity = sepiaMax -- change this dynamically as needed (0.0 to 1.0)
-local vsx,vsy
+local glPushAttrib = gl.PushAttrib
+local glPopAttrib = gl.PopAttrib
+local glBlending = gl.Blending
+local glAlphaTest = gl.AlphaTest
+local glDepthTest = gl.DepthTest
+local glDepthMask = gl.DepthMask
+local glCulling = gl.Culling
+local attribMask = GL.ENABLE_BIT + GL.DEPTH_BUFFER_BIT + GL.TEXTURE_BIT + GL.CURRENT_BIT
+local sepiaShader, sepiaUniformIntensity, sceneTexture
+local vsx, vsy, vpx, vpy
+local allocationFailed = false
+
+-- Keep the controls available even when the map defaults to off.
+local enabledByMap, strengthByMap = {}, {}
+local enabled, strength = defaultEnabled, defaultStrength
+local function clampStrength(value)
+    return math.max(0, math.min(1, value))
+end
+
+local sepia = {
+    getEnabled = function() return enabled end,
+    setEnabled = function(value)
+        enabled = value == true
+        enabledByMap[mapKey] = enabled
+    end,
+    getStrength = function() return strength end,
+    setStrength = function(value)
+        strength = clampStrength(value)
+        strengthByMap[mapKey] = strength
+    end,
+}
+
+function widget:GetConfigData()
+    return { enabledByMap = enabledByMap, strengthByMap = strengthByMap }
+end
+
+function widget:SetConfigData(data)
+    enabledByMap = data.enabledByMap or {}
+    strengthByMap = data.strengthByMap or {}
+    enabled = enabledByMap[mapKey]
+    if enabled == nil then enabled = defaultEnabled end
+    strength = clampStrength(strengthByMap[mapKey] or defaultStrength)
+end
 
 local function CreateSepiaShader()
     local shader = glCreateShader({
@@ -64,7 +97,7 @@ local function CreateSepiaShader()
         ]],
         vertex = [[
             void main() {
-                gl_Position = gl_Vertex;
+                gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
                 gl_TexCoord[0] = gl_MultiTexCoord0;
             }
         ]],
@@ -79,84 +112,83 @@ local function CreateSepiaShader()
     return shader
 end
 
+local function releaseScene()
+    if sceneTexture then
+        gl.DeleteTexture(sceneTexture)
+        sceneTexture = nil
+    end
+end
 
 function widget:ViewResize()
-    vsx, vsy = gl.GetViewSizes()
-    sepiaRenderTexture =
-        gl.CreateTexture(
-        vsx,
-        vsy,
-        {
-        min_filter = GL.LINEAR, 
-        mag_filter = GL.LINEAR,
-        wrap_s = GL.CLAMP_TO_EDGE, 
-        wrap_t = GL.CLAMP_TO_EDGE,
-        }
-    )
-
-    sepiaUniformIntensity = gl.GetUniformLocation(sepiaShader, "intensity")
+    releaseScene()
+    vsx, vsy, vpx, vpy = spGetViewGeometry()
+    allocationFailed = false
 end
 
 function widget:Initialize()
-    vsx, vsy = gl.GetViewSizes()
-    local boolWidgetActive = false
-    for i=1, #TARGET_MAPS do
-        local mapNameToSearch = string.lower(Game.mapName)
-        local keyword =  TARGET_MAPS[i]
-        if string.find(mapNameToSearch, keyword) then
-            boolWidgetActive = true           
-        end
-    end
-    
-    if boolWidgetActive  then
-        Spring.Echo("Sepia shader is not active")
-        widgetHandler:RemoveWidget(self)
-        return
-    else
-        Spring.Echo("Sepia shader is active")
-    end
-
-    sepiaShader = CreateSepiaShader()
-    if not sepiaShader then
-        Spring.Echo("Sepia shader compilation failed.")
-        Spring.Echo(gl.GetShaderLog())
-        widgetHandler:RemoveWidget(self)
-        return
-    end
-    widget:ViewResize() 
+    WG.sepia = sepia
+    self:ViewResize()
 end
 
-
 function widget:Shutdown()
+    if WG.sepia == sepia then WG.sepia = nil end
+    releaseScene()
     if sepiaShader then glDeleteShader(sepiaShader) end
 end
 
-function widget:Update(dt)
-    local hours,minutes, seconds, percent = getDayTime()
-    if percent >= 0.25 and percent <= 0.75 then
-        sepiaIntensity= math.sin((percent -0.25)* 2 *math.pi)*sepiaMax
-    else
-        sepiaIntensity = 0.0
+local function prepareScene()
+    if allocationFailed or vsx <= 0 or vsy <= 0 then return false end
+    if not sepiaShader then
+        sepiaShader = CreateSepiaShader()
+        if not sepiaShader then
+            Spring.Echo("Sepia shader compilation failed", gl.GetShaderLog())
+            allocationFailed = true
+            return false
+        end
+        sepiaUniformIntensity = gl.GetUniformLocation(sepiaShader, "intensity")
     end
+    sceneTexture = gl.CreateTexture(vsx, vsy, {
+        format = GL.RGBA8,
+        min_filter = GL.NEAREST, mag_filter = GL.NEAREST,
+        wrap_s = GL.CLAMP_TO_EDGE, wrap_t = GL.CLAMP_TO_EDGE,
+    })
+    if not sceneTexture then
+        Spring.Echo("Sepia could not allocate a scene texture. Retrying on resize.")
+        allocationFailed = true
+        return false
+    end
+    return true
 end
 
-local function renderToTextureFunc()
-    glTexRect(-1, -1, 1, 1, 0, 0, 1, 1)
+local function getIntensity()
+    if not enabled or strength <= 0 then return 0 end
+    local phase = (spGetGameFrame() + dayLength / 2) % dayLength
+    -- Exact endpoints avoid a nearly-zero but still active draw at sunset.
+    if phase <= sunrise or phase >= sunset then return 0 end
+    return strength * mathSin((phase - sunrise) * radiansPerFrame)
 end
 
 function widget:DrawScreenEffects()
-    glUseShader(sepiaShader)
-    if sepiaUniformIntensity then
-        glUniform(sepiaUniformIntensity, sepiaIntensity)
+    local intensity = getIntensity()
+    if intensity <= 0 then
+        releaseScene()
+        return
     end
-    if sepiaRenderTexture then
-        glRenderToTexture(sepiaRenderTexture, renderToTextureFunc)
-        glTexture(0, sepiaRenderTexture)
-        glTexRect(0, vsy, vsx, 0)
-    end    
+    if not sceneTexture and not prepareScene() then return end
+
+    -- Read the current viewport once, then grade directly into the caller's target.
+    glPushAttrib(attribMask)
+    glCopyToTexture(sceneTexture, 0, 0, vpx, vpy, vsx, vsy)
+    glBlending(false)
+    glAlphaTest(false)
+    glDepthTest(false)
+    glDepthMask(false)
+    glCulling(false)
+    glUseShader(sepiaShader)
+    glUniform(sepiaUniformIntensity, intensity)
+    glTexture(0, sceneTexture)
+    glTexRect(0, 0, vsx, vsy, 0, 0, 1, 1)
     glTexture(0, false)
     glUseShader(0)
+    glPopAttrib()
 end
-
-
-
