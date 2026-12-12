@@ -22,6 +22,8 @@ return function(reason)
             ' material; '..t.buildTime..' seconds).\nPropagator: build an Arms Dealer / Smuggler Outpost within '..
             s.borderDistance..' of the map border. Queue batches of '..s.batchMoney..' money for '..s.batchMaterial..
             ' material; '..s.batchTime..' seconds.\nThese paid conversions still work during restrictions.'
+        text=text..'\nAntagon checkpoints confiscate nearby Gaia civilian truck cargo during crises, blockades and standoffs: '..
+            policy.checkpointConfiscation.materialPerPayload..' material per load. The cargo disappears; the truck survives.'
     end
     return entry[1],text,entry[3]
 end

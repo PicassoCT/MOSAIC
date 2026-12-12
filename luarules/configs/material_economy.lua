@@ -10,6 +10,15 @@ return {
     protagonMaterialMultiplier = 2,
     protagonEscalationIncomeMultiplier = 2,
     crisisIncomeMultiplier = 0.1,
+    checkpointConfiscation = {
+        materialPerPayload = 100,
+        restrictions = {crisis=true, blockade=true, standoff=true},
+        -- Cargo bodies and their attached baggage; never operatives, weapons
+        -- or strategic warheads. Carrier eligibility uses the civilian pool.
+        payloadNames = {truckpayload=true, truckpayloadservice=true,
+            truckpayloadparade=true, truckpayloadrefugee=true,
+            truckpayloadfortnox=true, civilianloot=true},
+    },
     trade = {spend=1000, receive=100, protagonEscalationReceive=2000, buildTime=30, moneyDeposit=1,
         buy='icon_buy_material', sell='icon_sell_material'},
     smuggler = {

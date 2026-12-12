@@ -125,3 +125,4 @@ __pycache__/
 !units/antagon/launcherdecoy.lua
 !scripts/launcherdecoyscript.lua
 !scripts/lib_launcher_decoy_crash.lua
+!scripts/lib_checkpoint_confiscation.lua

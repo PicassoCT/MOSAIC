@@ -1,6 +1,8 @@
 include "createCorpse.lua"
 include "lib_UnitScript.lua"
 include "lib_mosaic.lua"
+local newConfiscator = VFS.Include('scripts/lib_checkpoint_confiscation.lua')
+local confiscationPolicy = VFS.Include('luarules/configs/material_economy.lua').checkpointConfiscation
 --Changes within this file are not displayed
 TablesOfPiecesGroups = {}
 function script.HitByWeapon(x, z, weaponDefID, damage)
@@ -52,6 +54,9 @@ function revelioThread()
 	local cachedNonInterest={}
 	local gameConfig = getGameConfig()
 	local civilianTypeTable = getCivilianTypeTable(UnitDefs)
+	local confiscator = newConfiscator(Spring, GG, UnitDefNames, unitID,
+		getCultureUnitModelTypes(Cultures.international, 'truck', UnitDefs),
+		confiscationPolicy, gameConfig.police.checkpoints.revealRange)
 
 	local gaiaTeamID = Spring.GetGaiaTeamID()
 	local houseTypeTable = getHouseTypeTable(UnitDefs, getCultureName())
@@ -61,13 +66,23 @@ function revelioThread()
 
 	while true do
 			if boolActive == true then
+			local owner = spGetUnitTeam(unitID)
+			if owner ~= myTeamID then myTeamID = owner; cachedNonInterest = {} end
+			local confiscating = confiscator.Active()
 			local evacuationExit = GG.RefugeeEvacuation and GG.RefugeeEvacuation.IsExit(unitID)
 			foreach(
 				 getAllNearUnit(unitID, gameConfig.police.checkpoints.revealRange),
 				 function(id)
 				 	if id == unitID then return end
+					-- Cargo inspection is independent of the ordinary fee budget
+					-- and its cache, so crisis onset takes effect immediately.
+					if confiscating and confiscator.Take(id) > 0 then
+						StartThread(hideShowLamps, 'bad')
+						cachedNonInterest[id] = spGetGameFrame()
+						return
+					end
 
-				 	if not cachedNonInterest[id] or cachedNonInterest[id] + 30*30 < Spring.GetGameFrame() then 
+					if not cachedNonInterest[id] or cachedNonInterest[id] + 30*30 < spGetGameFrame() then
 				 		return id 
 				 	end
 				 end,
