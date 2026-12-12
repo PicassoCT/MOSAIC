@@ -30,6 +30,9 @@ local OperativeAsset = Human:New{
 	script 				= "operativeassetscript.lua",
 	objectName        	= "operative_asset.dae",
 	floater = true,
+    movementClass = "OPERATIVE_SWIM",
+    maxWaterDepth = 100000,
+    waterline = 0,
 
 	onoffable = false,
 	  	

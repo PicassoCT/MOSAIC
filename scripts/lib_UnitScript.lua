@@ -268,7 +268,8 @@ end
 
 function isUnitFlying(unitID)
     x, y, z = Spring.GetUnitPosition(unitID)
-    h = Spring.GetGroundHeight(x, z)
+    -- Floating on the sea is not flying above the seabed.
+    h = math.max(0, Spring.GetGroundHeight(x, z))
     return y - 15 > h, y, h
 
 end

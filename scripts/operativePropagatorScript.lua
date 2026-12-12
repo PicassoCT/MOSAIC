@@ -22,6 +22,7 @@ include "lib_OS.lua"
 include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 include "lib_mosaic.lua"
+local swimming = (include "lib_operative_swimming.lua").New(unitID, Turn, Move)
 
 
 local TablesOfPiecesGroups = {}
@@ -179,6 +180,7 @@ end
 
 boolOldIsMoving = nil
 function externalAimFunction(targetPosT, remainderRotationRad, boolIsMoving)
+    if swimming and swimming.Active() then return false end
     if hasHumanShield() then
         local x, y, z = Spring.GetUnitPosition(unitID)
         local dx, dz = targetPosT.x - x, targetPosT.z - z
@@ -576,7 +578,7 @@ function breathing()
     SetSignalMask(SIG_HUMAN_SHIELD_AMBIENT)
 	local breathSpeed= 0.1/3
 	while true do
-		if not hasHumanShield() and boolAiming == false and boolWalking == false and boolFlying == false then
+		if not (swimming and swimming.Active()) and not hasHumanShield() and boolAiming == false and boolWalking == false and boolFlying == false then
 			Turn(Head,x_axis,math.rad(-1),breathSpeed)
 			WTurn(Torso,x_axis, math.rad(1), breathSpeed)
 			Turn(Head,x_axis,math.rad(0),breathSpeed)
@@ -762,6 +764,7 @@ local animCmd = {['turn']=Turn,['move']=Move};
 
 function PlayAnimation(animname, piecesToFilterOutTable, speed)
     if bodyDying and animname ~= "DEATH" then return 0 end
+    if swimming and swimming.Active() and animname ~= "DEATH" then Sleep(100); return 0 end
     if hasHumanShield() then return 0 end
 	--echo("PlayAnimation "..animname)
 	local speedFactor = speed or 1.0
@@ -777,6 +780,7 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
     for i = 1, #anim do
         if MeleeExchanges.stale(meleeArena, meleeEpoch) then return 0 end
         if hasHumanShield() then return 0 end
+        if swimming and swimming.Active() and animname ~= "DEATH" then return 0 end
         local commands = anim[i].commands;
         for j = 1,#commands do
             local cmd = commands[j];
@@ -1226,6 +1230,7 @@ function showFoldLaptop(boolUnfold)
 end
 
 function script.StartMoving()
+    if swimming and swimming.Active() then boolWalking=true; Signal(SIG_STOP); return end
     if hasHumanShield() then boolWalking = true; return end
 	Hide(Gun)
 	boolWalking = true
@@ -1236,6 +1241,7 @@ function script.StartMoving()
 end
 
 function script.StopMoving()
+    if swimming and swimming.Active() then boolWalking=false; return end
     if hasHumanShield() then boolWalking = false; return end
 	StartThread(delayedStop)
 end
@@ -1245,6 +1251,7 @@ local civilianID
 function spawnDecoyCivilian()
 --spawnDecoyCivilian
 		Sleep(10)	
+    if swimming and swimming.InWater() then return end
 		if hasHumanShield() then return end
 		if civilianID ~= nil and doesUnitExistAlive(civilianID) == true then return end
 
@@ -1295,6 +1302,7 @@ function transitionToUncloaked()
 end
 
 function setWantCloak(boolWantCloak)
+    if swimming and swimming.InWater() then boolWantCloak = false end
     if GG.RaidersActive and GG.RaidersActive[unitID] then boolWantCloak = false end
     if hasHumanShield() then boolWantCloak = false end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then boolWantCloak = false end
@@ -1306,6 +1314,7 @@ function setWantCloak(boolWantCloak)
 end
 
 function transitionToCloaked()
+    if swimming and swimming.InWater() then return transitionToUncloaked() end
     if GG.RaidersActive and GG.RaidersActive[unitID] then return transitionToUncloaked() end
     if GG.HumanShield and GG.HumanShield.IsHostage(unitID) then return "cloaked" end
     if hasHumanShield() then return transitionToUncloaked() end
@@ -1434,7 +1443,14 @@ function cloakLoop()
 	showHideIcon(false)
 
 	while true do  
-		currentCloakState = cloakStateMachine[currentCloakState]()
+		if swimming.InWater() then
+            if currentCloakState == "cloaked" then currentCloakState = transitionToUncloaked() end
+            setWantCloak(false)
+        else
+            currentCloakState = cloakStateMachine[currentCloakState]()
+        end
+        swimming.Update(bodyDying or boolInClosedCombat or humanShieldActive
+            or (GG.RaidersActive and GG.RaidersActive[unitID]))
 		--if currentCloakState ~= previousState then echoState() end
 		previousState = currentCloakState
 		Sleep(100)
@@ -1615,6 +1631,7 @@ function setBoolInterrogatedExternally(boolInterrogatedExternally)
 end
 
 function script.AimWeapon(weaponID, heading, pitch)
+    if swimming and swimming.Active() then return false end
     if hasHumanShield() then return false end
 	if boolInClosedCombat == true then return false end
 

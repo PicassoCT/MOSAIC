@@ -28,6 +28,16 @@ local moveDefs 	=	 {
 		heatmapping		=	false,
 	},
 	{
+		name = "OPERATIVE_SWIM",
+		footprintX = 1,
+		footprintZ = 1,
+		maxWaterDepth = 100000,
+		maxSlope = 45,
+		crushStrength = 25,
+		heatMapping = false,
+		depthModParams = {minHeight = 8, linearCoeff = 0, constantCoeff = 3.3333333333},
+	},
+	{
 		name			=	"QUADRUPED",
 		footprintX		=	2,
 		footprintZ 		=	2,

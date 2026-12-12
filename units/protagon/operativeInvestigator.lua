@@ -15,7 +15,10 @@ local OperativeInvestigator = Human:New{
 	BrakeRate = 0.3,
 	TurnRate = 900,
 	MaxVelocity = 2.2,
-	floater = true,	
+	floater = true,
+    movementClass = "OPERATIVE_SWIM",
+    maxWaterDepth = 100000,
+    waterline = 0,
 	
 	--orders
 	canMove	= true,

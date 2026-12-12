@@ -17,8 +17,14 @@ if (gadgetHandler:IsSyncedCode()) then
     VFS.Include("scripts/lib_staticstring.lua")
     local raidExposure = VFS.Include("luarules/gadgets/include/raid_exposure.lua")(Spring, GG)
 
+    local swimmingPolicy = VFS.Include("scripts/lib_operative_swimming.lua")
+    local swimmingDefs = {}
+    for defID, def in pairs(UnitDefs) do
+        if swimmingPolicy.names[def.name] then swimmingDefs[defID] = true end
+    end
+
     function gadget:AllowUnitCloak(id)
-        return not GG.RaidersActive[id]
+        return not GG.RaidersActive[id] and not (swimmingDefs[Spring.GetUnitDefID(id)] and swimmingPolicy.InWater(id))
     end
 
     function gadget:AllowCommand(id, defID, teamID, command, params)

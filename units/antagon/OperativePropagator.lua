@@ -18,6 +18,9 @@ local OperativePropagator = Human:New{
 	energyMake = 1,
 	buildtime = 60,
 	floater = true,
+    movementClass = "OPERATIVE_SWIM",
+    maxWaterDepth = 100000,
+    waterline = 0,
 	
 	--orders
 	canMove					  = true,
