@@ -10,8 +10,12 @@ Installer = piece("Installer")
 
 center = piece("center")
 Boat = piece("Boat")
+local Dock = piece("Dock")
 SensorRotator = piece("SensorRotator")
 BoatRotator = piece("BoatRotator")
+local function setBoatOnMap(visible)
+    Spring.SetUnitRulesParam(unitID, "dock_boat_piece", visible and Boat or -1, {inlos=true})
+end
 
 totalNrOfSlices = nil
 TablesOfPiecesGroups = nil
@@ -46,6 +50,7 @@ function setup()
     HideRadiancePieces(TablesOfPiecesGroups["Arm4Drop"])
     Hide(center)
     Hide(Boat)
+    setBoatOnMap(false)
     Hide( SensorRotator)
     Hide( BoatRotator)
     foreach(TablesOfPiecesGroups["Arm"][armNr], function(ArmLow) Turn(ArmLow,armaxis, math.rad(90),2) end)
@@ -692,6 +697,7 @@ end
 BOAT_OUTSIDE_DISTANCE= -12000
 function LeaveAnimation()
   OpenDoors()
+  setBoatOnMap(true)
   WMove(Boat, x_axis, BOAT_OUTSIDE_DISTANCE, 120)
   CloseDoors()
   WTurn(Boat, 2, math.rad(90), 1)
@@ -699,28 +705,26 @@ function LeaveAnimation()
 end
 
 function openWatersAtNextRotation()
-    boolAllBelowWaters = true
-    foreach(TablesOfPiecesGroups["Sensors"],
-        function(id)
-          _,_,_,gh = isPieceAboveGround(id)
-          if gh > 0 then boolAllBelowWaters= false end
-        end
-        )
-    return boolAllBelowWaters
+    for _, sensor in pairs(TablesOfPiecesGroups["DeptSensor"]) do
+        local _,_,_,_,groundHeight = isPieceAboveGround(unitID, sensor)
+        if groundHeight > 0 then return false end
+    end
+    return true
 end
 
 function resetBoat()
     Hide(Boat)
+    setBoatOnMap(false)
     reset(Boat)
-    reset(shipRotator)
-    reset(sensorRotator)
+    reset(BoatRotator)
+    reset(SensorRotator)
 end
 
 function turnToSeaAndFade(degree)
     Turn(Boat, y_axis, math.rad(90), 2)
-    WTurn(shipRotator, y_axis, math.rad(math.max(0, degree-15)), 1)
+    WTurn(BoatRotator, y_axis, math.rad(math.max(0, degree-15)), 1)
     Turn(Boat, y_axis, math.rad(0), 3)
-    WTurn(shipRotator, y_axis, math.rad(degree), 1)
+    WTurn(BoatRotator, y_axis, math.rad(degree), 1)
     WMove(Boat, x_axis, 1000, 30)
     WMove(Boat, x_axis, 2000, 60)
     WMove(Boat, x_axis, 3000, 120)
@@ -731,13 +735,15 @@ function boatTakingToSea()
   --Turn right side
   -- Drive in circle.. check with probes for high seas
   for i=1, 360, 10 do
-    WTurn(sensorRotator, y_axis, math.rad(i), 0.1)
+    WTurn(SensorRotator, y_axis, math.rad(i), 0.1)
     boolIsOpenWaters = openWatersAtNextRotation()
         if boolIsOpenWaters then     
           turnToSeaAndFade(i)
           return
         end
     end
+    -- No open heading. Clear the model and its marker before the next print.
+    resetBoat()
 end
 
 function buildAnimation()

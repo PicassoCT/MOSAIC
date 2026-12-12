@@ -46,6 +46,15 @@ if UnitDefs and UnitDefs["icon_emc"] then
 	UnitDefs["icon_emc"].customparams.helptext = "Electronic warfare unit that removes enemy software entities, clears camera deception within 100 elmos and captures hackable surveillance cameras"
 end
 
+-- Assign by internal unit name after inheritance and variant generation.
+-- Keep build pictures, model pieces and residential icon types independent.
+local minimap = VFS.Include("gamedata/minimap_icons.lua")
+if minimap then
+    for name, icon in pairs(minimap.byUnit) do
+        if UnitDefs[name] then UnitDefs[name].icontype = icon end
+    end
+end
+
 -- Native energyMake bypasses Lua resource modifiers. Move the same base
 -- production into controlled per-unit resourcing so blockade income is zero.
 for _, def in pairs(UnitDefs) do
