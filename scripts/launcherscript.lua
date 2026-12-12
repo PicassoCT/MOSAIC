@@ -26,6 +26,7 @@ payLoadTypes= getLaunchablePayloadTypes(UnitDefs)
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitTeam = Spring.GetUnitTeam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local allied = {allied=true}
 
 function moveRocketToPos(height,speed)
@@ -68,6 +69,9 @@ function updateDescriptionDelayed()
     end
 
     description = alreadyBuildStages.." stages completed out of "..(GameConfig.military.launcher.readySteps+1).." stages. Build ICBM-stages to win the game."
+    if spGetUnitRulesParam(unitID, 'launcher_fired') == 1 then
+        description = description .. ' Permanently exposed: cannot cloak again.'
+    end
     Spring.SetUnitTooltip(unitID, description)
 end
 
@@ -117,7 +121,7 @@ function isNotDamaged(id)
 end
 
 function payloadCheck(id)
-    if Spring.GetUnitRulesParam(id, "standoff_mounted") == 1 then return false end
+    if spGetUnitRulesParam(id, "standoff_mounted") == 1 then return false end
     defID = spGetUnitDefID(id)   
     if payLoadTypes[defID] or payLoadTypes[defID] then
         if isNotDamaged(id) then

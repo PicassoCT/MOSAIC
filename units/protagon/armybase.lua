@@ -44,7 +44,7 @@ local ArmyBase = Building:New{
 	  	collisionVolumeOffsets  = {0.0, 30.0,  0.0},
 
 		customparams = {
-			helptext		= "Local Armybaswe",
+			helptext		= "Military production base. Can morph into Helion Laser Airspace Blockade, replacing military production with missile defence.",
 			baseclass		= "Building",
 			normaltex = "unittextures/component_atlas_normal.dds",
 	    },

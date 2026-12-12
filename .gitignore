@@ -110,3 +110,18 @@ __pycache__/
 !luaui/configs/material_status.lua
 !luarules/gadgets/gfx_border_blockade.lua
 !luarules/gadgets/include/border_warning_geometry.lua
+
+# Helion citywide airspace defence
+!luarules/configs/helion.lua
+!luarules/gadgets/game_helion.lua
+!luarules/gadgets/include/helion.lua
+!units/protagon/helion.lua
+!units/protagon/helionintercept.lua
+!scripts/helionscript.lua
+!objects3d/helion.dae.lua
+
+# One-step launcher decoys
+!luarules/configs/launcher_decoy.lua
+!units/antagon/launcherdecoy.lua
+!scripts/launcherdecoyscript.lua
+!scripts/lib_launcher_decoy_crash.lua

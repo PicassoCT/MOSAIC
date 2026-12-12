@@ -33,6 +33,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local morphs=VFS.Include("luarules/configs/side_morph_defs/"..(side=="antagon" and "Antagon" or "Protagon")..".lua")
     local morphOptions=morphs[safe] or {}
     local materialPolicy=VFS.Include('luarules/configs/material_economy.lua')
+    local helionPolicy=VFS.Include('luarules/configs/helion.lua')
     local standoffPolicy=VFS.Include("luarules/configs/eye_for_an_eye.lua")
     local standoffMilitary={}
     for name in pairs(standoffPolicy.mobileMilitary) do
@@ -166,7 +167,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 pending[id]=nil
             else
                 counts[p.target]=count(p.target)+1
-                if p.morph then counts[safe]=math.max(0,count(safe)-1) end
+                if p.morph then
+                    local sourceName=UnitDefs[p.source].name
+                    counts[sourceName]=math.max(0,count(sourceName)-1)
+                end
             end
         end
         budgetM=Spring.GetTeamResources(teamID,"metal") or 0
@@ -300,7 +304,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local dest=UnitDefNames[name]
         if not dest or busy(id) or not strategicSite(name,position(id)) then return false end
         local spec
-        for _,opt in ipairs(morphOptions) do if opt.into==name then spec=opt;break end end
+        local sourceName=definition(id).name
+        for _,opt in ipairs(morphs[sourceName] or {}) do if opt.into==name then spec=opt;break end end
         if not spec or not afford(spec.metal,spec.energy) then
             diagnostics.economy="waiting: upgrade resources for "..name;diagnostics.economyBlocker=diagnostics.economyBlocker or diagnostics.economy;return false
         end
@@ -314,7 +319,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if send(id,command,{},"upgrade "..name) then
             pending[id]={target=name,source=definition(id).id,morph=true,expires=frame+(spec.time+60)*30}
             counts[name]=count(name)+1
-            counts[safe]=math.max(0,count(safe)-1) -- conversion consumes this safehouse
+            counts[sourceName]=math.max(0,count(sourceName)-1) -- conversion consumes its source building
             reserve(spec.metal,spec.energy)
             diagnostics.economy="upgrading "..name
             return true
@@ -377,13 +382,36 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if available(id) and definition(id).name==cfg.name and budgetE<2500 then build(id,cfg.product) end
         end
     end
+    local function wantsAirspaceDefense()
+        return side=='protagon' and UnitDefNames[helionPolicy.name]
+            and (Spring.GetTeamRulesParam(teamID,'material_income_factor') or 1)>1
+            and count('propagandaserver')>0 and count(helionPolicy.name)==0
+    end
+    local function airspaceDefense()
+        local cfg=helionPolicy
+        if side~='protagon' or not UnitDefNames[cfg.name] then return end
+        if wantsAirspaceDefense() then
+            for _,id in ipairs(owned) do
+                if available(id) and definition(id).name==cfg.morphFrom
+                    and not productionBusy(id) and upgrade(id,cfg.name) then break end
+            end
+        end
+        for _,id in ipairs(owned) do
+            if available(id) and definition(id).name==cfg.name
+                and (Spring.GetUnitRulesParam(id,'helion_intercepts') or 0)<cfg.capacity then
+                build(id,cfg.product)
+            end
+        end
+    end
     local function economy()
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
         smuggle()
+        airspaceDefense()
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,adaptation.tier))
         local wantedUpgrade=launchProgram.Upgrade(count,frame) or count("propagandaserver")<desiredServers and "propagandaserver"
             or (count(assembly)<1+math.floor(adaptation.tier/3) and count("propagandaserver")>=2 and assembly or nil)
+            or (wantsAirspaceDefense() and count(helionPolicy.morphFrom)==0 and helionPolicy.morphFrom or nil)
         -- Keep one active recruitment hub while another converts. Upgrades
         -- require separate city buildings, not stacking everything at home.
         local desiredSafe=wantedUpgrade and 2 or 1

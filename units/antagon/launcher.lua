@@ -45,14 +45,15 @@ local Launcher = Building:New{
   	collisionVolumeOffsets  = {0.0, 30.0,  0.0},
 	
 	customparams = {
-		helptext		= "Weapon Launcher",
+		helptext		= "Weapon Launcher. Destroy Helion airspace defences or exhaust their three stored intercepts with cheap decoys or cruise missiles before launching. Launching any decoy or real missile permanently prevents this launcher from cloaking. RPGs and mortars do not consume intercepts.",
 		baseclass		= "Building", -- TODO: hacks
 		normaltex = "unittextures/component_atlas_normal.dds",
     },
 	
 		buildoptions = 
 	{
-		"launcherstep"
+		"launcherstep",
+        "launcherdecoy"
 	},
 		category = [[GROUND BUILDING RAIDABLE]],
 

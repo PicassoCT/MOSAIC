@@ -281,7 +281,13 @@ local function BuildMorphDef(udSrc, morphData)
 	newData.cmd = GG.CustomCommands.GetCmdID("CMD_MORPH_" .. newData.into)
     if udSrc.isFactory then
 		local tmpSide = getSideName(udSrc.name, "default")  
-        newData.upgradeUnit = UnitDefNames[tmpSide .. "_morph_" .. udSrc.name .. "_" .. morphData.into].id
+        local upgradeName = tmpSide .. "_morph_" .. udSrc.name .. "_" .. morphData.into
+        local upgradeDef = UnitDefNames[upgradeName]
+        if not upgradeDef then
+            Spring.Log('morph gadget', 'error', 'Missing factory morph product: ' .. upgradeName)
+            return
+        end
+        newData.upgradeUnit = upgradeDef.id
         upgradeDefs[newData.upgradeUnit] = newData
     end
 	isAMorphCmdID[newData.cmd] = true

@@ -24,7 +24,7 @@ return {
     },
     -- Fixed weapons, agents, scouts and these orbital defences remain operational
     -- and buildable. The launched ICBM is an ORBIT/AIR unit, not a projectile.
-    defensiveExceptions = {nimrod = true, satelliteanti = true, noone = true,
+    defensiveExceptions = {nimrod = true, satelliteanti = true, noone = true, helion = true,
         satellitescan = true, ground_turret_rocket = true},
     carriedWeapons = {
         ground_turret_mg = true, ground_turret_mortar = true, ground_turret_rocket = true,
