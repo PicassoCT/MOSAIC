@@ -80,31 +80,21 @@ end
 
 function widget:Shutdown()
   widgetHandler:DeregisterGlobal('onFire', onFire)
-  if (initialized) then
-    Lups  = WG['Lups']
+  if Lups then
     for _,particleID in pairs(particleIDs) do
       Lups.RemoveParticles(particleID)
     end
   end
 end
 
-local t = 1
-local totalFxCount = 0 --// total lups effects
-function widget:Update()
-  if (t>2) then
-    Lups  = WG['Lups']
-    if (Lups) then
-      totalFxCount = Lups.GetStats()
-      AddParticles = Lups.AddParticles
-    end
-    t=1
-  end
-  t=t+1
-end
-
-
 function onFire(burningUnits)
-  if (Lups==nil)or(totalFxCount>175) then return end
+  if not burningUnits or #burningUnits == 0 then return end
+
+  -- Resolve the provider and check the particle budget only for actual fire.
+  -- This hook has no in-game producer; idle Update polling wastes LUPS scans.
+  Lups = WG['Lups']
+  if not Lups or Lups.GetStats() > 175 then return end
+  AddParticles = Lups.AddParticles
 
   --// get wind and random values
   local alpha = 2*pi*random()

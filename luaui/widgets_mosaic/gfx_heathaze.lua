@@ -161,7 +161,9 @@ function widget:Update()
 end
 
 function widget:DrawScreenEffects()
-    if not heatShader then return end
+    -- Avoid the screen copy and shader pass when there is no distortion.
+    -- The shader also divides by strength when constructing noise coordinates.
+    if not heatShader or heatHazeStrength <= 0 then return end
     local _, _, isPaused = Spring.GetGameSpeed()
     if isPaused then
        return

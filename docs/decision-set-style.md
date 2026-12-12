@@ -2,6 +2,13 @@
 
 MOSAIC expresses domain decisions through named sets, dictionaries, and profiles. When editing code, preserve this style and the existing behavior. A new unit, effect, command, or category should usually require a data entry in the relevant policy, rather than another comparison scattered through the code.
 
+Prefer game-specific dictionaries that directly encode "this rule applies to
+these units" over a tag cloud. Keep a rule's membership explicit and reviewable;
+do not reconstruct it in each consumer from scattered generic tags. Separate
+rules keep separate sets even when their current memberships coincide. Engine
+fields and custom parameters for actual data remain valid; this preference is
+about representing gameplay policy.
+
 The reference patterns are in [lib_mosaic.lua](../scripts/lib_mosaic.lua): `structuralHouseBases`, `structuralHouseVariantKeys`, `buildingRuinNames`, the building shadow profiles, and `getTypeTable`. Inspect the actual helper before reusing it; similar names do not guarantee identical membership or return shapes.
 
 ## Choose the representation by meaning
@@ -79,6 +86,13 @@ Likewise, use a name-to-note dictionary for fixed UI text. Function dispatch tab
 - Do not cache live visibility, ownership, health, or command state in a static decision set. Preserve any existing invalidation or reload behavior for derived sets.
 
 ## Preserve Lua semantics and game behavior
+
+For large populations, apply the most selective applicable candidate restriction
+before expensive per-item checks. Prefer an existing smaller index, then local
+membership lookups, then live queries for the survivors. Preserve required
+guards, ordered selection, side effects, and synced semantics. See
+[candidate-set filtering](coding-style.md#reduce-candidate-sets-before-downstream-filtering)
+for scope, cost, and correctness rules.
 
 An `and` chain checking different facts is not automatically a membership decision:
 

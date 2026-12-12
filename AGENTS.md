@@ -1,3 +1,8 @@
+# Coding style
+
+- Follow [MOSAIC coding style](docs/coding-style.md) for naming, local API caches, decision sets, candidate filtering, and runtime work.
+- Reduce broad candidate sets with the most selective applicable restriction before downstream expensive checks. Prefer existing indexes and cheap membership tests; preserve validity guards, evaluation dependencies, ordering, and gameplay behavior.
+
 # Tooling location
 
 - Store new authoring, export, and validation tooling outside the game checkout, under `/home/picasso/MosaicDev/Tools`.
@@ -6,6 +11,7 @@
 # Preserve decision sets
 
 - Read [Decision set style for agents](docs/decision-set-style.md) when adding or changing classification, eligibility, dispatch, or per-kind configuration.
+- Prefer game-specific rule dictionaries that explicitly encode which units a rule applies to, as in `lib_mosaic.lua`, over scattered generic tags whose combinations implicitly determine membership.
 - Represent a domain's membership rules as named lookup sets and its associated values as dictionaries or profiles. Extend existing sets instead of appending chains such as `name == "a" or name == "b" or name == "c"` or the equivalent exclusions.
 - Follow the property-set and profile patterns in `scripts/lib_mosaic.lua`. Reuse an existing helper when its membership and meaning match exactly; do not merge distinct policies just because their members overlap.
 - Construct stable sets once per owning module/environment, or once after the required definitions become available. Keep changing game-state checks live and preserve short-circuit evaluation.
