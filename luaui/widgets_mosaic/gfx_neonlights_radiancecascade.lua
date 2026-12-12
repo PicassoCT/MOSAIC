@@ -731,7 +731,8 @@ function widget:Initialize()
         local ok, factory = pcall(VFS.Include, "luaui/widgets_mosaic/include/radiance_propagation.lua")
         if ok and type(factory) == "function" then
             local reason
-            propagation, reason = factory(ATLAS_SIZE)
+            local pipeline = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua").New()
+            propagation, reason = factory(ATLAS_SIZE, false, false, pipeline)
             if not propagation then Spring.Echo("Neon propagation disabled: " .. tostring(reason)) end
         else
             Spring.Echo("Neon propagation module could not load: " .. tostring(factory))

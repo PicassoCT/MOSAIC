@@ -28,7 +28,19 @@ local defaultBlurIntensity = 0.002
 local canRTT    = (gl.RenderToTexture ~= nil)
 local canCTT    = (gl.CopyToTexture ~= nil)
 local canShader = (gl.CreateShader ~= nil)
-local canFBO    = (gl.DeleteTextureFBO ~= nil)
+local pipeline  = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua").New()
+
+local glTexture = gl.Texture
+local glCopyToTexture = gl.CopyToTexture
+local glTexRect = gl.TexRect
+local glUniform = gl.Uniform
+local glUseShader = gl.UseShader
+local glBlending = gl.Blending
+local glColor = gl.Color
+local glCallList = gl.CallList
+local glRect = gl.Rect
+local spGetViewGeometry = Spring.GetViewGeometry
+local spIsGUIHidden = Spring.IsGUIHidden
 
 local NON_POWER_OF_TWO = gl.HasExtension("GL_ARB_texture_non_power_of_two")
 
@@ -36,7 +48,7 @@ local NON_POWER_OF_TWO = gl.HasExtension("GL_ARB_texture_non_power_of_two")
 --------------------------------------------------------------------------------
 local renderDlists = {}
 local deleteDlistQueue = {}
-local blurShader
+local blurShader, intensityLoc
 local screencopy
 local blurtex
 local blurtex2
@@ -52,120 +64,79 @@ local guishaderScreenDlists = {}
 local updateStencilTexture = false
 local updateStencilTextureScreen = false
 
-local oldvs = 0
-local vsx, vsy   = widgetHandler:GetViewSizes()
-local ivsx, ivsy = vsx, vsy
-function widget:ViewResize(viewSizeX, viewSizeY)
-  vsx, vsy  = viewSizeX,viewSizeY
-  ivsx,ivsy = vsx, vsy
-  Spring.Echo("GuiShader:X:"..ivsx.." Y:"..ivsy)
+local vsx, vsy = widgetHandler:GetViewSizes()
+local blurOptions = {wrap_s = GL.CLAMP, wrap_t = GL.CLAMP}
+local stencilOptions = {
+  min_filter = GL.NEAREST, mag_filter = GL.NEAREST,
+  wrap_s = GL.CLAMP, wrap_t = GL.CLAMP,
+}
 
-  if (gl.DeleteTextureFBO) then
-    gl.DeleteTextureFBO(blurtex)
-    gl.DeleteTextureFBO(blurtex2)
-    gl.DeleteTexture(screencopy)
-  end
-
-  screencopy = gl.CreateTexture(vsx, vsy, {
-    border = false,
-    min_filter = GL.NEAREST,
-    mag_filter = GL.NEAREST,
-  })
-  blurtex = gl.CreateTexture(ivsx, ivsy, {
-    border = false,
-    wrap_s = GL.CLAMP,
-    wrap_t = GL.CLAMP,
-    fbo = true,
-  })
-  blurtex2 = gl.CreateTexture(ivsx, ivsy, {
-    border = false,
-    wrap_s = GL.CLAMP,
-    wrap_t = GL.CLAMP,
-    fbo = true,
-  })
-
-  if (blurtex == nil)or(blurtex2 == nil)or(screencopy == nil) then
-    Spring.Log(widget:GetInfo().name, LOG.ERROR, "guishader api: texture error")
-    widgetHandler:RemoveWidget(self)
-    return false
-  end
-
-  updateStencilTexture = true
-  updateStencilTextureScreen = true
+local function releaseTextures()
+  pipeline:Delete(blurtex)
+  pipeline:Delete(blurtex2)
+  pipeline:Delete(stenciltex)
+  pipeline:Delete(stenciltexScreen)
+  if screencopy then gl.DeleteTexture(screencopy) end
+  blurtex, blurtex2, stenciltex, stenciltexScreen, screencopy = nil, nil, nil, nil, nil
 end
 
+function widget:ViewResize(viewSizeX, viewSizeY)
+  if vsx == viewSizeX and vsy == viewSizeY then return end
+  vsx, vsy = viewSizeX, viewSizeY
+  releaseTextures()
+  updateStencilTexture, updateStencilTextureScreen = true, true
+end
 
 function widget:UpdateCallIns()
-  self:ViewResize(vsx, vsy)
-  self.DrawScreenEffects = DrawScreenEffectsBlur
+  self.DrawScreenEffects = self.DrawScreenEffectsBlur
   widgetHandler:UpdateCallIn("DrawScreenEffects")
 end
 
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-
-local function DrawStencilTexture(world,fullscreen)
-  local usedStencilTex
-  if world then 
-  usedStencilTex = stenciltex
-  else 
-  usedStencilTex = stenciltexScreen
+-- Keep independent world and UI masks. Only the two scratch targets can be
+-- reused across these call-ins, as the scene changes between them.
+local function ensureTargets(world)
+  if not blurtex then
+    blurtex = pipeline:Texture(vsx, vsy, blurOptions)
+    blurtex2 = pipeline:Texture(vsx, vsy, blurOptions)
   end
-  
-  
-
-  if (next(guishaderRects) or next(guishaderScreenRects) or next(guishaderDlists)) then
-
-    if (usedStencilTex == nil)or(vsx+vsy~=oldvs) then
-      gl.DeleteTextureFBO(usedStencilTex)
-
-      oldvs = vsx+vsy
-        usedStencilTex = gl.CreateTexture(vsx, vsy, {
-        border = false,
-        min_filter = GL.NEAREST,
-        mag_filter = GL.NEAREST,
-        wrap_s = GL.CLAMP,
-        wrap_t = GL.CLAMP,
-        fbo = true,
-      })
-
-      if (usedStencilTex == nil) then
-        Spring.Log(widget:GetInfo().name, LOG.ERROR, "guishader api: texture error")
-        widgetHandler:RemoveWidget(self)
-        return false
-      end
-    end
+  local mask
+  if world then
+    stenciltex = stenciltex or pipeline:Texture(vsx, vsy, stencilOptions)
+    mask = stenciltex
   else
-    gl.RenderToTexture(usedStencilTex, gl.Clear, GL.COLOR_BUFFER_BIT ,0,0,0,0)
-    return
+    stenciltexScreen = stenciltexScreen or pipeline:Texture(vsx, vsy, stencilOptions)
+    mask = stenciltexScreen
   end
+  if not pipeline.optimized and not screencopy then
+    screencopy = gl.CreateTexture(vsx, vsy, {min_filter = GL.NEAREST, mag_filter = GL.NEAREST})
+  end
+  if not blurtex or not blurtex2 or not mask or (not pipeline.optimized and not screencopy) then
+    releaseTextures()
+    Spring.Log(widget:GetInfo().name, LOG.ERROR, "guishader api: texture error")
+    widgetHandler:RemoveWidget(widget)
+    return nil
+  end
+  return mask
+end
 
-  gl.RenderToTexture(usedStencilTex, function()
-    gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
-    gl.PushMatrix()
-      gl.Translate(-1,-1,0)
-      gl.Scale(2/vsx,2/vsy,0)
-      if world then
-        for _,rect in pairs(guishaderRects) do
-            gl.Rect(rect[1],rect[2],rect[3],rect[4])
-        end
-        for _,dlist in pairs(guishaderDlists) do
-            gl.CallList(dlist)
-        end
-	  elseif fullscreen then
-        gl.Rect(0,0,vsx,vsy)
-      else
-        for _,rect in pairs(guishaderScreenRects) do
-            gl.Rect(rect[1],rect[2],rect[3],rect[4])
-        end
-        for _,dlist in pairs(guishaderScreenDlists) do
-            gl.CallList(dlist)
-        end
-      end
-    gl.PopMatrix()
-  end)
-
-    if world then stenciltex = usedStencilTex else stenciltexScreen = usedStencilTex end
+local function drawStencil(world)
+  gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
+  gl.PushMatrix()
+  gl.Translate(-1, -1, 0)
+  gl.Scale(2 / vsx, 2 / vsy, 0)
+  if not world and screenBlur then
+    glRect(0, 0, vsx, vsy)
+  else
+    local rects = world and guishaderRects or guishaderScreenRects
+    local dlists = world and guishaderDlists or guishaderScreenDlists
+    for _, rect in pairs(rects) do
+      glRect(rect[1], rect[2], rect[3], rect[4])
+    end
+    for _, dlist in pairs(dlists) do
+      glCallList(dlist)
+    end
+  end
+  gl.PopMatrix()
 end
 
 --------------------------------------------------------------------------------
@@ -178,7 +149,7 @@ local function CheckHardware()
     return false
   end
 
-  if (not canRTT) then
+  if not canRTT and not pipeline.optimized then
     Spring.Echo("guishader api: your hardware is missing the necessary RenderToTexture feature")
     widgetHandler:RemoveWidget(self)
     return false
@@ -186,12 +157,6 @@ local function CheckHardware()
 
   if (not canShader) then
     Spring.Echo("guishader api: your hardware does not support shaders, OR: change springsettings: \"enable lua shaders\" ")
-    widgetHandler:RemoveWidget(self)
-    return false
-  end
-
-  if (not canFBO) then
-    Spring.Echo("guishader api: your hardware does not fbo textures")
     widgetHandler:RemoveWidget(self)
     return false
   end
@@ -217,7 +182,7 @@ function widget:Initialize()
   Spring.Echo("GuiShader:Starting gfx_guishader")
   if (not CheckHardware()) then return false end
   
-  CreateShaders()
+  if not CreateShaders() then return false end
 
   self:UpdateCallIns()
   
@@ -377,171 +342,104 @@ function CreateShaders()
     return false
   end
 
-  -- create blurtextures
-  screencopy = gl.CreateTexture(vsx, vsy, {
-    border = false,
-    min_filter = GL.NEAREST,
-    mag_filter = GL.NEAREST,
-  })
-  blurtex = gl.CreateTexture(ivsx, ivsy, {
-    border = false,
-    wrap_s = GL.CLAMP,
-    wrap_t = GL.CLAMP,
-    fbo = true,
-  })
-  blurtex2 = gl.CreateTexture(ivsx, ivsy, {
-    border = false,
-    wrap_s = GL.CLAMP,
-    wrap_t = GL.CLAMP,
-    fbo = true,
-  })
-  
-	intensityLoc = gl.GetUniformLocation(blurShader, "intensity")
-	
-  -- debug?
-  if (blurtex == nil)or(blurtex2 == nil)or(screencopy == nil) then
-    Spring.Log(widget:GetInfo().name, LOG.ERROR, "guishader api: texture error")
-    widgetHandler:RemoveWidget(self)
-    return false
-  end
-end
-
-
-function DeleteShaders()
-  if (gl.DeleteTextureFBO) then
-    gl.DeleteTextureFBO(blurtex)
-    gl.DeleteTextureFBO(blurtex2)
-    gl.DeleteTextureFBO(stenciltex)
-    gl.DeleteTextureFBO(stenciltexScreen)
-  end
-  gl.DeleteTexture(screencopy or 0)
-
-  if (gl.DeleteShader) then
-    gl.DeleteShader(blurShader or 0)
-  end
-  blurShader = nil
+  intensityLoc = gl.GetUniformLocation(blurShader, "intensity")
+  return true
 end
 
 function widget:Shutdown()
-  DeleteShaders()
+  releaseTextures()
+  if blurShader then gl.DeleteShader(blurShader) end
+  blurShader = nil
   WG['guishader'] = nil
 end
 
+local function drawSample(source)
+  glTexture(0, source)
+  glTexRect(-1, 1, 1, -1)
+end
 
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-
-function widget:DrawScreenEffectsBlur()
-  if Spring.IsGUIHidden() then return end
-
-  if not screenBlur and blurShader then
-	  if not next(guishaderRects) and not next(guishaderDlists) then return end
-
-	  gl.Texture(false)
-	  gl.Color(1,1,1,1)
-	  gl.Blending(false)
-
-	  if updateStencilTexture then
-	    DrawStencilTexture(true);
-	    updateStencilTexture = false;
-	  end
-
-	  gl.CopyToTexture(screencopy, 0, 0, 0, 0, vsx, vsy)
-	  gl.Texture(screencopy)
-	  gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-
-      gl.UseShader(blurShader)
-      gl.Uniform(intensityLoc, blurIntensity)
-
-      gl.Texture(2,stenciltex)
-      gl.Texture(blurtex)
-      gl.RenderToTexture(blurtex2, gl.TexRect, -1,1,1,-1)
-      gl.Texture(blurtex2)
-      gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-      gl.Texture(2,false)
-      gl.UseShader(0)
-
-      if blurIntensity >= 0.0016 then
-          gl.UseShader(blurShader)
-          gl.Uniform(intensityLoc, blurIntensity*0.5)
-
-          gl.Texture(blurtex)
-          gl.RenderToTexture(blurtex2, gl.TexRect, -1,1,1,-1)
-          gl.Texture(blurtex2)
-          gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-          gl.UseShader(0)
-      end
-
-	  gl.Texture(blurtex)
-	  gl.TexRect(0,vsy,vsx,0)
-	  gl.Texture(false)
-
-	  gl.Blending(true)
+local function blurPasses(pass, secondPair)
+  glUniform(intensityLoc, screenBlur and math.max(blurIntensity, 0.0015) or blurIntensity)
+  pass(blurtex2, drawSample, blurtex)
+  if secondPair then
+    pass(blurtex, drawSample, blurtex2)
+    glUniform(intensityLoc, blurIntensity * 0.5)
+    pass(blurtex2, drawSample, blurtex)
+  end
+  if not pipeline.optimized then
+    pass(blurtex, drawSample, blurtex2)
   end
 end
 
+local function drawBlur(world)
+  local width, height, x, y = spGetViewGeometry()
+  if width < 1 or height < 1 then return end
+  if width ~= vsx or height ~= vsy then widget:ViewResize(width, height) end
+  local mask = ensureTargets(world)
+  if not mask then return end
+
+  glTexture(0, false)
+  glColor(1, 1, 1, 1)
+  glBlending(false)
+  if world and updateStencilTexture then
+    pipeline:Draw(mask, drawStencil, true)
+    updateStencilTexture = false
+  elseif not world and updateStencilTextureScreen then
+    pipeline:Draw(mask, drawStencil, false)
+    updateStencilTextureScreen = false
+  end
+
+  if pipeline.optimized then
+    glCopyToTexture(blurtex, 0, 0, x, y, vsx, vsy)
+  else
+    glCopyToTexture(screencopy, 0, 0, x, y, vsx, vsy)
+    pipeline:Draw(blurtex, drawSample, screencopy)
+  end
+
+  -- Both pairs must see the same stencil, including screen-only display lists.
+  glUseShader(blurShader)
+  glTexture(2, mask)
+  pipeline:Run(blurtex2, blurPasses, not world or blurIntensity >= 0.0016)
+  if pipeline.optimized then
+    -- The last blur pass can write straight back to the caller's framebuffer.
+    glTexture(0, blurtex2)
+    glTexRect(0, vsy, vsx, 0)
+  end
+  glTexture(2, false)
+  glUseShader(0)
+
+  if not pipeline.optimized then
+    glTexture(0, blurtex)
+    glTexRect(0, vsy, vsx, 0)
+  end
+  glTexture(0, false)
+  glBlending(true)
+end
+
+function widget:DrawScreenEffectsBlur()
+  if spIsGUIHidden() or screenBlur or not blurShader then return end
+  if not next(guishaderRects) and not next(guishaderDlists) then return end
+  drawBlur(true)
+end
+
 function widget:DrawScreen()
-  if Spring.IsGUIHidden() then return end
-
-	if ((screenBlur or next(guishaderScreenRects) or next(guishaderScreenDlists))) and blurShader  then
-	  gl.Texture(false)
-	  gl.Color(1,1,1,1)
-	  gl.Blending(false)
-
-	  if updateStencilTextureScreen then
-	    DrawStencilTexture(false, screenBlur)
-	    updateStencilTextureScreen = false
-	  end
-
-	  gl.CopyToTexture(screencopy, 0, 0, 0, 0, vsx, vsy)
-	  gl.Texture(screencopy)
-	  gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-
-	  gl.UseShader(blurShader)
-        if screenBlur then
-            gl.Uniform(intensityLoc, math.max(blurIntensity, 0.0015))
-        else
-            gl.Uniform(intensityLoc, blurIntensity)
-        end
-
-		gl.Texture(2,stenciltexScreen)
-		gl.Texture(2,false)
-
-		gl.Texture(blurtex)
-		gl.RenderToTexture(blurtex2, gl.TexRect, -1,1,1,-1)
-		gl.Texture(blurtex2)
-		gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-	  gl.UseShader(0)
-
-	  --2nd pass
-	  gl.UseShader(blurShader)
-	    gl.Uniform(intensityLoc, blurIntensity*0.5)
-
-	    gl.Texture(blurtex)
-	    gl.RenderToTexture(blurtex2, gl.TexRect, -1,1,1,-1)
-	    gl.Texture(blurtex2)
-	    gl.RenderToTexture(blurtex, gl.TexRect, -1,1,1,-1)
-	  gl.UseShader(0)
-
-	  gl.Texture(blurtex)
-	  gl.TexRect(0,vsy,vsx,0)
-	  gl.Texture(false)
-
-	  gl.Blending(true)
-    end
-
+  if spIsGUIHidden() then return end
+  if blurShader and (screenBlur or next(guishaderScreenRects) or next(guishaderScreenDlists)) then
+    drawBlur(false)
+  end
     for k,v in pairs(renderDlists) do
-        gl.CallList(k)
+        glCallList(k)
     end
 
     for k,v in pairs(deleteDlistQueue) do
         gl.DeleteList(deleteDlistQueue[v])
         if guishaderDlists[k] then
             guishaderDlists[k] = nil
+            updateStencilTexture = true
         elseif guishaderScreenDlists[k] then
             guishaderScreenDlists[k] = nil
+            updateStencilTextureScreen = true
         end
-        updateStencilTexture = true
     end
     deleteDlistQueue = {}
 end

@@ -26,6 +26,7 @@ local GL_RGB16F = 0x881B
 local GL_RGB8_SNORM = 0x8F96
 
 local GL_RGBA8 = 0x8058
+local GL_R8 = 0x8229
 
 local GL_FUNC_ADD = 0x8006
 local GL_FUNC_REVERSE_SUBTRACT = 0x800B
@@ -89,21 +90,22 @@ local luaShaderDir = baseDir.."include/"
 
 local LuaShader = VFS.Include(luaShaderDir.."LuaShader.lua")
 assert(LuaShader)
+local pipeline = VFS.Include(luaShaderDir.."fbo_pipeline.lua").New()
+local glTexture, glCallList = gl.Texture, gl.CallList
+local glCreateTexture, glDeleteTexture = gl.CreateTexture, gl.DeleteTexture
+local glClear = gl.Clear
 local vsx, vsy, vpx, vpy
 local firstTime
 
 local screenQuadList
 local screenWideList
 
-local gbuffFuseFBO
-local ssaoFBO
-local ssaoBlurFBOs = {}
 
 local gbuffFuseViewPosTex
 local gbuffFuseViewNormalTex
 local gbuffFuseMiscTex
 local ssaoTex
-local ssaoBlurTexes = {}
+local horizontalTex, verticalTex
 
 local ssaoShader
 local gbuffFuseShader
@@ -191,6 +193,61 @@ end
 -- Widget Functions
 -----------------------------------------------------------------
 
+-- Keep view position and normal precision. Only misc.r (the material ID)
+-- reaches the AO shader, so an R8 attachment retains the full 0..255 range.
+local function allocateTargets()
+	local options = {
+		min_filter = GL.NEAREST, mag_filter = GL.NEAREST,
+		wrap_s = GL.CLAMP_TO_EDGE, wrap_t = GL.CLAMP_TO_EDGE,
+		format = GL_RGB16F,
+	}
+	gbuffFuseViewPosTex = glCreateTexture(vsx, vsy, options)
+	options.format = GL_RGB8_SNORM
+	gbuffFuseViewNormalTex = glCreateTexture(vsx, vsy, options)
+	if not gbuffFuseViewPosTex or not gbuffFuseViewNormalTex then return false end
+
+	local fuse = {
+		color0 = gbuffFuseViewPosTex, color1 = gbuffFuseViewNormalTex,
+		drawbuffers = {GL_COLOR_ATTACHMENT0_EXT, GL_COLOR_ATTACHMENT1_EXT},
+	}
+	local function attachMaterial(format)
+		options.format = format
+		gbuffFuseMiscTex = glCreateTexture(vsx, vsy, options)
+		if not gbuffFuseMiscTex then return false end
+		fuse.color2 = gbuffFuseMiscTex
+		fuse.drawbuffers[3] = GL_COLOR_ATTACHMENT2_EXT
+		if pipeline:Attach(vsx, vsy, fuse) then return true end
+		glDeleteTexture(gbuffFuseMiscTex)
+		gbuffFuseMiscTex = nil
+		return false
+	end
+	if MERGE_MISC then
+		if not (pipeline.optimized and attachMaterial(GL_R8)) and not attachMaterial(GL_RGBA8) then
+			return false
+		end
+	elseif not pipeline:Attach(vsx, vsy, fuse) then
+		return false
+	end
+
+	local scale = presets[preset].DOWNSAMPLE
+	local w, h = math.max(1, math.floor(vsx / scale)), math.max(1, math.floor(vsy / scale))
+	options.min_filter, options.mag_filter = GL.LINEAR, GL.LINEAR
+	options.format = GL_RGBA8
+	local function blurTarget()
+		local texture = glCreateTexture(w, h, options)
+		if not texture then return end
+		if pipeline:Attach(w, h, {color0 = texture, drawbuffers = {GL_COLOR_ATTACHMENT0_EXT}}) then
+			return texture
+		end
+		glDeleteTexture(texture)
+	end
+	ssaoTex = blurTarget()
+	horizontalTex = blurTarget()
+	-- After the horizontal draw, nothing needs the previous AO value.
+	if pipeline.optimized then verticalTex = ssaoTex else verticalTex = blurTarget() end
+	return ssaoTex and horizontalTex and verticalTex
+end
+
 function widget:ViewResize()
 	widget:Shutdown()
 	widget:Initialize()
@@ -230,75 +287,11 @@ function widget:Initialize()
 	firstTime = true
 	vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
 
-	local commonTexOpts = {
-		target = GL_TEXTURE_2D,
-		border = false,
-		min_filter = GL.NEAREST,
-		mag_filter = GL.NEAREST,
-
-		wrap_s = GL.CLAMP_TO_EDGE,
-		wrap_t = GL.CLAMP_TO_EDGE,
-	}
-
-	commonTexOpts.format = GL_RGB16F
-	gbuffFuseViewPosTex = gl.CreateTexture(vsx, vsy, commonTexOpts)
-
-	commonTexOpts.format = GL_RGB8_SNORM
-	gbuffFuseViewNormalTex = gl.CreateTexture(vsx, vsy, commonTexOpts)
-
-	if MERGE_MISC then
-		commonTexOpts.format = GL_RGBA8
-		gbuffFuseMiscTex = gl.CreateTexture(vsx, vsy, commonTexOpts)
+	if not allocateTargets() then
+		Spring.Echo("SSAO: framebuffer allocation failed, disabling ambient occlusion")
+		widgetHandler:RemoveWidget(self)
+		return
 	end
-
-	commonTexOpts.min_filter = GL.LINEAR
-	commonTexOpts.mag_filter = GL.LINEAR
-
-	commonTexOpts.format = GL_RGBA8
-	ssaoTex = gl.CreateTexture(vsx / presets[preset].DOWNSAMPLE, vsy / presets[preset].DOWNSAMPLE, commonTexOpts)
-
-	commonTexOpts.format = GL_RGBA8
-	for i = 1, 2 do
-		ssaoBlurTexes[i] = gl.CreateTexture(vsx / presets[preset].DOWNSAMPLE, vsy / presets[preset].DOWNSAMPLE, commonTexOpts)
-	end
-
-	if MERGE_MISC then
-		gbuffFuseFBO = gl.CreateFBO({
-			color0 = gbuffFuseViewPosTex,
-			color1 = gbuffFuseViewNormalTex,
-			color2 = gbuffFuseMiscTex,
-			drawbuffers = {GL_COLOR_ATTACHMENT0_EXT, GL_COLOR_ATTACHMENT1_EXT, GL_COLOR_ATTACHMENT2_EXT},
-		})
-	else
-		gbuffFuseFBO = gl.CreateFBO({
-			color0 = gbuffFuseViewPosTex,
-			color1 = gbuffFuseViewNormalTex,
-			drawbuffers = {GL_COLOR_ATTACHMENT0_EXT, GL_COLOR_ATTACHMENT1_EXT},
-		})
-	end
-
-	if not gl.IsValidFBO(gbuffFuseFBO) then
-		Spring.Echo(string.format("Error in [%s] widget: %s", wiName, "Invalid gbuffFuseFBO"))
-	end
-
-	ssaoFBO = gl.CreateFBO({
-		color0 = ssaoTex,
-		drawbuffers = {GL_COLOR_ATTACHMENT0_EXT},
-	})
-	if not gl.IsValidFBO(ssaoFBO) then
-		Spring.Echo(string.format("Error in [%s] widget: %s", wiName, "Invalid ssaoFBO"))
-	end
-
-	for i = 1, 2 do
-		ssaoBlurFBOs[i] = gl.CreateFBO({
-			color0 = ssaoBlurTexes[i],
-			drawbuffers = {GL_COLOR_ATTACHMENT0_EXT},
-		})
-		if not gl.IsValidFBO(ssaoBlurFBOs[i]) then
-			Spring.Echo(string.format("Error in [%s] widget: %s", wiName, string.format("Invalid ssaoBlurFBOs[%d]", i)))
-		end
-	end
-
 
 	local gbuffFuseShaderVert = VFS.LoadFile(shadersDir.."identity.vert.glsl")
 	local gbuffFuseShaderFrag = VFS.LoadFile(shadersDir.."gbuffFuse.frag.glsl")
@@ -328,7 +321,11 @@ function widget:Initialize()
 			viewPortSize = {vsx, vsy},
 		},
 	}, wiName..": G-buffer Fuse")
-	gbuffFuseShader:Initialize()
+	if not gbuffFuseShader:Initialize() then
+		gbuffFuseShader = nil
+		widgetHandler:RemoveWidget(self)
+		return
+	end
 
 
 	local ssaoShaderVert = VFS.LoadFile(shadersDir.."identity.vert.glsl")
@@ -355,7 +352,11 @@ function widget:Initialize()
 			viewPortSize = {vsx / presets[preset].DOWNSAMPLE, vsy / presets[preset].DOWNSAMPLE},
 		},
 	}, wiName..": Processing")
-	ssaoShader:Initialize()
+	if not ssaoShader:Initialize() then
+		ssaoShader = nil
+		widgetHandler:RemoveWidget(self)
+		return
+	end
 
 	ssaoShader:ActivateWith( function()
 		local samplingKernel = GetSamplingVectorArray(presets[preset].SSAO_KERNEL_SIZE)
@@ -381,7 +382,11 @@ function widget:Initialize()
 			viewPortSize = {vsx / presets[preset].DOWNSAMPLE, vsy / presets[preset].DOWNSAMPLE},
 		},
 	}, wiName..": Gaussian Blur")
-	gaussianBlurShader:Initialize()
+	if not gaussianBlurShader:Initialize() then
+		gaussianBlurShader = nil
+		widgetHandler:RemoveWidget(self)
+		return
+	end
 
 	local gaussWeights, gaussOffsets = GetGaussLinearWeightsOffsets(presets[preset].BLUR_SIGMA, presets[preset].BLUR_HALF_KERNEL_SIZE, 1.0)
 
@@ -402,36 +407,70 @@ end
 
 function widget:Shutdown()
 	firstTime = nil
+	WG.ssao = nil
+	if screenQuadList then gl.DeleteList(screenQuadList) end
+	if screenWideList then gl.DeleteList(screenWideList) end
+	screenQuadList, screenWideList = nil, nil
 
-	if screenQuadList then
-		gl.DeleteList(screenQuadList)
-	end
+	pipeline:Delete(gbuffFuseViewPosTex)
+	if gbuffFuseViewNormalTex then glDeleteTexture(gbuffFuseViewNormalTex) end
+	if gbuffFuseMiscTex then glDeleteTexture(gbuffFuseMiscTex) end
+	pipeline:Delete(ssaoTex)
+	pipeline:Delete(horizontalTex)
+	if verticalTex ~= ssaoTex then pipeline:Delete(verticalTex) end
+	gbuffFuseViewPosTex, gbuffFuseViewNormalTex, gbuffFuseMiscTex = nil, nil, nil
+	ssaoTex, horizontalTex, verticalTex = nil, nil, nil
+	if ssaoShader then ssaoShader:Finalize() end
+	if gbuffFuseShader then gbuffFuseShader:Finalize() end
+	if gaussianBlurShader then gaussianBlurShader:Finalize() end
+	ssaoShader, gbuffFuseShader, gaussianBlurShader = nil, nil, nil
+end
 
-	if screenWideList then
-		gl.DeleteList(screenWideList)
-	end
-
-
-	gl.DeleteTexture(ssaoTex)
-	gl.DeleteTexture(gbuffFuseViewPosTex)
-	gl.DeleteTexture(gbuffFuseViewNormalTex)
+local function fuseBuffers()
+	gbuffFuseShader:SetUniformMatrix("invProjMatrix", "projectioninverse")
+	gbuffFuseShader:SetUniformMatrix("viewMatrix", "view")
+	glTexture(0, "$model_gbuffer_normtex")
+	glTexture(1, "$model_gbuffer_zvaltex")
+	glTexture(2, "$model_gbuffer_difftex")
+	glTexture(3, "$map_gbuffer_normtex")
+	glTexture(4, "$map_gbuffer_zvaltex")
 	if MERGE_MISC then
-		gl.DeleteTexture(gbuffFuseMiscTex)
+		glTexture(5, "$model_gbuffer_misctex")
+		glTexture(6, "$map_gbuffer_misctex")
 	end
+	glCallList(screenQuadList)
+	for unit = 0, (MERGE_MISC and 6 or 4) do glTexture(unit, false) end
+end
 
-	for i = 1, 2 do
-		gl.DeleteTexture(ssaoBlurTexes[i])
+local function drawOcclusion()
+	-- Material 129 discards, so the reused output must be cleared each frame.
+	glClear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
+	ssaoShader:SetUniformMatrix("projMatrix", "projection")
+	glTexture(0, gbuffFuseViewPosTex)
+	glTexture(1, gbuffFuseViewNormalTex)
+	if MERGE_MISC then glTexture(2, gbuffFuseMiscTex) end
+	glCallList(screenQuadList)
+	glTexture(0, false)
+	glTexture(1, false)
+	if MERGE_MISC then glTexture(2, false) end
+end
+
+local function blurOcclusion(pass)
+	glTexture(0, ssaoTex)
+	for i = 1, presets[preset].BLUR_PASSES do
+		gaussianBlurShader:SetUniform("dir", 1.0, 0.0)
+		pass(horizontalTex, glCallList, screenQuadList)
+		glTexture(0, horizontalTex)
+		gaussianBlurShader:SetUniform("dir", 0.0, 1.0)
+		pass(verticalTex, glCallList, screenQuadList)
+		glTexture(0, verticalTex)
 	end
+end
 
-	gl.DeleteFBO(ssaoFBO)
-	gl.DeleteFBO(gbuffFuseFBO)
-	for i = 1, 2 do
-		gl.DeleteFBO(ssaoBlurFBOs[i])
-	end
-
-	ssaoShader:Finalize()
-	gbuffFuseShader:Finalize()
-	gaussianBlurShader:Finalize()
+local function drawPasses(pass)
+	pass(gbuffFuseViewPosTex, gbuffFuseShader.ActivateWith, gbuffFuseShader, fuseBuffers)
+	pass(ssaoTex, ssaoShader.ActivateWith, ssaoShader, drawOcclusion)
+	gaussianBlurShader:ActivateWith(blurOcclusion, pass)
 end
 
 local function DoDrawSSAO(isScreenSpace)
@@ -450,80 +489,12 @@ local function DoDrawSSAO(isScreenSpace)
 		firstTime = false
 	end
 
-	gl.ActiveFBO(gbuffFuseFBO, function()
-		gbuffFuseShader:ActivateWith( function ()
-
-			gbuffFuseShader:SetUniformMatrix("invProjMatrix", "projectioninverse")
-			gbuffFuseShader:SetUniformMatrix("viewMatrix", "view")
-
-			gl.Texture(0, "$model_gbuffer_normtex")
-			gl.Texture(1, "$model_gbuffer_zvaltex")
-			gl.Texture(2, "$model_gbuffer_difftex")
-			gl.Texture(3, "$map_gbuffer_normtex")
-			gl.Texture(4, "$map_gbuffer_zvaltex")
-
-			if MERGE_MISC then
-				gl.Texture(5, "$model_gbuffer_misctex")
-				gl.Texture(6, "$map_gbuffer_misctex")
-			end
-
-
-			gl.CallList(screenQuadList) -- gl.TexRect(-1, -1, 1, 1)
-			--gl.TexRect(-1, -1, 1, 1)
-
-			gl.Texture(0, false)
-			gl.Texture(1, false)
-			gl.Texture(2, false)
-			gl.Texture(3, false)
-			gl.Texture(4, false)
-			if MERGE_MISC then
-				gl.Texture(5, false)
-				gl.Texture(6, false)
-			end
-		end)
-	end)
-
-	gl.ActiveFBO(ssaoFBO, function()
-		gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
-		ssaoShader:ActivateWith( function ()
-			ssaoShader:SetUniformMatrix("projMatrix", "projection")
-
-			gl.Texture(0, gbuffFuseViewPosTex)
-			gl.Texture(1, gbuffFuseViewNormalTex)
-			if MERGE_MISC then
-				gl.Texture(2, gbuffFuseMiscTex)
-			end
-			gl.CallList(screenQuadList) -- gl.TexRect(-1, -1, 1, 1)
-			--gl.TexRect(-1, -1, 1, 1)
-
-			gl.Texture(0, false)
-			gl.Texture(1, false)
-			if MERGE_MISC then
-				gl.Texture(2, false)
-			end
-		end)
-	end)
-
-	gl.Texture(0, ssaoTex)
-
-	for i = 1, presets[preset].BLUR_PASSES do
-		gaussianBlurShader:ActivateWith( function ()
-
-			gaussianBlurShader:SetUniform("dir", 1.0, 0.0) --horizontal blur
-			gl.ActiveFBO(ssaoBlurFBOs[1], function()
-				gl.CallList(screenQuadList) -- gl.TexRect(-1, -1, 1, 1)
-			end)
-			gl.Texture(0, ssaoBlurTexes[1])
-
-			gaussianBlurShader:SetUniform("dir", 0.0, 1.0) --vertical blur
-			gl.ActiveFBO(ssaoBlurFBOs[2], function()
-				gl.CallList(screenQuadList) -- gl.TexRect(-1, -1, 1, 1)
-			end)
-			gl.Texture(0, ssaoBlurTexes[2])
-
-		end)
-	end
-
+	-- Alpha stores AO data. An inherited cutout test would leave old texels
+	-- in the reused blur target. Restore the incoming state for composition.
+	gl.PushAttrib(GL.COLOR_BUFFER_BIT)
+	gl.AlphaTest(false)
+	pipeline:Run(gbuffFuseViewPosTex, drawPasses)
+	gl.PopAttrib()
 
 	if DEBUG_SSAO then
 		gl.Blending(false)
@@ -537,22 +508,16 @@ local function DoDrawSSAO(isScreenSpace)
 		--gl.BlendFunc(GL.ZERO, GL.ONE)
 	end
 
-	-- Already bound
-	--gl.Texture(0, ssaoBlurTexes[1])
-
-	gl.CallList(screenWideList)
+	glCallList(screenWideList)
 
 	if not DEBUG_SSAO then
 		gl.BlendEquation(GL_FUNC_ADD)
 	end
 
-
-
-
-	gl.Texture(0, false)
-	gl.Texture(1, false)
-	gl.Texture(2, false)
-	gl.Texture(3, false)
+	glTexture(0, false)
+	glTexture(1, false)
+	glTexture(2, false)
+	glTexture(3, false)
 
 
 	gl.Blending("alpha")
