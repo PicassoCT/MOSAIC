@@ -39,3 +39,27 @@ assert(b.script.Create,'native Create callin is required')
 b.script.Create()
 assert(visible and selectable and moved and thread==b.delayedMortallyDependent,'baseplate initialization must start its parent lifecycle')
 print('PASS: raid entry ownership, attacker identity, repeated cooldown and native baseplate initialization')
+
+-- Reproduce the surviving houses and destroyed occupants from the Dhubai match.
+local shared=e.GG.houseHasSafeHouseTable
+e.houseOccupantDefs={[6]=true,[7]=true};e.gadget={};e.raidExposure={End=noop};e.shotBirdSwarms={}
+assert(load(read('scripts/lib_mosaic.lua'):match('(function getInternalModulesHouse%b().-\nend)'),'lookup','t',e))()
+assert(load(impacts:match('(function gadget:UnitDestroyed%b().-\n    end)'),'cleanup','t',e))()
+for _,pair in ipairs({{6998,26620,6},{12481,21205,7},{23428,28104,7}}) do
+    local house,unit,def=pair[1],pair[2],pair[3]
+    shared[house]=unit
+    e.gadget:UnitDestroyed(unit,def)
+    assert(shared[house]==nil)
+    shared[house]=99
+    e.gadget:UnitDestroyed(unit,def)
+    assert(shared[house]==99)
+end
+frame=6500
+local stuns=0;e.stunUnit=function()stuns=stuns+1 end
+e.doesUnitExistAlive=function()return false end
+hit();assert(not shared[10] and starts==2 and stuns==0)
+shared[10]=30;e.doesUnitExistAlive=function()return true end
+hit();assert(starts==3 and stuns>0)
+shared[10]=nil;e.RaidAbleType[5]=true;frame=10000;hit()
+assert(starts==4 and checked[1]==10)
+print('PASS: dead occupants cleared, replacements retained, stale hits consume no stun/cooldown, ordinary house raids still work')

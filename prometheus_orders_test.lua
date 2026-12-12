@@ -240,6 +240,29 @@ do
     assert(w.has(10,10),'wounded operative retreats')
     eq(w.units[10].cloaked,true,'retreat cloaks')
 end
+-- The AI observed a producer inside a civilian house. Only its pending
+-- attack on that same house may be cancelled when the producer dies.
+for _,state in ipairs({'pending','active','redirected'}) do
+    local w=world('protagon')
+    w.metal=0;w.energy=0
+    w.add(10,'operativeinvestigator',1,500,500)
+    w.add(20,'protagonsafehouse',1,200,500);w.add(21,'propagandaserver',1,1100,500)
+    w.add(26620,'antagonsafehouse',2,600,500);w.add(6998,'house_asian1',0,600,500)
+    w.tick(2)
+    assert(w.has(20,10).params[1]==6998)
+    w.orders={}
+    if state=='active' then w.units[10].rules.raid_active=1 end
+    if state=='redirected' then w.units[10].queue={{id=20,params={5555}}} end
+    w.client.gadget:UnitDestroyed(26620,w.units[26620].def,2)
+    w.units[26620]=nil
+    w.tick(92)
+    assert((w.has(0,10)~=nil)==(state=='pending'),state)
+    w.orders={};w.tick(3692)
+    assert(not w.has(20,10),'attacked dead occupant again')
+    if state=='active' then assert(not w.has(0,10),'stopped active raid') end
+end
+print('PASS: observed producer destroyed, pending order retired, active and redirected orders protected, no retry after 120s')
+
 -- No economy orders without money; diagnostics distinguish legitimate waiting.
 do
     local w=world('protagon')
