@@ -60,6 +60,10 @@ local function fixture(culture)
         GetModOptions=function() return {} end, Echo=noop,
         GetGameFrame=function() return frame end,
         GetUnitPosition=position,
+        GetUnitIsTransporting=function(id) return live[id].cargo end,
+        GetTeamInfo=function() return 0,0,false,false,'gaia',0 end,
+        GetAllyTeamList=function() return {0,1} end,
+        IsPosInLos=function(x,y,z,ally) assert(ally==1);return env._inSight end,
         GetUnitDefID=function(id) return live[id] and live[id].def end,
         GetUnitTeam=function(id) return live[id] and live[id].team end,
         ValidUnitID=function(id) return live[id]~=nil end,
@@ -353,3 +357,172 @@ do
 end
 print('PASS civilian spawn guard: rejected static units and contaminated pools; ' ..
     checked .. ' culture mobile variants, cross-culture parade loads, quotas, future events and capture preserved')
+
+-- Exercise the synced recovery path with real travel registrations and geometry.
+do
+    local e,names,_,live=fixture('arabic')
+    local g=e.GG
+    local api=g.CivilianTraffic.Recovery
+    local walker=names.civilian_arab0.id
+    local truck=names.truck_arab8.id
+    local function add(id,def,x,z)
+        live[id]={x=x,z=z,def=def,team=0}
+        g.CivilianTable[id]={defID=def,startID=100}
+        return {}
+    end
+    local function step(id,owner,frame)
+        e._setFrame(frame)
+        return api.Step(id,owner,frame,live[id].x,live[id].z)
+    end
+    local p=add(10,walker,400,220)
+    assert(not step(10,p,0) and not step(10,p,899))
+    assert(step(10,p,900)=='retry' and not step(10,p,901))
+    live[10].x=500
+    assert(not step(10,p,1800) and p.stranded.since==1800)
+    assert(step(10,p,2700)=='retry' and step(10,p,3600)=='reroute')
+    assert(step(10,p,5400)=='leaving')
+    local goal=p.stranded.shelter
+    assert(goal.id==100 and math.abs((goal.x-200)^2+(goal.z-220)^2-90^2)<.01 and live[10])
+    live[10].x,live[10].z=goal.x,goal.z
+    assert(step(10,p,5430)=='leaving' and step(10,p,5445)=='removed')
+    assert(g.DiedPeacefully[10] and not live[10])
+
+    -- The bus is its payload's carrier, and a departing bus invalidates boarding.
+    add(20,truck,450,220)
+    g.CivilianLife:UnitCreated(20,truck)
+    live[21]={x=450,z=220,team=0,def=names.truckpayload.id,transporter=20}
+    g.BusesTable={[21]=true}
+    g.CivilianLife:Frame(5490)
+    g.CivilianLife:Frame(5640)
+    p=add(11,walker,550,220)
+    step(11,p,5700)
+    assert(step(11,p,9300)=='leaving' and p.stranded.shelter.bus)
+    live[11].x=480
+    assert(step(11,p,9315)=='leaving')
+    live[20].x=800
+    assert(step(11,p,9330)=='leaving' and live[11])
+    assert(step(11,p,9420)=='leaving' and p.stranded.shelter.id==100)
+    live[20].x=450
+    p=add(12,walker,550,220)
+    step(12,p,9600)
+    assert(step(12,p,13200)=='leaving' and p.stranded.shelter.id==20)
+    live[12].x=480
+    assert(step(12,p,13215)=='leaving' and step(12,p,13230)=='removed')
+    assert(live[20] and live[21] and g.DiedPeacefully[12])
+
+    -- Vehicles use a curb even if a stopped bus is closer. A demolished
+    -- destination forces a fresh selection, never a remote door arrival.
+    p=add(13,truck,550,220)
+    step(13,p,0)
+    assert(step(13,p,3600)=='leaving')
+    goal=p.stranded.shelter
+    assert(goal.id==100 and not goal.bus and goal.x==330)
+    live[13].x,live[13].z=goal.x,goal.z
+    assert(step(13,p,3615)=='leaving')
+    local saved=live[100]; live[100]=nil
+    assert(step(13,p,3630)=='leaving' and p.stranded.shelter.id==101)
+    goal=p.stranded.shelter
+    live[13].x,live[13].z=goal.x,goal.z
+    assert(step(13,p,3645)=='leaving' and step(13,p,3660)=='removed')
+    live[100]=saved
+
+    -- A protected passenger or an unknown nested attachment vetoes the entire removal.
+    p=add(30,truck,3900,3900)
+    add(31,names.truckpayload.id,3900,3900)
+    add(32,walker,3900,3900)
+    live[30].cargo={31};live[31].cargo={32}
+    step(30,p,0); assert(not step(30,p,3600) and live[30] and live[31] and live[32])
+    live[32].def=names.nimrod.id
+    step(30,p,3700); assert(not step(30,p,7300) and live[30] and live[31] and live[32])
+    live[31].cargo=nil
+    e._inSight=true
+    step(30,p,7500)
+    assert(step(30,p,11100)=='leaving' and live[30])
+    e._inSight=false
+    assert(step(30,p,11115)=='removed' and not live[31] and live[32])
+    p=add(33,walker,5000,5000)
+    e._inSight=true
+    step(33,p,0)
+    assert(step(33,p,4499)=='leaving' and step(33,p,4500)=='removed')
+    p=add(34,walker,5000,5000)
+    step(34,p,0)
+    g.DisguiseCivilianFor={[34]=99}
+    assert(not step(34,p,4500) and live[34])
+    g.DisguiseCivilianFor={}
+    step(34,p,4600); live[34].team=1
+    assert(not step(34,p,9100) and live[34])
+
+    -- Lost home and no replacement graph. Keep the failed arrival on the batch
+    -- clock, seek the nearest surviving door and retire only on arrival.
+    add(40,walker,410,220)
+    live[100]=nil
+    g.UnitArrivedAtTarget={[40]=true}
+    local function tick(frame)
+        e._setFrame(frame)
+        e.issueArrivedUnitsCommands()
+        return g.UnitArrivedAtTarget[40]
+    end
+    assert(tick(0) and tick(900) and tick(1800) and tick(3600))
+    goal=g.CivilianTable[40].stranded.shelter
+    assert(goal and goal.id==101 and live[40])
+    live[40].x,live[40].z=goal.x,goal.z
+    assert(tick(3615) and not tick(3630) and g.DiedPeacefully[40])
+end
+print('PASS: civilian recovery, progress, nearest door, missed and successful buses, cargo veto, visibility grace and destroyed home')
+
+do
+    local e,names,_,live=fixture('arabic')
+    local g=e.GG
+    g.GlobalGameState='normal'
+    e.randChance=function() return false end
+    e.Command=function(id,cmd,point) e._orders[#e._orders+1]={id,cmd,point} end
+    local id,def=70,names.civilian_arab0.id
+    live[id]={def=def,x=410,z=220,team=0}
+    g.CivilianTable[id]={defID=def,startID=100}
+    local pack={unitID=id,mydefID=def,myTeam=0,trafficRegistration=g.CivilianTable[id],
+        goalIndex=1,goalList={{x=410,y=0,z=220},{x=1900,y=0,z=220},{x=2100,y=0,z=220,venue=101}}}
+    local function tick(frame)
+        e._setFrame(frame)
+        return e.travellFunction(1,frame,pack,1)
+    end
+    assert(tick(1) and pack.goalIndex==2)
+    assert(tick(901) and pack.goalIndex==3)
+    assert(tick(1801) and #pack.goalList==1 and pack.goalList[1].id==100)
+    assert(tick(3601) and pack.stranded.leaving and live[id])
+    local goal=pack.stranded.shelter
+    live[id].x,live[id].z=goal.x,goal.z
+    assert(tick(3616) and tick(3631)==nil and not live[id] and g.DiedPeacefully[id])
+end
+print('PASS: real civilian trip retries, reroutes and retires without issuing competing travel orders')
+
+do
+    local e,names,_,live=fixture('arabic')
+    local g,S=e.GG,e.Spring
+    local config=e.getGameConfig().civilians
+    local walker=names.civilian_arab0.id
+    g.GlobalGameState='anarchy'
+    S.GetTeamInfo=function(id) return id,0,false,false,id==0 and 'gaia' or 'protagon',id end
+    S.GetUnitHealth=function() return 100,100,0,0,1 end
+    S.GetUnitIsActive=function() return true end
+    S.AddTeamResource=function() error('shelter awarded evacuation money') end
+    local evac=e.VFS.Include('luarules/gadgets/include/refugee_evacuation.lua').New(
+        S,g,e.Game,e.UnitDefs,{checkpoint={id=90},truckpayloadrefugee={id=91}},e.CMD,
+        config.anarchy.evacuation,{[walker]=true},{})
+    live[80]={x=410,z=220,team=0,def=walker}
+    g.CivilianUnitInternalLogicActive[80]={state=config.activityStates.started,behaviour='anarchy'}
+    live[81]={x=50,z=220,team=1,def=90}
+    live[82]={x=50,z=2000,team=1,def=90}
+    evac.Track(81,90); evac.Track(82,90)
+    for frame=0,1800,60 do
+        assert(evac.Route(80,frame))
+        assert(e._orders[#e._orders][3][3]==(frame<1800 and 220 or 2000))
+    end
+    evac.Remove(81);evac.Remove(82)
+    for frame=1860,3540,60 do assert(not evac.Route(80,frame)) end
+    assert(evac.Route(80,3600) and live[80])
+    local pos=e._orders[#e._orders][3]
+    live[80].x,live[80].z=pos[1],pos[3]
+    assert(evac.Route(80,3615) and evac.Route(80,3630) and not live[80])
+    assert(g.DiedPeacefully[80])
+end
+print('PASS: anarchy reroutes to a second checkpoint and shelters without income if all gates close')

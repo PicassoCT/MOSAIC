@@ -193,6 +193,9 @@ local function section(first,last)
     local a=assert(source:find(first,1,true));local b=assert(source:find(last,a+#first,true))
     return withApiCaches(source, source:sub(a,b-1))
 end
+e.recovery={Step=function(_,pack,frame) assert(frame==90 and not pack.stranded) end}
+p.stranded={since=-9999}
+e.GG.CivilianTraffic={Recovery=e.recovery}
 local code=section("local metaStuckDetection =", "CivilianInternalDebugStateStartTabel =")
     ..section("function packStep(","function getTargetNodeInWalkingDistance(")
 if setfenv then setfenv(assert(loadstring(code)),e)() else assert(load(code,"travel integration","t",e))() end
