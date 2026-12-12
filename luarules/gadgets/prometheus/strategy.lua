@@ -10,6 +10,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local operative=side=="antagon" and "operativepropagator" or "operativeinvestigator"
     local assembly=side.."assembly"
     local gaia=Spring.GetGaiaTeamID()
+    local spGetUnitCommands=Spring.GetUnitCommands
     local adaptation=VFS.Include("luarules/gadgets/prometheus/adaptation.lua")(teamID,gaia,caps)
     local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side)
     local objectivePolicy=VFS.Include("luarules/configs/prometheus/objectives.lua")
@@ -75,7 +76,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function busy(id)
         if pending[id] then return true end
         local def=definition(id)
-        local q=def and def.isFactory and Spring.GetFactoryCommands(id,0) or Spring.GetUnitCommands(id,0)
+        local q=def and def.isFactory and Spring.GetFactoryCommands(id,0) or spGetUnitCommands(id,0)
         if type(q)=="table" then return #q>0 end
         return (q or 0)>0
     end
@@ -697,6 +698,15 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             local activeRaid=raid and Spring.GetUnitRulesParam(id,"raid_active")==1
             local hp,maxHP=Spring.GetUnitHealth(id)
             if raid and ((frame>=raid.expires and not activeRaid) or not alive(raid.target) or (hp and maxHP and hp<maxHP*.4)) then
+                -- A pending attack targets the surviving house. Retire only
+                -- our matching order, leaving active raids and newer jobs alone.
+                if not activeRaid and orders[id] and orders[id].job=="raid exposed network" and not pending[id] then
+                    local queue=spGetUnitCommands(id,1)
+                    local order=type(queue)=="table" and queue[1]
+                    if order and order.id==CMD.ATTACK and order.params and order.params[1]==raid.target then
+                        send(id,CMD.STOP,{},"cancel expired raid",true)
+                    end
+                end
                 raidJobs[id]=nil;raid=nil
             end
             if available(id) and not raid and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
@@ -831,7 +841,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     function S.EnemyDestroyed(id,defID,t,attacker,attackerDef,attackerTeam)
         containment.Invalidate(id)
-        productionIntel.Forget(id)
+        local house=productionIntel.Forget(id)
+        if house then
+            for _,raid in pairs(raidJobs) do
+                if raid.target==house then raid.expires=frame end
+            end
+        end
         adaptation.EnemyDestroyed(id,attackerTeam,eventFrame())
     end
     function S.UnitTaken(id)

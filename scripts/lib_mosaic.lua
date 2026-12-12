@@ -2266,9 +2266,11 @@ end
 
             function getAllSafeHouseUpgradeTypeTable(UnitDefs)
                 local UnitDefNames = getUnitDefNames(UnitDefs)
-                typeTable = {"nimrod", "propagandaserver", "antagonassembly", "protagonassembly", "launcher", "hivemind", "warheadfactory", "blacksite", "aicore"}
-
-        
+                local typeTable = {
+                    "nimrod", "propagandaserver", "antagonassembly", "protagonassembly",
+                    "launcher", "hivemind", "warheadfactory", "blacksite", "aicore",
+                    "armybase", "helion",
+                }
                 return getTypeTable(UnitDefNames, typeTable)
             end
 

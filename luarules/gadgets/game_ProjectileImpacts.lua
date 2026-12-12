@@ -74,6 +74,8 @@ if (gadgetHandler:IsSyncedCode()) then
         assert(MobileInterrogateAbleType[UnitDefNames["civilian_arab0"].id] ~= nil)
     end
     local RaidAbleType = getRaidAbleTypeTable(UnitDefs)
+    local houseOccupantDefs = getSafeHouseTypeTable(UnitDefs)
+    for defID in pairs(getAllSafeHouseUpgradeTypeTable(UnitDefs)) do houseOccupantDefs[defID] = true end
     -- Set Watch Weapon
     local targetLaserWeaponDefID = WeaponDefNames["targetlaser"].id
     Script.SetWatchWeapon(targetLaserWeaponDefID, true)  
@@ -952,48 +954,38 @@ if (gadgetHandler:IsSyncedCode()) then
     -----------------------------------------------------------------------------------------------------------------------
     -----------------------------------------------------------------------------------------------------------------------
     filterUnitDamageEvents = {}
+    local spAreTeamsAllied = Spring.AreTeamsAllied
+    local spGetUnitLastAttacker = Spring.GetUnitLastAttacker
     UnitDamageFuncT[raidWeaponDefID] = function(unitID, unitDefID, unitTeam,
                                                 damage, paralyzer, weaponDefID,
                                                 attackerID, attackerDefID,
                                                 attackerTeam,projectileID)
 
-        echo("Raid: Raid weapon hits "..unitID .. " a ".. UnitDefs[unitDefID].name)
-        if not attackerID then
-            attackerID = Spring.GetUnitLastAttacker(unitID)
-        end
+        attackerID = attackerID or spGetUnitLastAttacker(unitID)
+        if not attackerID or attackerID == unitID or not houseTypeTable[unitDefID] then return damage end
 
-        -- stupidity edition
-        if not attackerID then  conditionalEcho(boolDebugProjectile,"Raid: No valid attackerID derived"); return damage end
-        if attackerID == unitID  then   conditionalEcho(boolDebugProjectile,"Raid:Aborted: attackerID == unitID"); return damage end
-        houseID = unitID
-        assert(unitDefID)
-        if not houseTypeTable[unitDefID] then
-            echo("Raid: Hit not a house type. Aborted")
-            return
-        end
-
+        local houseID = unitID
         local occupant = GG.houseHasSafeHouseTable[houseID]
-        if occupant and doesUnitExistAlive(occupant) then
-            local defenderTeam = spGetUnitTeam(occupant)
-            if defenderTeam == attackerTeam or Spring.AreTeamsAllied(defenderTeam, attackerTeam) then
+        if occupant then
+            -- Discard a stale impact before it can stun the host, consume the
+            -- cooldown or count as a deliberate raid on an empty house.
+            if not doesUnitExistAlive(occupant) then
+                GG.houseHasSafeHouseTable[houseID] = nil
                 return damage
             end
+            unitTeam = spGetUnitTeam(occupant)
+            if unitTeam == attackerTeam or spAreTeamsAllied(unitTeam, attackerTeam) then return damage end
+            unitID = occupant
+            unitDefID = spGetUnitDefID(occupant)
         end
 
-        filterUnitDamageEvents, boolFileredOut =  filterEventsUniqueByTime(filterUnitDamageEvents,""..houseID.."_"..unitID, 100*30 )
-        if boolFileredOut then return end
+        local _, filtered = filterEventsUniqueByTime(filterUnitDamageEvents, houseID, 100*30)
+        if filtered then return end
 
-        -- make houses transparent if they have a safehouse
-        if  GG.houseHasSafeHouseTable[unitID] then
-            stunUnit(unitID, stunContainerUnitTimePeriodInSeconds)
-            oldID = unitID
-            unitID = GG.houseHasSafeHouseTable[unitID]
-            echo("Raided Unit ".. oldID.." is now:"..unitID)
-            stunUnit(unitID, stunContainerUnitTimePeriodInSeconds)
-            unitDefID = spGetUnitDefID(unitID)
-            unitTeam = spGetUnitTeam(unitID)
+        if occupant then
+            stunUnit(houseID, stunContainerUnitTimePeriodInSeconds)
+            stunUnit(occupant, stunContainerUnitTimePeriodInSeconds)
         end
-
 
         -- Interrogation -- and not already Interrogated
         if ( RaidAbleType[unitDefID]) and
@@ -1129,7 +1121,13 @@ if (gadgetHandler:IsSyncedCode()) then
     GG.ShotBirdSwarms = GG.ShotBirdSwarms or {}
     local shotBirdSwarms = GG.ShotBirdSwarms
 
-    function gadget:UnitDestroyed(unitID)
+    function gadget:UnitDestroyed(unitID, unitDefID)
+        -- The civilian host can survive its occupant. Look up only the dying
+        -- ID so an ownership replacement already attached to it stays intact.
+        if unitDefID and houseOccupantDefs[unitDefID] then
+            local houseID = getInternalModulesHouse(unitID)
+            if houseID then GG.houseHasSafeHouseTable[houseID] = nil end
+        end
         raidExposure.End(unitID)
         for i = #shotBirdSwarms, 1, -1 do
             if shotBirdSwarms[i] == unitID then tableRemove(shotBirdSwarms, i) end
