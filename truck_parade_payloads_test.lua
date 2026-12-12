@@ -210,20 +210,22 @@ check("rigid parade carriers stay civilian in every culture without changing mil
         [4] = {name="truck_western0"}, [5] = {name="ground_truck_mg"},
     }
     for _, culture in ipairs({"arabic", "western", "asian", "international"}) do
-        local localTypes = (culture == "arabic" and {[1]=1,[2]=2,[3]=3})
-            or (culture == "international" and {[1]=1,[2]=2,[3]=3,[4]=4}) or {[4]=4}
-        local cases = {1,2,3,5}
-        if localTypes[4] then cases[#cases+1]=4 end
+        local cases = {1,2,3,4,5}
         for _, defID in ipairs(cases) do
             local registration, threads = 0, {}
             local function noop() end
-            local env = {unitID=10, unitDefID=defID, script={}, Game={},
+            local env = {unitID=10, unitDefID=defID, script={}, Game={}, Cultures={international="international"},
                 UnitDefs=definitions, UnitDefNames={policetruck={id=99}},
-                include=function() return noop end, VFS={Include=dofile},
+                include=function(path)
+                    if path=="lib_truck_close_defense.lua" then return {hide=noop} end
+                    return noop
+                end, VFS={Include=dofile},
                 getTruckLoadOutTypeTable=function() return {[5]=51} end,
                 getNotTruckLoadableTypeTable=function() return {} end,
                 getGameConfig=function() return {game={culture=culture}} end,
-                getCultureUnitModelTypes=function() return localTypes end,
+                getCultureUnitModelTypes=function(requested)
+                    assert(requested=="international");return {[1]=1,[2]=2,[3]=3,[4]=4}
+                end,
                 getDeadGuyInTowTypeTable=function() return {} end,
                 getPieceTableByNameGroups=function() return {} end,
                 piece=function(name) return name == "center" and 1 or 2 end,

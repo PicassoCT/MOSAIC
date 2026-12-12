@@ -165,7 +165,7 @@ near(long.motion.maxSpeed,expected);assert(long.rules.vehicle_profile=='articula
 for index=1,5 do
     local pieces={3,80,11,50,20}
     local env={unitID=11,GG=GG,Spring={GetUnitPieceMap=function() return {} end},TablesOfPiecesGroups={Truck=pieces,Wheel={},Cabin={}},
-        closeDefenseOffsets={positionLongBody=function() end},
+        closeDefenseOffsets={positionLongBody=function() end,hide=function() end},
         LimoTruck=20,Show=function() end,Hide=function() end,Move=function() end,
         hideT=function() end,showT=function() end,
         showOne=function(group) return group==pieces and pieces[index] or nil end}

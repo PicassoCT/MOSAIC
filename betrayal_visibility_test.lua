@@ -6,7 +6,8 @@ GG={RevealedLocations={
 local alive={[10]=true,[11]=true}
 gadget={};gadgetHandler={IsSyncedCode=function() return true end}
 VFS={Include=function() end}
-Spring={GetGameFrame=function() return 0 end,GetUnitPosition=function(id) if alive[id] then return id,0,id end end}
+Spring={GetUnitTeam=function() return 2 end,GetUnitDefID=function() return 3 end,
+    GetGameFrame=function() return 0 end,GetUnitPosition=function(id) if alive[id] then return id,0,id end end}
 function doesUnitExistAlive(id) return alive[id]==true end
 function serializeTableToString(t) return tostring(#t) end
 local sent
@@ -15,6 +16,7 @@ dofile('luarules/gadgets/send_RevealedUnitsData.lua');gadget:Initialize()
 gadget:GameFrame(30)
 assert(#GG.RevealedLocations==1 and GG.RevealedLocations[1].revealedUnits[11])
 assert(not GG.RevealedLocations[1].revealedUnits[12]);assert(sent=='1')
+assert(GG.RevealedLocations[1].revealedUnits[11].teamID==2 and GG.RevealedLocations[1].revealedUnits[11].defID==3)
 gadget:GameFrame(102);assert(type(GG.RevealedLocations)=='table' and #GG.RevealedLocations==0)
 
 -- Actual widget: bounded ground marks, no trails on water/rooftops or while stationary.
