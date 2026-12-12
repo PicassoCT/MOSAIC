@@ -71,30 +71,21 @@ local eyex,eyey,eyez         = 0,0,0
 -- Variables
 local pausedTime = 0
 local lastFrametime = Spring.GetTimer()
-local mapDepthTex = nil
-local modelDepthTex = nil
-local noisetex = nil
-local screentex = nil
-local normaltex = nil
-local normalunittex = nil
-local raincanvastex = nil
-local depthCopyTex= nil
-local startOsClock
+local pipeline
+local screentex, depthCopyTex, raincanvastex
+local targetsFailed = false
 
 local cityCenterLoc
 local boolRainyArea = nil
 local vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
 local rainPicPath                   = ":i256,256:luaui/images/snow/rain5.png"
 local rainDroplettextureFilePath    = ":i256,256:luaui/images/snow/rain_droplets.png"
-local prevOsClock = os.clock()
 local startTimer = Spring.GetTimer()
 local diffTime = 0
 local uniformViewPrjInv
 local uniformViewInv
 local uniformViewProjection
 local GL_DEPTH_COMPONENT   = 0x1902
-
-local GL_RGB8_SNORM = 0x8F96
 
 local timePercentLoc
 local reflectionDebugLoc
@@ -106,7 +97,7 @@ local terrainWetness, terrainFlowTime = 0, 0
 local terrainWetnessLoc, terrainFlowTimeLoc
 local terrainRunoffPath = "luaui/images/rain/terrain-runoff.png"
 local function getRainIntensity() return rainPercent end
-local function getHeadlightWetness() return math.max(rainPercent, terrainWetness) end
+local function getRainWetness() return math.max(rainPercent, terrainWetness) end
 -- Exponential response is independent of frame rate. Constants are visual
 -- fill/drain times, not rainfall rates or a simulation of a map's watershed.
 local function updateTerrainWater(dt)
@@ -144,7 +135,6 @@ local rainDroplettTexIndex  = 2
 local screentexIndex        = 3
 local normaltexIndex        = 4
 local normalunittexIndex    = 5
-local raincanvastexIndex    = 6
 local noisetexIndex         = 7
 local raintexIndex          = 8
 local dephtCopyTexIndex     = 9
@@ -156,99 +146,58 @@ local eyeDir = {spGetCameraDirection()}
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
-local function errorOutIfNotInitialized(value, name)
-    if value == nil then
-        Spring.Echo("No "..name.." - aborting")
-        widgetHandler:RemoveWidget(self)
-    end
+local function releaseTargets()
+    if raincanvastex then pipeline:Delete(raincanvastex) end
+    if screentex then glDeleteTexture(screentex) end
+    if depthCopyTex then glDeleteTexture(depthCopyTex) end
+    raincanvastex, screentex, depthCopyTex = nil, nil, nil
 end
 
 function widget:ViewResize()
+    releaseTargets()
     vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
+    targetsFailed = false
+end
 
-  --[[  if (modelDepthTex ~= nil ) then
-        glDeleteTexture(modelDepthTex)
-    end
+-- Keep only the two world snapshots and the half-float overlay. Map and
+-- model normals are borrowed from Recoil, including after viewport changes.
+local function ensureTargets()
+    if raincanvastex then return true end
+    if targetsFailed or vsx < 1 or vsy < 1 then return false end
 
-    if (mapDepthTex ~= nil ) then
-        glDeleteTexture(mapDepthTex)
-    end--]]
-    if (raincanvastex ~= nil  ) then
-        glDeleteTexture(raincanvastex)
-    end     
-
-    if (screentex ~= nil  ) then
-        glDeleteTexture(screentex)
-    end     
-
-    if (depthCopyTex ~= nil  ) then
-        glDeleteTexture(depthCopyTex)
-    end   
-
-    depthCopyTex =   gl.CreateTexture(vsx,vsy, {
-        target = GL_TEXTURE_2D,
+    depthCopyTex = glCreateTexture(vsx, vsy, {
         format = GL_DEPTH_COMPONENT,
         min_filter = GL.NEAREST,
         mag_filter = GL.NEAREST,
     })
-    errorOutIfNotInitialized(depthCopyTex, "depthCopyTex not existing")    
-
-    screentex =
-        glCreateTexture(
-        vsx,
-        vsy,
-        {
-        min_filter = GL.LINEAR, 
-        mag_filter = GL.LINEAR,
-        wrap_s = GL.CLAMP_TO_EDGE, 
-        wrap_t = GL.CLAMP_TO_EDGE,
-        }
-    )
-    errorOutIfNotInitialized(screentex, "screentex not existing")       
-
-    raincanvastex =
-        glCreateTexture(
-        vsx,
-        vsy,
-        {
+    if depthCopyTex then
+        screentex = glCreateTexture(vsx, vsy, {
             min_filter = GL.LINEAR,
             mag_filter = GL.LINEAR,
             wrap_s = GL.CLAMP_TO_EDGE,
             wrap_t = GL.CLAMP_TO_EDGE,
-            fbo = true,
+        })
+    end
+    if screentex then
+        raincanvastex = pipeline:Texture(vsx, vsy, {
+            min_filter = GL.LINEAR,
+            mag_filter = GL.LINEAR,
+            wrap_s = GL.CLAMP_TO_EDGE,
+            wrap_t = GL.CLAMP_TO_EDGE,
             format = GL.RGBA16F or 0x881A,
-        }
-    )
-    errorOutIfNotInitialized(raincanvastex, "raincanvastex not existing")
---    Spring.Echo("RaincanvastexIndex:".. raincanvastex)
-    local commonTexOpts = {
-        target = GL_TEXTURE_2D,
-        border = false,
-        min_filter = GL.NEAREST,
-        mag_filter = GL.NEAREST,
+        })
+    end
+    if raincanvastex then return true end
 
-        wrap_s = GL.CLAMP_TO_EDGE,
-        wrap_t = GL.CLAMP_TO_EDGE,
-    }
-    commonTexOpts.format = GL_RGB8_SNORM
-
-    normaltex = glCreateTexture(vsx, vsy, commonTexOpts)
-    errorOutIfNotInitialized(normaltex, "normaltex not existing")   
-    
-    normalunittex = glCreateTexture(vsx, vsy, commonTexOpts)
-    errorOutIfNotInitialized(normalunittex, "normalunittex not existing")   
-
-    widgetHandler:UpdateCallIn("DrawScreenEffects")
+    releaseTargets()
+    targetsFailed = true
+    Spring.Echo("Rain: could not allocate render targets. Retrying on viewport resize.")
+    return false
 end
-
-widget:ViewResize()
 
 local function init()
     startTimer = Spring.GetTimer()
     Spring.Echo("gfx_rain:Initialize")
-    -- abort if not enabled
-    widgetHandler:UpdateCallIn("Update")  
-    errorOutIfNotInitialized(glCreateShader, "no shader support")
 
     --https://www.shadertoy.com/view/wd2GDG inspiration
     local fragmentShader = VFS.LoadFile(shaderFilePath .. "rainShader.frag") 
@@ -276,7 +225,6 @@ local function init()
         screentex = screentexIndex,
         normaltex = normaltexIndex,
         normalunittex= normalunittexIndex,      
-        raincanvastex = raincanvastexIndex,
         noisetex = noisetexIndex,
         raintex = raintexIndex,
         dephtCopyTex = dephtCopyTexIndex,
@@ -317,7 +265,7 @@ local function init()
     if (rainShader == nil) then
         Spring.Echo("gfx_rain:Initialize] particle shader compilation failed")
         Spring.Echo(glGetShaderLog())
-        widgetHandler:RemoveWidget(self)
+        widgetHandler:RemoveWidget(widget)
         return
     else
         Spring.Echo("gfx_rain: Shader compiled: ")
@@ -420,7 +368,7 @@ local accumulatedDT = 0
 local lastActiveRainSoundDt = 0
 
 local rainCapture = VFS.Include("luaui/widgets_mosaic/include/rain_capture.lua")({
-    ready = function() return rainShader ~= nil end,
+    ready = function() return rainShader ~= nil and not targetsFailed end,
     save = function()
         return {rain = rainPercent, debug = boolDebugActive, reflection = reflectionDebug,
             isolation = rainIsolation, detail = rainDetailDebug, wetness = terrainWetness, flowTime = terrainFlowTime}
@@ -475,16 +423,11 @@ end
 function widget:Shutdown()
     rainCapture.shutdown()
     if WG.GetMosaicRainIntensity == getRainIntensity then WG.GetMosaicRainIntensity = nil end
-    if WG.GetVehicleHeadlightWetness == getHeadlightWetness then WG.GetVehicleHeadlightWetness = nil end
-    if glDeleteTexture then
-        glDeleteTexture(depthtex or "")
-        glDeleteTexture(rainDroplettex or "")
-        glDeleteTexture(screentex or "")
-        glDeleteTexture(raincanvastex or "")
-    end
-
+    if WG.GetVehicleHeadlightWetness == getRainWetness then WG.GetVehicleHeadlightWetness = nil end
+    releaseTargets()
     if rainShader then
         glDeleteShader(rainShader)
+        rainShader = nil
     end
 end
 
@@ -524,65 +467,34 @@ end
 local function renderToTextureFunc()
     glTexRect(-1, -1, 1, 1, 0, 0, 1, 1)
 end
---[[
-        modelDepthTex = 0,
-        mapDepthTex = 1,
-        rainDroplettex = 2,
-        screentex = 3,
-        normaltex = 4,
-        normalunittex= 5,
-        raincanvastex = 6,
-        noisetex = 7,
-        raintex = 8s
-]]
 
-local function cleanUp()    
+local function cleanUp()
     glResetState()
     glUseShader(0)
-    for slot=10,14 do glTexture(slot,false) end
+    for slot = 0, 14 do glTexture(slot, false) end
     glBlending(true)
 end
 
 local function prepareTextures()
     glBlending(false)
-
+    -- CopyToTexture leaves the destination on texture unit 0. Take both
+    -- snapshots before binding the separate model and combined depth inputs.
+    glCopyToTexture(screentex, 0, 0, vpx, vpy, vsx, vsy)
+    glCopyToTexture(depthCopyTex, 0, 0, vpx, vpy, vsx, vsy)
     glTexture(modelDepthTexIndex,"$model_gbuffer_zvaltex")
     glTexture(mapDepthTexIndex,"$map_gbuffer_zvaltex")
     glTexture(rainDroplettTexIndex, rainDroplettextureFilePath);
-    glCopyToTexture(screentex, 0, 0, vpx, vpy, vsx, vsy)
     glTexture(screentexIndex, screentex)
     glTexture(normaltexIndex,"$map_gbuffer_normtex")
     glTexture(normalunittexIndex,"$model_gbuffer_normtex")
     glTexture(noisetexIndex, noisetextureFilePath);
     glTexture(raintexIndex, rainPicPath)
-    glCopyToTexture(depthCopyTex, 0, 0, vpx, vpy, vsx, vsy)
     glTexture(dephtCopyTexIndex, depthCopyTex)
     glTexture(14, terrainRunoffPath)
 end
 
-local function DrawRain()
-    local _, _, isPaused = Spring.GetGameSpeed()
-    --if isPaused then
-    --   local timerNow = Spring.GetTimer()
-    --   pausedTime = pausedTime + Spring.DiffTimers(timerNow, lastFrametime)       
-    --   return
-    --end
-
-    lastFrametime = Spring.GetTimer()
-    prepareTextures()
-    glUseShader(rainShader)
-    updateUniforms()
-    bindRainLighting(glitterEnabled and math.max(rainPercent, terrainWetness) > 0.001)
-
-    glRenderToTexture(raincanvastex, renderToTextureFunc);
-    local osClock = os.clock()
-    local timePassed = osClock - prevOsClock
-    prevOsClock = osClock  
-    cleanUp()    
-end
-
 function widget:DrawScreenEffects()
-    if math.max(rainPercent, terrainWetness) <= 0.001 or not rainShader then return end
+    if not raincanvastex or getRainWetness() <= 0.001 then return end
     glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA) 
     glTexture(0, raincanvastex)
     glTexRect(0, vsy, vsx, 0)
@@ -596,16 +508,18 @@ end
 
 function widget:Initialize()
     WG.GetMosaicRainIntensity = getRainIntensity
-    WG.GetVehicleHeadlightWetness = getHeadlightWetness
-    if (not gl.RenderToTexture) then --super bad graphic driver
+    WG.GetVehicleHeadlightWetness = getRainWetness
+    pipeline = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua").New()
+    if not glCreateShader or not glCopyToTexture or (not pipeline.optimized and not glRenderToTexture) then
+        Spring.Echo("Rain: shader, scene capture or render target support unavailable")
+        widgetHandler:RemoveWidget(self)
         return
     end
     boolIsMapNameOverride = isMapNameRainyOverride(Game.mapName)
     -- Stay loaded on dry maps so Weatherman can override their weather.
     lastFrametime = Spring.GetTimer()
-    startOsClock = os.clock()
+    self:ViewResize()
     init()
-    widget:ViewResize()
 end
 
 local function cameraIsUnchanged()
@@ -618,24 +532,30 @@ local function cameraIsUnchanged()
     end
 
 function widget:DrawWorld()
-    if math.max(rainPercent, terrainWetness) <= 0.001 or not rainShader then return end
+    if not rainShader then return end
+    if getRainWetness() <= 0.001 then
+        if raincanvastex then releaseTargets() end
+        return
+    end
     local _, _, isPaused = Spring.GetGameSpeed()
-    if isPaused and cameraIsUnchanged()then
-       local currentTime = Spring.GetTimer() 
-       pausedTime = pausedTime + Spring.DiffTimers(currentTime, lastFrametime)
-       return
+    if raincanvastex and isPaused and cameraIsUnchanged() then
+        local currentTime = Spring.GetTimer()
+        pausedTime = pausedTime + Spring.DiffTimers(currentTime, lastFrametime)
+        return
+    end
+    if not ensureTargets() then
+        if targetsFailed and rainCapture.active() then rainCapture.command("rainsnap cancel") end
+        return
     end
 
     lastFrametime = Spring.GetTimer()
-    glBlending(false)
-    DrawRain()
-    glBlending(true)
-
-    local osClock = os.clock()
-    local timePassed = osClock - prevOsClock
-    prevOsClock = osClock        
+    prepareTextures()
+    glUseShader(rainShader)
+    updateUniforms()
+    bindRainLighting(glitterEnabled)
+    pipeline:Draw(raincanvastex, renderToTextureFunc)
+    cleanUp()
 end
-
 
 function widget:GameFrame()
     hours,minutes,seconds, timePercent = getDayTime()

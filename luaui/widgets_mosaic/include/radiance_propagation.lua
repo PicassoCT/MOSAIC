@@ -3,6 +3,9 @@
 local PATH = "luaui/widgets_mosaic/shaders/radiancecascade/"
 local COUNT, PROBES, SIZE, RESOLVE_SIZE = 4, 128, 256, 512
 local MAX_STEPS = 256
+local glCreateTexture, glDeleteTexture = gl.CreateTexture, gl.DeleteTexture
+local glRenderToTexture, glActiveFBO = gl.RenderToTexture, gl.ActiveFBO
+local glTexture, glUseShader = gl.Texture, gl.UseShader
 
 local function fullscreen()
     gl.MatrixMode(GL.PROJECTION); gl.PushMatrix(); gl.LoadIdentity()
@@ -13,11 +16,14 @@ local function fullscreen()
     gl.MatrixMode(GL.MODELVIEW)
 end
 
-return function(emissionSize, singleOutput, heightAware)
+return function(emissionSize, singleOutput, heightAware, pipeline)
     emissionSize = emissionSize or 1024
-    -- Source provenance is an optional camera-local extension. Whole-map and
-    -- ordinary single-output solvers keep their existing targets and shaders.
+    -- The camera-local solver has its own paired source-position attachments.
     heightAware = heightAware and singleOutput and true or false
+    if singleOutput or not (pipeline and pipeline.optimized) then pipeline = nil end
+    local function release(texture)
+        if pipeline then pipeline:Delete(texture) else glDeleteTexture(texture) end
+    end
     local self = {textures = {}, sourceTextures = {}, fbos = {}, ready = false,
         sourceReady = false, heightAware = heightAware}
     function self:Shutdown()
@@ -28,12 +34,13 @@ return function(emissionSize, singleOutput, heightAware)
         for _, key in ipairs({"cascadeShader","resolveShader","emissionShader","previewShader"}) do
             if self[key] then gl.DeleteShader(self[key]); self[key] = nil end
         end
-        for i = 1, #self.textures do gl.DeleteTexture(self.textures[i]) end
+        for i = 1, #self.textures do release(self.textures[i]) end
         self.textures = {}
-        for i = 1, #self.sourceTextures do gl.DeleteTexture(self.sourceTextures[i]) end
+        for i = 1, #self.sourceTextures do glDeleteTexture(self.sourceTextures[i]) end
         self.sourceTextures = {}
-        for _, key in ipairs({"texture","unitTexture","sceneTexture","unitSourceTexture"}) do
-            if self[key] then gl.DeleteTexture(self[key]); self[key] = nil end
+        self.texture = nil -- borrowed alias of the unit or scaled output
+        for _, key in ipairs({"scaledTexture","unitTexture","sceneTexture","unitSourceTexture"}) do
+            if self[key] then release(self[key]); self[key] = nil end
         end
     end
     local function fail(message)
@@ -77,7 +84,11 @@ return function(emissionSize, singleOutput, heightAware)
     self.previewShader = gl.CreateShader({fragment=previewSource,uniformInt={previewTex=0}})
     if not self.previewShader then return fail("preview shader: " .. (gl.GetShaderLog() or "failed")) end
     local options = {format = GL.RGBA16F or 0x881A, min_filter=GL.NEAREST, mag_filter=GL.NEAREST,
-        wrap_s=GL.CLAMP_TO_EDGE, wrap_t=GL.CLAMP_TO_EDGE, fbo=true}
+        wrap_s=GL.CLAMP_TO_EDGE, wrap_t=GL.CLAMP_TO_EDGE, fbo=not heightAware}
+    local function target(size)
+        if pipeline then return pipeline:Texture(size, size, options) end
+        return glCreateTexture(size, size, options)
+    end
     local sourceOptions = {format = GL.RGBA32F or 0x8814, min_filter=GL.NEAREST, mag_filter=GL.NEAREST,
         wrap_s=GL.CLAMP_TO_EDGE, wrap_t=GL.CLAMP_TO_EDGE, fbo=false}
     local function pairedFBO(radiance, provenance)
@@ -88,25 +99,27 @@ return function(emissionSize, singleOutput, heightAware)
         return fbo
     end
     for i=1,COUNT do
-        local tex=gl.CreateTexture(SIZE,SIZE,options)
+        local tex=target(SIZE)
         if not tex then return fail("cascade FBO allocation failed") end
         self.textures[i]=tex
         if heightAware then
-            self.sourceTextures[i]=gl.CreateTexture(SIZE,SIZE,sourceOptions)
+            self.sourceTextures[i]=glCreateTexture(SIZE,SIZE,sourceOptions)
             if not self.sourceTextures[i] then return fail("cascade source texture allocation failed") end
             if not pairedFBO(tex,self.sourceTextures[i]) then return fail("cascade source framebuffer incomplete") end
         end
     end
-    self.unitTexture=gl.CreateTexture(RESOLVE_SIZE,RESOLVE_SIZE,options)
+    self.unitTexture=target(RESOLVE_SIZE)
     if not singleOutput then
-        self.texture=gl.CreateTexture(RESOLVE_SIZE,RESOLVE_SIZE,options)
-        self.sceneTexture=gl.CreateTexture(RESOLVE_SIZE,RESOLVE_SIZE,options)
+        if not pipeline then self.scaledTexture=target(RESOLVE_SIZE) end
+        self.texture=self.scaledTexture or self.unitTexture
+        self.sceneTexture=target(RESOLVE_SIZE)
     end
-    if not self.unitTexture or (not singleOutput and (not self.sceneTexture or not self.texture)) then
+    if not self.unitTexture or (not singleOutput and (not self.sceneTexture or
+            (not pipeline and not self.scaledTexture))) then
         return fail("resolve FBO allocation failed")
     end
     if heightAware then
-        self.unitSourceTexture=gl.CreateTexture(RESOLVE_SIZE,RESOLVE_SIZE,sourceOptions)
+        self.unitSourceTexture=glCreateTexture(RESOLVE_SIZE,RESOLVE_SIZE,sourceOptions)
         if not self.unitSourceTexture then return fail("resolve source texture allocation failed") end
         self.resolveFBO=pairedFBO(self.unitTexture,self.unitSourceTexture)
         if not self.resolveFBO then return fail("resolve source framebuffer incomplete") end
@@ -134,7 +147,7 @@ return function(emissionSize, singleOutput, heightAware)
         resolveOriginLoc=loc(self.resolveShader,"domainOrigin")
     end
     local function cascadePass(index)
-        gl.UseShader(self.cascadeShader)
+        glUseShader(self.cascadeShader)
         gl.UniformInt(indexLoc,index)
         gl.UniformInt(parentLoc,index < COUNT-1 and 1 or 0)
         gl.Uniform(mapLoc,domain and domain.span or Game.mapSizeX,domain and domain.span or Game.mapSizeZ)
@@ -147,7 +160,7 @@ return function(emissionSize, singleOutput, heightAware)
         fullscreen()
     end
     local function resolvePass(intensity)
-        gl.UseShader(self.resolveShader)
+        glUseShader(self.resolveShader)
         gl.Uniform(intensityLoc,intensity)
         if heightAware then
             gl.Uniform(resolveMapLoc,domain.span,domain.span)
@@ -155,11 +168,43 @@ return function(emissionSize, singleOutput, heightAware)
         end
         fullscreen()
     end
+    local function solve(pass, emission, occupancy, intensity, sceneOnly)
+        for index=COUNT-1,0,-1 do
+            -- Never sample the texture attached to the current target FBO.
+            glTexture(2,index < COUNT-1 and self.textures[index+2] or emission)
+            if heightAware then
+                glTexture(5,index < COUNT-1 and self.sourceTextures[index+2] or emission)
+                glActiveFBO(self.fbos[index+1],cascadePass,index)
+            else
+                pass(self.textures[index+1],cascadePass,index)
+            end
+        end
+        glTexture(0,self.textures[1]); glTexture(1,occupancy); glTexture(2,emission)
+        if heightAware then glTexture(3,self.sourceTextures[1]) end
+        if sceneOnly then
+            pass(self.sceneTexture,resolvePass,1)
+        else
+            if heightAware then glActiveFBO(self.resolveFBO,resolvePass,1)
+            else pass(self.unitTexture,resolvePass,1) end
+            if self.texture and self.texture ~= self.unitTexture then pass(self.texture,resolvePass,intensity) end
+        end
+    end
     function self:Draw(emission, occupancy, intensity, heightMin, heightMax, sceneOnly, localDomain, coarseEmission, coarseOccupancy)
         self.sourceReady=false
         if heightAware and (sceneOnly or not localDomain) then self.ready=false; return false end
         if not sceneOnly then
             self.ready = false
+            if pipeline then
+                -- Unit gain is baked into the emitters. Both preview and world
+                -- then read the same RGBA16F resolve, including its alpha.
+                if intensity == 1 then
+                    self.texture = self.unitTexture
+                else
+                    self.scaledTexture = self.scaledTexture or target(RESOLVE_SIZE)
+                    if not self.scaledTexture then return false end
+                    self.texture = self.scaledTexture
+                end
+            end
             self.heightMin, self.heightMax = heightMin, heightMax
         end
         domain=localDomain
@@ -168,29 +213,15 @@ return function(emissionSize, singleOutput, heightAware)
         gl.AlphaTest(false) -- cascade alpha is transmittance, never coverage
         gl.DepthTest(false); gl.DepthMask(false); gl.Blending(false); gl.Culling(false)
         gl.Color(1,1,1,1)
-        gl.Texture(0,emission); gl.Texture(1,occupancy)
-        gl.Texture(3,coarseEmission or emission);gl.Texture(4,coarseOccupancy or occupancy)
-        for index=COUNT-1,0,-1 do
-            -- Never sample the texture attached to the current target FBO.
-            gl.Texture(2,index < COUNT-1 and self.textures[index+2] or emission)
-            if heightAware then
-                gl.Texture(5,index < COUNT-1 and self.sourceTextures[index+2] or emission)
-                gl.ActiveFBO(self.fbos[index+1],cascadePass,index)
-            else
-                gl.RenderToTexture(self.textures[index+1],cascadePass,index)
-            end
-        end
-        gl.Texture(0,self.textures[1]); gl.Texture(1,occupancy); gl.Texture(2,emission)
-        if heightAware then gl.Texture(3,self.sourceTextures[1]) end
-        if sceneOnly then
-            gl.RenderToTexture(self.sceneTexture,resolvePass,1)
+        glTexture(0,emission); glTexture(1,occupancy)
+        glTexture(3,coarseEmission or emission);glTexture(4,coarseOccupancy or occupancy)
+        if pipeline then
+            pipeline:Run(self.textures[COUNT], solve, emission, occupancy, intensity, sceneOnly)
         else
-            if heightAware then gl.ActiveFBO(self.resolveFBO,resolvePass,1)
-            else gl.RenderToTexture(self.unitTexture,resolvePass,1) end
-            if not singleOutput then gl.RenderToTexture(self.texture,resolvePass,intensity) end
+            solve(glRenderToTexture, emission, occupancy, intensity, sceneOnly)
         end
-        gl.UseShader(0)
-        for unit=0,(heightAware and 5 or 4) do gl.Texture(unit,false) end
+        glUseShader(0)
+        for unit=0,(heightAware and 5 or 4) do glTexture(unit,false) end
         if not sceneOnly then self.ready=true end
         self.sourceReady=heightAware
         return true

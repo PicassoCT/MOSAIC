@@ -1934,6 +1934,15 @@ function init()
 		 onchange = function(i, value) saveOptionValue('Darken map', 'darkenmap', 'setDarkenFeatures', {'darkenFeatures'}, value) end,
 		},
 
+		{id="mosaicfbo", group="gfx", basic=true, name="MOSAIC FBO pipeline", type="bool",
+		 value=Spring.GetConfigInt("MosaicFBO", 1) ~= 0,
+		 description="Reuse render targets for ambient occlusion, neon lighting, rain and menu blur. Apply with /luaui reload or at the next game.",
+		 onchange=function(i, value)
+			 Spring.SetConfigInt("MosaicFBO", value and 1 or 0)
+			 Spring.Echo("MOSAIC FBO pipeline will be " .. (value and "on" or "off") .. " after /luaui reload")
+		 end,
+		},
+
 		{id="ssao", group="gfx", basic=true, name="SSAO", type="select", options={'disabled', 'low', 'medium', 'high'}, value=1, description='SSAO quality level\nlow quality looks more grainy (when closeup and moving the camera orunits)',
 		 onchange = function(i, value)
 			 if value == 1 then
