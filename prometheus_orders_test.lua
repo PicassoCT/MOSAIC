@@ -26,6 +26,7 @@ local function definitions()
         for name,def in pairs(loadIn('baseclasses/units/'..p..'.lua',e)) do e[name]=def end
     end
     local paths={
+        'units/protagon/helion.lua','units/protagon/helionintercept.lua','units/protagon/armybase.lua',
         'units/shared/resourceexchange.lua','units/antagon/armsdealersmuggleroutpost.lua','units/antagon/smuggledmaterial.lua',
         'units/antagon/OperativePropagator.lua','units/protagon/operativeInvestigator.lua',
         'units/antagon/antagonSafehouse.lua','units/protagon/protagonSafehouse.lua',
@@ -72,12 +73,13 @@ local function definitions()
     -- Actual UnitMorph factory upgrade IDs generated from the actual specs.
     for _,side in ipairs({'Antagon','Protagon'}) do
         local specs=loadIn('luarules/configs/side_morph_defs/'..side..'.lua',e)
-        local safe=side:lower()..'safehouse'
-        for _,spec in ipairs(specs[safe]) do
-            stub(spec.into)
-            local fake=side:lower()..'_morph_'..safe..'_'..spec.into
-            stub(fake,0.3);byName[fake].customParams.isupgrade=true
-            raw[safe].buildoptions[#raw[safe].buildoptions+1]=fake
+        for source, options in pairs(specs) do
+            for _,spec in ipairs(options) do
+                stub(spec.into)
+                local fake=side:lower()..'_morph_'..source..'_'..spec.into
+                stub(fake,0.3);byName[fake].customParams.isupgrade=true
+                raw[source].buildoptions[#raw[source].buildoptions+1]=fake
+            end
         end
     end
     for _,name in ipairs(names) do
@@ -88,6 +90,8 @@ local function definitions()
     stub('house_asian1');stub('objective_powerplant');stub('security_truck',60,{{}})
     return defs,byName
 end
+local configEnv=setmetatable({}, {__index=_G})
+configEnv.VFS={Include=function(path) return loadIn(path,configEnv) end}
 local defs,names=definitions()
 eq(names.icon_buy_material.metalCost,1000);eq(names.icon_buy_material.energyCost,0)
 eq(names.icon_sell_material.energyCost,1000);eq(names.icon_sell_material.buildTime,30)
@@ -136,8 +140,11 @@ local function world(side)
         GetFactoryCommands=function(id,n) local q=w.units[id] and w.units[id].queue or {};return n==0 and #q or q end,
         GetUnitCmdDescs=function(id)
             local r={}
-            if w.menus and defs[w.units[id].def].name==side..'safehouse' then
-                for _,target in ipairs({'propagandaserver',side..'assembly','warheadfactory','launcher'}) do
+            if w.menus then
+                local sideFile=side=='protagon' and 'Protagon' or 'Antagon'
+                local specs=loadIn('luarules/configs/side_morph_defs/'..sideFile..'.lua',configEnv)
+                for _,spec in ipairs(specs[defs[w.units[id].def].name] or {}) do
+                    local target=spec.into
                     r[#r+1]={id=1000+names[target].id,texture='#'..names[target].id}
                 end
             end
@@ -807,3 +814,26 @@ do
  end
 end
 print('PASS: Protagon AI uses emergency material exchange without spending the infrastructure reserve')
+
+do
+ for _,id in ipairs(names.operativeinvestigator.buildOptions) do assert(id~=names.helion.id,'direct Helion construction still available') end
+ local cfg=loadIn('luarules/configs/helion.lua',configEnv)
+ local specs=loadIn('luarules/configs/side_morph_defs/Protagon.lua',configEnv)
+ eq(specs.armybase[1].into,'helion');eq(specs.armybase[1].energy,6000)
+ eq(cfg.chargeTime,90);eq(loadIn('luarules/configs/launcher_decoy.lua',configEnv).buildTime,60)
+ local w=world('protagon');w.rules.material_income_factor=2
+ w.add(10,'operativeinvestigator',1,500,500);w.add(20,'protagonsafehouse',1,800,800)
+ w.add(22,'protagonsafehouse',1,1200,800)
+ w.add(21,'propagandaserver',1,900,900);w.add(23,'propagandaserver',1,1400,900)
+ w.add(24,'protagonassembly',1,1500,900)
+ w.tick(2)
+ local order=assert(w.has(1000+names.armybase.id),'AI should invest in the military-base prerequisite')
+ assert(not w.has(-names.helion.id),'AI bypassed military-base morph')
+ local base=order.id;w.created(base,'armybase',nil,800,800);w.orders={};w.tick(92)
+ assert(w.has(1000+names.helion.id,base),'AI should morph its military base into Helion')
+ w.created(base,'helion',nil,800,800);w.orders={};w.tick(182)
+ assert(w.has(-names.icon_helionintercept.id,base),'AI should manufacture intercepts after morph')
+ w.units[base].rules.helion_intercepts=3;w.units[base].queue={};w.orders={};w.tick(272)
+ assert(not w.has(-names.icon_helionintercept.id,base),'full Helion must stop charging')
+end
+print('PASS: Protagon AI follows safehouse -> military base -> Helion, then stocks capped ninety-second intercepts')

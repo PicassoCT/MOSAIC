@@ -1,25 +1,44 @@
 -- Real UnitMorph admission/queue lifecycle with native APIs substituted.
-local function world()
+local function world(side)
+    side=side or "antagon"
     local e=setmetatable({}, {__index=_G});e._G=e
-    local specs=dofile('luarules/configs/side_morph_defs/Antagon.lua')
+    e.VFS={Include=function(path) return setfenv(assert(loadfile(path)),e)() end}
+    local specs=e.VFS.Include('luarules/configs/side_morph_defs/'..(side=='protagon' and 'Protagon' or 'Antagon')..'.lua')
     local defs,names={},{}
     local function def(name,factory,upgrade)
         local d={id=#defs+1,name=name,humanName=name,speed=0,isFactory=factory,
             buildOptions={},customParams={isupgrade=upgrade},buildTime=60,metalCost=1000,energyCost=1000}
         defs[d.id]=d;names[name]=d;return d
     end
-    local safe=def('antagonsafehouse',true)
-    for _,spec in ipairs(specs.antagonsafehouse) do
-        def(spec.into,true)
-        local fake=def('antagon_morph_antagonsafehouse_'..spec.into,false,true)
-        safe.buildOptions[#safe.buildOptions+1]=fake.id
+    for source,options in pairs(specs) do
+        if not names[source] then def(source,true) end
+        for _,spec in ipairs(options) do if not names[spec.into] then def(spec.into,true) end end
+    end
+    -- Run the real definition generator, including the shared faction lookup.
+    local raw={}
+    for name,d in pairs(names) do
+        raw[name]={name=name,yardmap='yyyy',maxvelocity=0,workertime=1,buildoptions={},buildpic=name..'.png'}
+    end
+    e.UnitDefs=raw;e.Spring={Log=function() end,Echo=function() end}
+    e.VFS.Include=function(path)
+        if path=='luarules/configs/morph_defs.lua' then return specs end
+        return setfenv(assert(loadfile(path)),e)()
+    end
+    e.VFS.Include('gamedata/unitdefs_autogen.lua')
+    for name,r in pairs(raw) do
+        if r.customparams and r.customparams.isupgrade then def(name,false,true) end
+    end
+    for source in pairs(specs) do
+        for _,name in ipairs(raw[source].buildoptions) do
+            names[source].buildOptions[#names[source].buildOptions+1]=names[name].id
+        end
     end
     def('physicspayload');def('truck_western0')
     local w={units={},messages={},orders={},frame=0}
     function w.add(id,name,x,z,team)
         w.units[id]={def=names[name].id,x=x,z=z,team=team or 1,queue={}}
     end
-    w.add(10,'antagonsafehouse',1000,1000);w.add(11,'antagonsafehouse',1100,1000)
+    w.add(10,side..'safehouse',1000,1000);w.add(11,side..'safehouse',1100,1000)
     local cmdIDs,nextID={},1000
     local function cmd(name)
         if not cmdIDs[name] then nextID=nextID+1;cmdIDs[name]=nextID end
@@ -75,7 +94,6 @@ local function world()
             for _,name in ipairs({'WhiteStr','GreenStr','CyanStr','YellowStr','LightRedStr'}) do e[name]='' end
             return
         end
-        if path=='luarules/includes/sides.lua' then return function() return 'antagon' end end
         if path=='luarules/configs/morph_defs.lua' then return specs end
         return setfenv(assert(loadfile(path)),e)()
     end
@@ -155,3 +173,23 @@ do
     w.tick();assert(w.e.GG.morphHandler.GetMorphingUnits()[10])
 end
 print('PASS: real UnitMorph bilateral distance, rectangular map, allies/enemies, exact boundary, queued/direct/deferred morphs, cancellation/reload and factory demolition exception')
+
+-- A faction-neutral factory name must match its generated upgrade product.
+do
+    local w=world('protagon')
+    local base=w.names.armybase
+    local morphs=w.e.GG.morphHandler.GetMorphDefs()[base.id]
+    local found
+    for _,m in pairs(morphs) do if m.into==w.names.helion.id then found=m end end
+    assert(found and found.upgradeUnit==w.names.protagon_morph_armybase_helion.id)
+    assert(found.time==90 and found.metal==3000 and found.energy==6000)
+    w.add(20,'armybase',2000,2000)
+    w.button(20,'helion')
+    assert(#w.units[20].queue==1 and w.units[20].queue[1].id==-found.upgradeUnit)
+    -- Broken definitions disable only that morph rather than aborting LuaRules.
+    w.names.protagon_morph_armybase_helion=nil
+    w.e.gadget={};w.include('luarules/gadgets/unit_morph.lua');w.e.gadget:Initialize()
+    assert(next(w.e.GG.morphHandler.GetMorphDefs()[base.id])==nil)
+    assert(next(w.e.GG.morphHandler.GetMorphDefs()[w.names.protagonsafehouse.id]))
+end
+print('PASS: actual factory morph generation/runtime agree on Armybase -> Helion; missing products do not abort LuaRules')
