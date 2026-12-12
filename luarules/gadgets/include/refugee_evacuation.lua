@@ -3,6 +3,7 @@
 local M = {}
 function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
     local api, checkpoints, refugees, nextOrder, labels = {}, {}, {}, {}, {}
+    local trips = {}
     local gaia = S.GetGaiaTeamID()
     local checkpoint = names.checkpoint.id
     local payload = names.truckpayloadrefugee.id
@@ -42,6 +43,7 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
             S.SetUnitTooltip(id,labels[id])
             S.SetUnitRulesParam(id,'evacuation_exit_active',0,{public=true})
         end
+        trips[id]=nil
         labels[id]=nil
         checkpoints[id],refugees[id],nextOrder[id]=nil,nil,nil
     end
@@ -52,13 +54,13 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         refugees[id]=true
         return true
     end
-    local function closest(id,radius)
+    local function closest(id,radius,excluded)
         local x,_,z = S.GetUnitPosition(id)
         if not x then return end
         local best,bestDistance,bestPoint
         for gate in pairs(checkpoints) do
             local valid,gx,gy,gz,team = api.IsExit(gate)
-            if valid then
+            if valid and gate~=excluded then
                 local d=(x-gx)^2+(z-gz)^2
                 if (not radius or d<=radius^2)
                     and (not bestDistance or d<bestDistance or (d==bestDistance and gate<best)) then
@@ -99,7 +101,7 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         if not gate then return false end
         local people,remove=passengers(id)
         if not people then return false end -- never erase a hidden agent or warhead cargo
-        for _,unit in ipairs(remove) do refugees[unit],nextOrder[unit]=nil,nil end
+        for _,unit in ipairs(remove) do refugees[unit],nextOrder[unit],trips[unit]=nil,nil,nil end
         -- Reclaimed removal is not a combat death and must not drop loot or bodies.
         for _,unit in ipairs(remove) do if alive(unit) then S.DestroyUnit(unit,false,true) end end
         S.AddTeamResource(point.team,'metal',people*policy.moneyPerPerson)
@@ -110,10 +112,34 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         return true
     end
     function api.Route(id,frame)
-        if not api.Active() or not api.Register(id) or S.GetUnitTransporter(id) then return false end
-        if not passengers(id) then return false end
+        if not api.Active() or not api.Register(id) or S.GetUnitTransporter(id) or not passengers(id) then
+            trips[id]=nil
+            return false
+        end
         if api.TryEscape(id) then return true end
-        local gate,point=closest(id)
+        local recovery = G.CivilianTraffic and G.CivilianTraffic.Recovery
+        local trip = trips[id]
+        if recovery then
+            if not trip or frame-trip.last > 150 then
+                trip = {}
+                trips[id] = trip
+            end
+            trip.last = frame
+            local x,_,z = S.GetUnitPosition(id)
+            if not x then return false end
+            local action = recovery.Step(id,trip,frame,x,z,true)
+            if action == "leaving" or action == "removed" then return true end
+            if action == "reroute" then trip.avoid = trip.gate end
+            if action then nextOrder[id] = nil end
+        end
+        local gate,point = closest(id,nil,trip and trip.avoid)
+        if trip then
+            if not gate and trip.avoid then
+                trip.avoid = nil
+                gate,point = closest(id)
+            end
+            trip.gate = gate
+        end
         if not gate then return false end
         if G.RefugeeExitGuards then
             local distances={point.x,Game.mapSizeX-point.x,point.z,Game.mapSizeZ-point.z}
@@ -148,11 +174,11 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         for _,id in ipairs(ordered) do
             if not civilian(id) then api.Remove(id) else api.TryEscape(id) end
         end
-        if not api.Active() then refugees,nextOrder={},{} end
+        if not api.Active() then refugees,nextOrder,trips={},{},{} end
     end
     function api.Shutdown()
         for id in pairs(checkpoints) do api.Remove(id) end
-        refugees,nextOrder={},{}
+        refugees,nextOrder,trips={},{},{}
     end
     return api
 end

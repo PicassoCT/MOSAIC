@@ -258,7 +258,7 @@ function gadget:UnitDestroyed(id,defID)
     incidents[id]=nil
     revealedSafehouses[id]=nil
     GG.PoliceExposureUntil[id]=nil
-    if walking[defID] then
+    if walking[defID] and not (GG.DiedPeacefully and GG.DiedPeacefully[id]) then
         local x,_,z=spGetUnitPosition(id)
         if x then registerEmergency(x,z) end
     end

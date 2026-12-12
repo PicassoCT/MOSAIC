@@ -467,7 +467,12 @@ function getGameConfig()
                 locationLifetimeMs = 20 *1000,
             },
             movement = {
-                minProgressDistance = 140,
+                minProgressDistance = 48,
+                retryFrames = 30 * 30,
+                rerouteFrames = 60 * 30,
+                shelterFrames = 120 * 30,
+                shelterRadius = 720,
+                shelterGraceFrames = 30 * 30,
                 maxWalkingDistance = 3000,
                 walkingSpeedFactor = 0.65625,
                 runningSpeedFactor = 1.0,

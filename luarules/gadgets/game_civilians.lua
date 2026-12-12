@@ -249,6 +249,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
 end
 
 function gadget:UnitCreated(unitID, unitDefID, teamID, attackerID)
+    if GG.DiedPeacefully then GG.DiedPeacefully[unitID] = nil end
     if teamID == gaiaTeamID then trafficActivities:Register(unitID, unitDefID) end
     civilianLife:UnitCreated(unitID, unitDefID)
     -- if bble
@@ -520,6 +521,10 @@ function getRandomSpawnNode()
 end
 
 temporaryStoppedTilFrame = {}
+local recovery = VFS.Include("luarules/gadgets/include/civilian_recovery.lua")({
+    life=civilianLife, config=GameConfig.civilians, walkers=civilianWalkingTypeTable,
+    houses=allCivilianHouses, curb=trafficPoint, stopped=temporaryStoppedTilFrame,
+})
 function checkResetTemporaryStopped(frame)
     local temporaryCopy = temporaryStoppedTilFrame
     for id, endFrame in pairs(temporaryCopy) do
@@ -869,6 +874,7 @@ function gadget:Initialize()
     GG.CivilianTraffic = {
         GetRoutes = function() return RouteTabel end,
         Point = trafficPoint,
+        Recovery = recovery,
         Spawn = spawnAMobileCivilianUnit,
         SpawnParade = function(defID, x, z, startID, goalID)
             if not paradeCarrierTypes[defID] then return nil end
@@ -968,7 +974,7 @@ function travelInitialization(evtID, frame, persPack, startFrame, myID)
         end
         persPack.firstTime = true 
         persPack.goalIndex = mathMin(persPack.goalIndex + 1, #persPack.goalList)
-        persPack = moveToLocation(myID, persPack, {} , true)
+        persPack = moveToLocation(myID, persPack)
     end
     
 return boolDone, nil, persPack, x,y,z, hp
@@ -1057,6 +1063,7 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
             GG.UnitArrivedAtTarget[myID] = true
             return true, nil, persPack
         end
+        moveToLocation(myID,persPack)
     end
 
   return boolDone, frame + 30, persPack
@@ -1084,10 +1091,13 @@ end
 
 function sozialize(evtID, frame, persPack, startFrame, myID)
     boolDone = false
-    if not civilianLife:CanSocialize(myID) then return false,nil,persPack end
+    if not civilianLife:CanSocialize(myID) then
+        if persPack.boolStartAChat then persPack.boolStartAChat = false end
+        return false,nil,persPack
+    end
 
   ---ocassionally detour toward the nearest ally or enemy
-    if randChance(80) and
+    if not persPack.boolStartAChat and randChance(80) and
         civilianWalkingTypeTable[persPack.mydefID] and 
         persPack.maxTimeChattingInFrames > 150  then  
            --[[ --echo("Soizialize with partnerID ")--]]
@@ -1095,18 +1105,18 @@ function sozialize(evtID, frame, persPack, startFrame, myID)
             if persPack.chatPartnerID then                
 --                echo(myID.." starting a chat with "..persPack.chatPartnerID.. " at "..locationstring(myID)) 
                 persPack.boolStartAChat = true
-                persPack.boolDeactivateStuckDetection = true             
+                persPack.chatDeadline = frame + 20*30
             end
     end
 
     if persPack.boolStartAChat == true then 
-        if (persPack.maxTimeChattingInFrames <= 0 ) or -- end a chat
+        if frame >= persPack.chatDeadline or persPack.maxTimeChattingInFrames <= 0 or
             not persPack.chatPartnerID or
             not doesUnitExistAlive(persPack.chatPartnerID) then
                 --echo(myID.." chat has ended")
                 persPack.boolStartAChat = false
-                persPack.boolDeactivateStuckDetection = false
-                persPack = moveToLocation(myID, persPack, {}, true)
+                persPack.stranded = nil
+                persPack = moveToLocation(myID, persPack)
             return true, frame + mathRandom(15,30), persPack
         end
     end
@@ -1119,8 +1129,8 @@ function sozialize(evtID, frame, persPack, startFrame, myID)
         local partnerID = persPack.chatPartnerID 
         if not civilianLife:CanSocialize(partnerID) then
             persPack.boolStartAChat=false
-            persPack.boolDeactivateStuckDetection=false
-            persPack=moveToLocation(myID,persPack,{},true)
+            persPack.stranded = nil
+            persPack=moveToLocation(myID, persPack)
             return true,frame+30,persPack
         end
         if distanceUnitToUnit(myID, partnerID) > GameConfig.civilians.conversation.range then
@@ -1167,14 +1177,14 @@ function snychronizedSocialEvents(evtID, frame, persPack, startFrame, myID)
         persPack.lastPrayerSlot = prayerSlot
         if maRa() and startInternalBehaviourOfState(myID, "startPraying", prayerCall.index) then
             Command(myID, "stop")
-            persPack.deactivateStuckDetectionValue = 0
+            persPack.stranded = nil
             return true, frame + 1, persPack
         end
     end
 
     if GG.SocialEngineeredPeople and GG.SocialEngineeredPeople[myID] and GG.SocialEngineers[GG.SocialEngineeredPeople[myID]] then
         Command(myID, "stop")
-        persPack.deactivateStuckDetectionValue = -10
+        persPack.stranded = nil
         startInternalBehaviourOfState(myID, "startPeacefullProtest", GG.SocialEngineeredPeople[myID])
         return true, frame + 1, persPack
     end
@@ -1182,78 +1192,46 @@ function snychronizedSocialEvents(evtID, frame, persPack, startFrame, myID)
     return false, nil, persPack
 end
 
-local metaStuckDetection = {}
-function resetStuckDetection(myID, persPack, waitValue)
-    persPack.stuckCounter = waitValue
-    metaStuckDetection[myID] = 0
-    return persPack
-end
-function stuckDetection(evtID, frame, persPack, startFrame, myID, x, y, z)
-
-    boolDone = false
-
-    if persPack.boolDeactivateStuckDetection then
-        return boolDone, nil, persPack
+local metaStuckDetection = function(id,pack,frame,x,z)
+    if not GG.CivilianTraffic then return end
+    if GG.GlobalGameState ~= GameConfig.game.states.normal then pack.boolStartAChat = nil end
+    if pack.boolStartAChat or (pack.boolRefugee and GG.RefugeeEvacuation and GG.RefugeeEvacuation.Active()) then
+        pack.stranded = nil
+        return
     end
-
-    if persPack.deactivateStuckDetectionValue and persPack.deactivateStuckDetectionValue ~= 0 then
-        persPack = resetStuckDetection(myID, persPack, persPack.deactivateStuckDetectionValue)
-        persPack.deactivateStuckDetectionValue = 0
-        return boolDone, nil, persPack
-    end
-
-    if persPack.boolStartAChat and persPack.boolStartAChat == true then 
-    return boolDone, nil, persPack
-    end 
-
-    if distance(x, y, z, persPack.currPos.x, persPack.currPos.y, persPack.currPos.z) < GameConfig.civilians.movement.minProgressDistance then
-        persPack.stuckCounter = persPack.stuckCounter + 1
-    else
-        persPack.currPos = {x = x, y = y, z = z}
-        persPack.stuckCounter = 0
-    end
-
-    -- if stuck move towards the next goal
-    if persPack.stuckCounter > 12 then
-        if not metaStuckDetection[myID] then metaStuckDetection[myID] = 0 end
-        metaStuckDetection[myID] = metaStuckDetection[myID] +1
-
-        if persPack.goalIndex <=  #persPack.goalList and metaStuckDetection[myID] < 3 then
-            persPack.goalIndex = mathMin(persPack.goalIndex + 1, #persPack.goalList)
-            persPack = moveToLocation(myID, persPack, {})
-            persPack.stuckCounter = 0
-            --Spring.Echo(myID.." :Help me stepbro im stuck and will goto a different place at " .. locationstring(myID))
-            return true, frame + mathRandom(15,35), persPack
-        else --reassign new route
-            --Spring.Echo(myID.." :Help me stepbro im fucked at " .. locationstring(myID))
-            if civilianLife:IsProtected(myID) then
-                persPack.stuckCounter=0
-                metaStuckDetection[myID]=0
-                persPack=moveToLocation(myID,persPack,{},true)
-                return true,frame+90,persPack
+    local action = recovery.Step(id,pack,frame,x,z)
+    if not action then return end
+    if action == "removed" or action == "leaving" then return action end
+    if pack.boolRefugee and GG.GlobalGameState ~= GameConfig.game.states.normal then
+        if action == "reroute" and pack.CivilianEscapeIndex then
+            for offset=1,3 do
+                local side = (pack.CivilianEscapeIndex-1+offset)%4+1
+                local ex,ez = getEscapePoint(side)
+                if spGetGroundHeight(ex,ez) >= 0 then
+                    pack.CivilianEscapeIndex = side
+                    break
+                end
             end
-            spDestroyUnit(myID, false, true)
-            metaStuckDetection[myID] = nil
-            return true, nil, persPack
+        end
+        return -- travelInWarTimes owns the border order
+    end
+    if action == "retry" then
+        pack.goalIndex = mathMin(pack.goalIndex+1,#pack.goalList)
+    else
+        local goal = pack.goalList[pack.goalIndex]
+        local point = recovery.NewDestination(id,pack.mydefID,x,z,frame,goal.venue or goal.trafficDestination)
+        if point then
+            pack.goalList, pack.goalIndex = {point}, 1
         end
     end
-
-return boolDone, nil, persPack
+    moveToLocation(id,pack)
+    return action
 end
 
-function moveToLocation(myID, persPack, param, boolOverrideStuckCounter)
- -- only re-issue commands if not moving for a time - prevents repathing frame drop of 15 fps
-    if persPack.stuckCounter > 1 or boolOverrideStuckCounter then
-        ----echo("Givin go Command to "..myID.." goto"..persPack.goalList[persPack.goalIndex].x..","..persPack.goalList[persPack.goalIndex].y..","..persPack.goalList[persPack.goalIndex].z)
-        local params = param or {}
-
-        Command(myID, "go", {
-            x = mathCeil(persPack.goalList[persPack.goalIndex].x),
-            y = mathCeil(persPack.goalList[persPack.goalIndex].y),
-            z = mathCeil(persPack.goalList[persPack.goalIndex].z)
-        }, params)
-    end
-    return persPack
+function moveToLocation(myID, pack)
+    local goal = pack.goalList[pack.goalIndex]
+    Command(myID, "go", {x=mathCeil(goal.x), y=mathCeil(goal.y), z=mathCeil(goal.z)}, {})
+    return pack
 end
 
 function travelInPeaceTimes(evtID, frame, persPack, startFrame, myID)
@@ -1274,7 +1252,7 @@ function travelInPeaceTimes(evtID, frame, persPack, startFrame, myID)
             GG.UnitArrivedAtTarget[myID] = true
             return true, nil, persPack
         else
-            persPack = moveToLocation(myID, persPack, {}, true)
+            persPack = moveToLocation(myID, persPack)
         end
     end
 
@@ -1344,8 +1322,8 @@ function unitInternalLogic(evtID, frame, persPack, startFrame, myID)
 
         activeStates[myID] = nil
         CivilianInternalDebugStateStartTabel[myID] = nil
-        persPack.deactivateStuckDetectionValue = 0
         persPack.stuckCounter = 0
+        persPack.stranded = nil
         return true, frame + 15, persPack
     end
 
@@ -1382,6 +1360,7 @@ function travellFunction(evtID, frame, persPack, startFrame)
         trafficActivities:Cancel(myID)
         if not doesUnitExistAlive(myID) then return nil, persPack end
         persPack.stuckCounter = 0
+        persPack.stranded = nil
         persPack.currPos = nil
         return frame + 15, packStep(persPack, frame + 15, frame)
     end
@@ -1390,26 +1369,36 @@ function travellFunction(evtID, frame, persPack, startFrame)
         trafficActivities:Cancel(myID)
         if not doesUnitExistAlive(myID) then return nil, persPack end
         persPack.stuckCounter = 0
+        persPack.stranded = nil
         return frame + 15, packStep(persPack, frame + 15, frame)
     end
 
-    boolDone, retFrame, persPack, x,y,z, hp = travelInitialization(evtID, frame, persPack, startFrame, myID)
-    if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
+    local boolDone, retFrame, _, x, y, z = travelInitialization(evtID,frame,persPack,startFrame,myID)
+    if boolDone then
+        persPack.stranded = nil
+        return retFrame,packStep(persPack,retFrame,frame)
+    end
 
     local holding, nextTrafficFrame = trafficActivities:Step(myID,persPack,frame)
-    if holding then return nextTrafficFrame,packStep(persPack,nextTrafficFrame,frame) end
+    if holding then
+        persPack.stranded = nil
+        return nextTrafficFrame,packStep(persPack,nextTrafficFrame,frame)
+    end
 
     if civilianLife:Step(myID,persPack,frame) then
+        persPack.stranded = nil
         return frame + 15, packStep(persPack,frame+15,frame)
     end
 
     boolDone, retFrame, persPack = unitInternalLogic(evtID, frame, persPack, startFrame, myID)
-    if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
-
-    if not (persPack.boolRefugee and GG.RefugeeEvacuation and GG.RefugeeEvacuation.Active()) then
-        boolDone, retFrame, persPack = stuckDetection(evtID, frame, persPack, startFrame, myID, x, y, z)
-        if boolDone == true then return retFrame,packStep(persPack, retFrame, frame) end
+    if boolDone then
+        persPack.stranded = nil
+        return retFrame,packStep(persPack,retFrame,frame)
     end
+
+    local action = metaStuckDetection(myID,persPack,frame,x,z)
+    if action == "removed" then return nil,persPack end
+    if action then return frame+15,packStep(persPack,frame+15,frame) end
 
     if GG.GlobalGameState == GameConfig.game.states.normal and not persPack.boolTraumatized then
 
@@ -1512,6 +1501,26 @@ end
 
 function testClampRoute(Route, defID) return Route end
 
+-- If a route vanished with its building there is no travel event left.
+-- Keep just this failed arrival queued, and retry on the existing batch clock.
+local function recoverArrival(id,data)
+    local frame = spGetGameFrame()
+    local x,_,z = spGetUnitPosition(id)
+    if not x then return false end
+    local action = recovery.Step(id,data,frame,x,z)
+    if action == "removed" then return false end
+    data.retryFrame = frame + (action == "leaving" and 15 or 90)
+    if action == "retry" or action == "reroute" then
+        for _, house in ipairs(recovery.Nearby(x,z,false,frame)) do
+            if RouteTabel[house.id] and giveWaypointsToUnit(id,data.defID,house.id) then
+                data.startID, data.retryFrame, data.stranded = house.id, nil, nil
+                return false
+            end
+        end
+    end
+    return true
+end
+
 function issueArrivedUnitsCommands()
     if not GG.UnitArrivedAtTarget or next(GG.UnitArrivedAtTarget) == nil then
         return
@@ -1525,17 +1534,25 @@ function issueArrivedUnitsCommands()
         elseif spGetUnitTeam(id) ~= gaiaTeamID then
             GG.CivilianTable[id] = nil
         elseif isCivilianPassenger(id) or isHostageWitness(id) then
+            if data then data.stranded, data.retryFrame = nil, nil end
             held[id] = true
         elseif (GG.CityParade and GG.CityParade:OwnsUnit(id)) or
             (GG.CivilianGatherings and GG.CivilianGatherings:OwnsUnit(id)) then
+            if data then data.stranded, data.retryFrame = nil, nil end
             held[id] = true
         elseif GG.CityParade and GG.CityParade:OnArrived(id) then
             -- A float retires at an ordinary traffic destination.
         elseif type(id)=="number" and type(data)=="table"
             and type(data.startID)=="number"
-            and doesUnitExistAlive(data.startID) == true
             and doesUnitExistAlive(id) then
-            giveWaypointsToUnit(id,data.defID,data.startID)
+            if data.retryFrame and data.retryFrame > spGetGameFrame() then
+                held[id] = true
+            elseif (data.stranded and data.stranded.leaving) or
+                giveWaypointsToUnit(id,data.defID,data.startID) == false then
+                if recoverArrival(id,data) then held[id] = true end
+            else
+                data.retryFrame, data.stranded = nil, nil
+            end
         end
     end
     GG.UnitArrivedAtTarget = held
@@ -1548,7 +1565,7 @@ function decimateArrivedCivilians(nrToDecimate, typeTable)
     --assertTable(GG.UnitArrivedAtTarget)
     newUnitsArrivedAtTarget = {}
     for id, bArrived in pairs(GG.UnitArrivedAtTarget) do
-        if id and GG.CivilianTable[id] and
+        if id and GG.CivilianTable[id] and not GG.CivilianTable[id].retryFrame and
             spGetUnitTeam(id) == gaiaTeamID and
             doesUnitExistAlive(GG.CivilianTable[id].startID) == true and
             doesUnitExistAlive(id) == true and 

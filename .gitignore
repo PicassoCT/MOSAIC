@@ -131,3 +131,4 @@ __pycache__/
 !luarules/gadgets/include/hologram_sand.lua
 !luaui/widgets_mosaic/gfx_hologram_sand_weather.lua
 !luarules/gadgets/include/police_near_misses.lua
+!luarules/gadgets/include/civilian_recovery.lua

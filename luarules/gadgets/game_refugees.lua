@@ -20,6 +20,7 @@ statistics = {}
 local GameConfig = getGameConfig()
 --if not Game.version then Game.version = GameConfig.game.version end
 local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetGroundHeight = Spring.GetGroundHeight
@@ -41,6 +42,7 @@ local MAX_STUCK_COUNTER = 3
 local isPeaceTime= true
 local exitGuards
 local cityRefugees = {}
+local refugeeTable, trips = {}, {}
 
 -- Spring.Echo("Game:Civilians: Map is a failed state ".. toString(isFailedState))
 
@@ -124,7 +126,7 @@ function gadget:Initialize()
 end
 
 function gadget:UnitDestroyed(id)
-    cityRefugees[id] = nil
+    cityRefugees[id], refugeeTable[id], trips[id] = nil, nil, nil
     if exitGuards then exitGuards.UnitDestroyed(id) end
 end
 
@@ -229,73 +231,70 @@ end
 
 
 local escapeeHash = getDetermenisticMapHash(Game)
-local rStuck = {}
-local refugeeTable = {}
+local function alternateExit(index)
+    for offset=1,3 do
+        local side = (index-1+offset)%4+1
+        local x,z = getRefugeeExitPoint(side)
+        if spGetGroundHeight(x,z)>=0 then return side end
+    end
+    return index
+end
+
 function refugeeStream(frame)
-    ex,ez = getRefugeeExitPoint(((escapeeHash + 1 + indexOffset)%4)+1)
-    ey = spGetGroundHeight(ex,ez)
+    local side = ((escapeeHash + 1 + indexOffset)%4)+1
+    local ex,ez = getRefugeeExitPoint(side)
+    local ey = spGetGroundHeight(ex,ez)
     if ey < 0 then
-        indexOffset = indexOffset +1
+        indexOffset = indexOffset + 1
+        side = side%4 + 1
+        ex,ez = getRefugeeExitPoint(side)
+        ey = spGetGroundHeight(ex,ez)
     end
 
-  
-    boolAtLeastOnePath = false
-         foreach(refugeeTable,
-            function(id)
-                if  id and  not spGetUnitIsDead(id) then return id else   refugeeTable[id] = nil end
-            end,
-             function(id) --stuckdetection
-                    if not rStuck[id] then 
-                        rStuck[id] = {counter = 0, pos = {}}
-                        rStuck[id].pos.x,rStuck[id].pos.y,rStuck[id].pos.z = 0,0,0
-                    end
-
-                    x,y,z = spGetUnitPosition(id)
-                    if x then 
-                        dist = distance(x,y,z, rStuck[id].pos.x,rStuck[id].pos.y,rStuck[id].pos.z )
-                            if dist < 30 then
-                               rStuck[id].counter = rStuck[id].counter + 1 
-                            else
-                                rStuck[id].counter = mathMax(0, rStuck[id].counter -1)
-                            end
-                        rStuck[id].pos.x,rStuck[id].pos.y,rStuck[id].pos.z = x,y,z
-                        return id
-                    end
-                end,
-            function(id)
-                local evacuation = GG.RefugeeEvacuation
-                local anarchy = evacuation and evacuation.Active()
-                if not isPeaceTime and (cityRefugees[id] or anarchy) then
-                    exitGuards.Register(id, ((escapeeHash + 1 + indexOffset)%4)+1)
-                end
-                if anarchy and evacuation.Route(id,frame) then
-                    rStuck[id].counter=0
-                    return
-                end
-                if not anarchy and (distanceUnitToPoint(id, ex,ey,ez) < 150 or rStuck[id].counter > MAX_STUCK_COUNTER) then
-                    spDestroyUnit(id, false, true)
-                    refugeeTable[id] = nil
-                    if rStuck[id].counter > MAX_STUCK_COUNTER then
-                       setUpRefugeeWayPoints(((escapeeHash + 1 + indexOffset)%4)+1)
-                       rStuck[id] = nil
-                    end
-                else
-  
-                     ex,ez = getRefugeeExitPoint(((escapeeHash + 1+ indexOffset)%4)+1)
-                     ey = spGetGroundHeight(ex,ez)
-                     if ey < 0 then
-                        indexOffset = indexOffset +1
-                     end
-                     offx, offz = mathRandom(25, 50) , mathRandom(25, 50)
-                     Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {"shift"})
-                     Command(id, "go", {x = ex + offx,y = ey,z = ez + offz }, {})
-                     path = spGetUnitEstimatedPath(id)
-                     if path then
-                        boolAtLeastOnePath = true
-                    end
+    local boolAtLeastOnePath = false
+    local evacuation = GG.RefugeeEvacuation
+    local anarchy = evacuation and evacuation.Active()
+    local recovery = GG.CivilianTraffic and GG.CivilianTraffic.Recovery
+    foreach(refugeeTable,
+        function(id)
+            if not spGetUnitIsDead(id) and spGetUnitTeam(id)==gaiaTeamID then return id end
+            refugeeTable[id],trips[id],cityRefugees[id] = nil,nil,nil
+        end,
+        function(id)
+            local trip = trips[id]
+            if not trip or trip.peace ~= isPeaceTime or trip.anarchy ~= anarchy then
+                trip = {peace=isPeaceTime,anarchy=anarchy}
+                trips[id] = trip
+            end
+            if anarchy and evacuation.Route(id,frame) then return end
+            local exit = trip.exit or side
+            local tx,tz = getRefugeeExitPoint(exit)
+            local ty = spGetGroundHeight(tx,tz)
+            if not anarchy and distanceUnitToPoint(id,tx,ty,tz) < 150 then
+                refugeeTable[id],trips[id] = nil,nil
+                spDestroyUnit(id,false,true)
+                return
+            end
+            if not anarchy and recovery then
+                local x,_,z = spGetUnitPosition(id)
+                if not x then return end
+                local action = recovery.Step(id,trip,frame,x,z)
+                if action == "removed" or action == "leaving" then return end
+                if action == "reroute" then
+                    exit = alternateExit(exit)
+                    trip.exit = exit
+                    tx,tz = getRefugeeExitPoint(exit)
+                    ty = spGetGroundHeight(tx,tz)
                 end
             end
-        )
+            if not isPeaceTime and (cityRefugees[id] or anarchy) then
+                exitGuards.Register(id,exit)
+            end
+            local offx,offz = mathRandom(25,50),mathRandom(25,50)
+            Command(id,"go",{x=tx+offx,y=ty,z=tz+offz},{})
+            if spGetUnitEstimatedPath(id) then boolAtLeastOnePath = true end
+        end
+    )
     if not boolAtLeastOnePath then
         setUpRefugeeWayPoints(((escapeeHash + 1 + indexOffset)%4)+1)
     end

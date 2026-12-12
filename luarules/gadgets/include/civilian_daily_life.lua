@@ -238,7 +238,7 @@ return function(context)
         end
         return G.CityAreaState and G.CityAreaState:IsDangerous(x,z) or false
     end
-    local function approach(id, destination, salt)
+    local function approach(id, destination, salt, fromX, fromZ)
         local x,z=position(destination); if not x then return end
         local radius=math.max(90, math.min(S.GetUnitRadius(destination) or 128,420))
         local defID=S.GetUnitDefID(id)
@@ -251,12 +251,28 @@ return function(context)
                 if py>=0 and S.TestMoveOrder(defID,px,py,pz) then
                     local nearby=S.GetUnitsInCylinder(px,pz,80) or {}
                     local cost=#nearby*100+i+(unsafe(px,pz,S.GetGameFrame(),people[id]) and 10000 or 0)
+                    if fromX then cost=cost+math.sqrt(distance(fromX,fromZ,px,pz)) end
                     if not bestCost or cost<bestCost then best,bestCost={x=px,y=py,z=pz,venue=destination},cost end
                 end
             end
         end
         return best
     end
+    function life:ShelterPoint(id, building, x, z)
+        return approach(id,building,id,x,z)
+    end
+    function life:StoppedBus(id,frame)
+        local payload=busVehicles[id]
+        local vehicle=payload and vehicles[id]
+        if not vehicle or frame-vehicle.lastMove<config.vehicleStoppedFrames or not alive(id)
+            or not alive(payload) or not (G.BusesTable and G.BusesTable[payload])
+            or (S.GetUnitTransporter(payload) or payload)~=id
+            or S.GetUnitTeam(id)~=gaia or (G.DisguiseCivilianFor and G.DisguiseCivilianFor[id])
+            or (G.CityParade and G.CityParade:OwnsUnit(id)) then return false end
+        local x,z=position(id)
+        return x and vehicle.x and distance(x,z,vehicle.x,vehicle.z)<=4
+    end
+    life.doorDistance=config.vehicleDoorDistance
     function life:SelectTarget(id, start, candidates)
         if not alive(id) then return nil end
         local sx,sz=position(id)
@@ -739,7 +755,7 @@ return function(context)
     local function passengerVehicle(id)
         if G.CivilianGatherings and G.CivilianGatherings:OwnsUnit(id) then return false end
         local def=UnitDefs[S.GetUnitDefID(id)]
-        return busVehicles[id] or (def and (def.name:match("^truck_western[01]$") or def.name:match("^truck_arab[01]$")))
+        return busVehicles[id]~=nil or (def and (def.name:match("^truck_western[01]$") or def.name:match("^truck_arab[01]$")))
     end
     function life:VehiclePause(id,pack,frame)
         local v=vehicles[id]
@@ -788,7 +804,7 @@ return function(context)
         if frame%30~=0 then return end
         busVehicles={}
         for _,id in ipairs(sorted(G.BusesTable)) do
-            if alive(id) then busVehicles[S.GetUnitTransporter(id) or id]=true end
+            if alive(id) then busVehicles[S.GetUnitTransporter(id) or id]=id end
         end
         for _,id in ipairs(sorted(vehicles)) do
             local v=vehicles[id]
