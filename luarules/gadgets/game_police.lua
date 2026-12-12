@@ -22,7 +22,7 @@ local houses = getCultureUnitModelTypes(config.game.culture,"house",UnitDefs)
 local scraps = getScrapheapTypeTable(UnitDefs)
 local incidents, officers = {}, {}
 local revealedSafehouses = {}
-local bribery, hostages
+local bribery, hostages, patrols
 local damageToPolice = 0
 local reportDelay = cfg.dispatch.reportDelayFrames or 240
 local escapeTime = cfg.pursuit.escapeFrames or 900
@@ -147,8 +147,8 @@ hostages = VFS.Include("luarules/gadgets/include/police_hostages.lua").New(confi
 local function dispatch(incident,frame)
     local officer, count = nil,0
     for id,state in pairs(officers) do
-        count=count+1
-        if not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
+        if not state.patrol then count=count+1 end
+        if not state.patrol and not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
             (not officer or id<officer) then officer=id end
     end
     if not officer and count < cfg.population.maxOfficers then
@@ -227,9 +227,10 @@ function gadget:UnitTaken(id,defID)
 end
 
 function gadget:UnitCreated(id,defID,team,builder)
+    local routine = GG.PoliceRoutineSpawn or (GG.PoliceRoutinePatrol and GG.PoliceRoutinePatrol[id])
     bribery.Created(id,defID,builder)
     if policeTypes[defID] and spGetUnitTeam(id)==gaia then
-        officers[id]={expires=spGetGameFrame()+cfg.dispatch.durationFrames}
+        officers[id]={expires=spGetGameFrame()+cfg.dispatch.durationFrames,patrol=routine}
         spSetUnitNeutral(id,false)
     end
     -- Cybercrime reports only after completion, at its building, with a slow response.
@@ -247,7 +248,9 @@ function gadget:UnitDestroyed(id,defID)
         if incident then incident.officer=nil end
         officers[id]=nil
         GG.PoliceInPursuit[id]=nil
-        damageToPolice=damageToPolice+500
+        if GG.PoliceRoutineBoarding ~= id then
+            damageToPolice=damageToPolice+500
+        end
     end
     if incidents[id] and incidents[id].officer then
         releaseOfficer(incidents[id].officer,spGetGameFrame())
@@ -274,6 +277,7 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
     end
 end
 function gadget:Initialize()
+    patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move)
     GG.ReportBomberCharge = function(id)
         report(id,id,"bomber")
         scanner.Flush()
@@ -292,6 +296,7 @@ function gadget:GameFrame(frame)
     if frame%15~=0 then return end
     bribery.Update(frame)
     hostages.Update(frame)
+    patrols.Update(frame)
     for attacker,incident in pairs(incidents) do
         if not alive(attacker) or frame>=incident.expires then
             if incident.officer then releaseOfficer(incident.officer,frame) end
@@ -310,7 +315,9 @@ function gadget:GameFrame(frame)
             (not alive(incident.attacker) or frame>=state.expires) then
             releaseOfficer(id,frame);incident=nil
         end
-        if state.cordon then
+        if state.patrol then
+            -- Routine visits have their own route and lifetime, independent of dispatch.
+        elseif state.cordon then
             -- The containment controller owns road placement and holds fire.
         elseif GG.PoliceBribes[id] then
             -- Movement and target suppression are owned by the active bribe.

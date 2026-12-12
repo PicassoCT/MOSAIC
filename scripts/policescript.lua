@@ -39,6 +39,13 @@ end
 
 
 local timeTotal = GameConfig.police.riot.lifetimeSeconds *1000
+local function officerLifetime()
+    -- Routine walkers live for their visit; response officers retain their timer.
+    Sleep(100)
+    while GG.PoliceRoutinePatrol and GG.PoliceRoutinePatrol[unitID] do Sleep(1000) end
+    lifeTime(unitID, timeTotal - 5000 - 1000, false, true)
+end
+
 function script.Create()
     setupPrintf(unitID)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
@@ -50,7 +57,7 @@ function script.Create()
     Hide(Visor)
     Hide(BeatDown)
     showRiotCop()
-    StartThread(lifeTime, unitID, timeTotal  - 5000 -1000, false, true)
+    StartThread(officerLifetime)
     StartThread(moveAnimation)
     Spring.SetUnitTooltip(unitID, "Riotpolice: Id "..unitID)
 end

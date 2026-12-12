@@ -8,6 +8,10 @@ include "lib_Animation.lua"
 include "lib_mosaic.lua"
 include "lib_debug.lua"
 local TablesOfPiecesGroups = {}
+local function routinePatrol()
+    return GG.PoliceRoutineSpawn or (GG.PoliceRoutinePatrol and GG.PoliceRoutinePatrol[unitID])
+end
+
 
 local center = piece "center"
 local attachPoint = piece "attachPoint"
@@ -75,7 +79,7 @@ end
 function theySeeMeRollin()
     -- Active incident movement belongs to game_police; do not overwrite its orders.
     while true do
-        if not (GG.PoliceInPursuit and GG.PoliceInPursuit[unitID]) and
+        if not routinePatrol() and not (GG.PoliceInPursuit and GG.PoliceInPursuit[unitID]) and
             not (GG.PoliceBribes and GG.PoliceBribes[unitID]) then
             local x,y,z = Spring.GetUnitPosition(unitID)
             local angle = math.random()*2*math.pi
@@ -88,6 +92,7 @@ function theySeeMeRollin()
 end
 
 function isInActionInterval(frame)
+    if routinePatrol() then return false end
     if not GG.PoliceActionSoundInterVallStartFrame then return true end
 
     if frame < GG.PoliceActionSoundInterVallStartFrame + GameConfig.presentation.audio.actionIntervalFrames then return true end
@@ -96,14 +101,16 @@ function isInActionInterval(frame)
 end
 
 function delayedSirens()
-    setFireState(unitID, 2)
-    setMoveState(unitID, 2)
+    setFireState(unitID, routinePatrol() and 1 or 2)
+    setMoveState(unitID, routinePatrol() and 0 or 2)
     sleeptime = math.random(1, 10)
     Sleep(sleeptime * 1000)
+    if not routinePatrol() then
     for i = 1, 3 do
         StartThread(PieceLight, unitID, TablesOfPiecesGroups["LightEmit"][i],
                     "policelight", 1000)
         Sleep(350)
+    end
     end
     seconds = 35
     framesPerSecond = 30
@@ -142,7 +149,7 @@ end
 
 function tearGasState()
     while true do
-        if not (GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID)) and
+        if not routinePatrol() and not (GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID)) and
             boolHasBeenHitBy == true and GG.GlobalGameState ~= GameConfig.game.states.normal then
             boolHasBeenHitBy = false
             StartThread(spawnRiotPolice)

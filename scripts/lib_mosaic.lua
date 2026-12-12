@@ -511,6 +511,13 @@ function getGameConfig()
 
         -- Dispatch and pursuit timers are simulation frames, including durationFrames.
         police = {
+            patrol = {
+                maxPatrols = 2,
+                firstVisitFrames = 45 * 30,
+                intervalFrames = 90 * 30,
+                legTimeoutFrames = 90 * 30,
+                visitTimeoutFrames = 6 * 60 * 30,
+            },
             population = {
                 maxOfficers = 8,
             },
