@@ -130,3 +130,4 @@ __pycache__/
 !luarules/gadgets/include/police_patrols.lua
 !luarules/gadgets/include/hologram_sand.lua
 !luaui/widgets_mosaic/gfx_hologram_sand_weather.lua
+!luarules/gadgets/include/police_near_misses.lua

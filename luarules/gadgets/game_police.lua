@@ -22,7 +22,7 @@ local houses = getCultureUnitModelTypes(config.game.culture,"house",UnitDefs)
 local scraps = getScrapheapTypeTable(UnitDefs)
 local incidents, officers = {}, {}
 local revealedSafehouses = {}
-local bribery, hostages, patrols
+local bribery, hostages, patrols, nearMisses
 local damageToPolice = 0
 local reportDelay = cfg.dispatch.reportDelayFrames or 240
 local escapeTime = cfg.pursuit.escapeFrames or 900
@@ -277,6 +277,7 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
     end
 end
 function gadget:Initialize()
+    nearMisses = VFS.Include("luarules/gadgets/include/police_near_misses.lua").New(config, position, move)
     patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move)
     GG.ReportBomberCharge = function(id)
         report(id,id,"bomber")
@@ -335,6 +336,7 @@ function gadget:GameFrame(frame)
             local visible=p and target and not spGetUnitIsCloaked(incident.attacker) and
                 (p.x-target.x)^2+(p.z-target.z)^2 <= sightRange^2 and los and los.los
             if visible then
+                nearMisses.Cancel(state)
                 expose(incident.attacker,frame)
                 incident.expires=frame+searchTime
                 state.lastSeen={x=target.x,y=target.y,z=target.z}
@@ -343,6 +345,8 @@ function gadget:GameFrame(frame)
                     state.nextOrder=frame+90
                 end
                 state.wasVisible=true
+            elseif nearMisses.Update(id,state,frame) then
+                -- A brief fixed drive-by does not reveal or track the disguised suspect.
             elseif p and frame>=state.nextOrder then
                 local goal=state.lastSeen or incident.location
                 local d=(p.x-goal.x)^2+(p.z-goal.z)^2

@@ -511,6 +511,21 @@ function getGameConfig()
 
         -- Dispatch and pursuit timers are simulation frames, including durationFrames.
         police = {
+            nearMiss = {
+                operativeNames = {operativeasset=true, operativepropagator=true, operativeinvestigator=true},
+                incidentKinds = {violence=true},
+                chancePercent = 35,
+                cooldownFrames = 90 * 30,
+                durationFrames = 20 * 30,
+                minimumRemainingFrames = 12 * 30,
+                minimumEscapeDistance = 100,
+                maximumEscapeDistance = 1000,
+                minimumCarDistance = 260,
+                maximumCarDistance = 850,
+                minimumGap = 140,
+                sideOffset = 300,
+                passDistance = 220,
+            },
             patrol = {
                 maxPatrols = 2,
                 firstVisitFrames = 45 * 30,

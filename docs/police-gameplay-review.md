@@ -20,6 +20,22 @@ flashers or run the car script's wandering/riot-deployment behavior. Their fire
 state is Return Fire, so an ordinary visit does not start indiscriminate combat.
 Boarding is not counted as a police casualty.
 
+## Close passes after a crime
+
+An investigating police car can take one short detour past a cloaked operative
+who is moving away from the reported crime. This is a presentation-driven near
+miss, not extra police knowledge: it does not expose the suspect, target the
+civilian disguise, or update the waypoint as the operative moves. Ordinary
+visibility can still interrupt the detour and resume pursuit.
+
+Eligible encounters have a 35% chance, at most once per incident and once every
+90 seconds per suspect team. The car must already be nearby. The sampled route
+must be on passable land and retain at least 140 units of separation from the
+operative's sampled position. A blocked route is skipped; a detour ends after
+20 seconds at most. Routine block patrols, hostage cordons and bribed police keep
+their separate behavior. The player can continue escaping instead of being
+repeatedly steered toward police.
+
 ## What already helps the game
 
 - Reports wait eight seconds before dispatch. Cars arrive from elsewhere rather
