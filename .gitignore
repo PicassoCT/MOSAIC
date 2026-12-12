@@ -128,3 +128,5 @@ __pycache__/
 !scripts/lib_checkpoint_confiscation.lua
 !scripts/lib_operative_swimming.lua
 !luarules/gadgets/include/police_patrols.lua
+!luarules/gadgets/include/hologram_sand.lua
+!luaui/widgets_mosaic/gfx_hologram_sand_weather.lua

@@ -512,6 +512,10 @@ end
         updateRainPercent()
     end
  
+    local sandGrains
+    if VFS.FileExists("LuaUI/Widgets_Map/Include/dhubai_weather.lua",VFS.MAP) then
+        sandGrains=VFS.Include("luarules/gadgets/include/hologram_sand.lua")
+    end
     local boolActivated = false
     function gadget:Initialize() 
 		InitializeTextures()
@@ -684,7 +688,9 @@ end
     --function gadget:DrawWorld(deferredPass, drawReflection, drawRefraction)
     function gadget:DrawWorld()
         RenderAllNeonUnitsDrawWorld()
-        --RenderBlurApplyBlur()
+        if boolActivated and sandGrains and Script.LuaUI('GetHologramSandstormStrength') then
+            sandGrains.Draw(Script.LuaUI.GetHologramSandstormStrength(),neonUnitTables,neonVisible)
+        end
     end
 
     function gadget:Shutdown()
