@@ -16,7 +16,14 @@ if (not gadgetHandler:IsSyncedCode()) then return end
 -- Cache API functions used by callbacks in this scope.
 local spGetGameFrame = Spring.GetGameFrame
 
-local function PushCode(self, ...) self[#self + 1] = {spGetGameFrame(), ...} end
+local function PushCode(self, action, pack, ownerID)
+    local frame = spGetGameFrame()
+    if ownerID then
+        local due = frame - frame % 10 + 10
+        return GG.EventStream:CreateEvent(function() action(pack) end, pack, due, ownerID)
+    end
+    self[#self + 1] = {frame, action, pack}
+end
 
 
 if GG.ExecuteDelayed == nil then

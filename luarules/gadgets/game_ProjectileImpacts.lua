@@ -291,6 +291,7 @@ if (gadgetHandler:IsSyncedCode()) then
     end
 
     GG.CloseCombatInvolved = {}
+    local fightersByArena = {}
     function initiateCloseCombat(DamagedUnitID, AttackerID)
         --echo("No Attacker"); 
         if not DamagedUnitID or not AttackerID then 
@@ -318,7 +319,9 @@ if (gadgetHandler:IsSyncedCode()) then
         local px,py,pz = spGetUnitPosition(DamagedUnitID)
 
         --create closeCombatArena
-        arenaID = spCreateUnit("closecombatarena", px,py,pz, 0, GaiaTeamID)
+        local arenaID = spCreateUnit("closecombatarena", px,py,pz, 0, GaiaTeamID)
+        if not arenaID then return end
+        fightersByArena[arenaID] = {[DamagedUnitID] = true, [AttackerID] = true}
         rx,ry,rz = spGetUnitRotation(DamagedUnitID)
         spSetUnitRotation(arenaID, rx, ry, rz)
         GG.CloseCombatInvolved[DamagedUnitID] = arenaID
@@ -422,6 +425,12 @@ if (gadgetHandler:IsSyncedCode()) then
                                 end
                                 
 
+        --check if the attacker is not already engaged in another raid
+        if isEngagedInAnotherRaidAlready(attackerID, raidedSafeHouseOrHouse_ID) == true then
+            conditionalEcho(boolDebugProjectile,"Raid: raidEventStream Aborted, previous Raid in Progress"..raidedSafeHouseOrHouse_ID)
+            return
+        end
+
         if GG.InterrogationTable[raidedSafeHouseOrHouse_ID] == nil then
             GG.InterrogationTable[raidedSafeHouseOrHouse_ID] = {}
         else
@@ -436,12 +445,6 @@ if (gadgetHandler:IsSyncedCode()) then
         
         if GG.InterrogationTable[raidedSafeHouseOrHouse_ID][attackerID] == nil then
             GG.InterrogationTable[raidedSafeHouseOrHouse_ID][attackerID] = false
-        end
-
-        --check if the attacker is not already engaged in another raid
-        if isEngagedInAnotherRaidAlready(attackerID, raidedSafeHouseOrHouse_ID) == true then
-            conditionalEcho(boolDebugProjectile,"Raid: raidEventStream Aborted, previous Raid in Progress"..raidedSafeHouseOrHouse_ID)
-            return true, persPack
         end
 
         if GG.InterrogationTable[raidedSafeHouseOrHouse_ID][attackerID] == false then
@@ -648,9 +651,9 @@ if (gadgetHandler:IsSyncedCode()) then
         end
         
             echo("Starting Raid Event Stream")
-            -- A unit-bound stream silently ends when its target dies, skipping
-            -- restoration and leaving the icon behind. The raid owns its cleanup.
-            GG.EventStream:CreateEvent(function(_, frame, pack)
+            -- The target, host and raider exist now. Bind the temporary
+            -- pieces once created so their IDs cannot be reused by an old raid.
+            GG.EventStream:CreateEvent(function(eventID, frame, pack)
                 local ok, done = pcall(raidFunction, pack)
                 if not ok then
                     spEcho("[Raid] callback failed: "..tostring(done))
@@ -658,6 +661,11 @@ if (gadgetHandler:IsSyncedCode()) then
                     return nil
                 end
                 if done then return nil end
+                if not pack.boundIcon and pack.IconID and GG.EventStream.BindUnit then
+                    GG.EventStream:BindUnit(eventID, pack.IconID)
+                    GG.EventStream:BindUnit(eventID, pack.basePlateID)
+                    pack.boundIcon = true
+                end
                 return frame + 31, pack
             end, {
                 interrogatorID = attackerID,
@@ -669,7 +677,18 @@ if (gadgetHandler:IsSyncedCode()) then
                 houseTypeTable = houseTypeTable,
                 civilianHouseID = civilianHouseID,
                 boolRaidedEmptyHouse = boolRaidedEmptyHouse
-            }, spGetGameFrame() + 1)
+            }, spGetGameFrame() + 1, {attackerID, raidedSafeHouseOrHouse_ID, civilianHouseID},
+            function(pack, deadID)
+                local reason = "target_or_host_destroyed"
+                if deadID == pack.attackerID then reason = "raider_destroyed"
+                elseif deadID == pack.IconID then reason = "icon_destroyed"
+                elseif deadID == pack.basePlateID then reason = "baseplate_destroyed" end
+                if pack.IconID and GG.raidStatus[pack.IconID] then
+                    GG.raidStatus[pack.IconID].state = raidStates.Aborted
+                    GG.raidStatus[pack.IconID].boolInterogationComplete = true
+                end
+                postRaidCleanup(pack, reason)
+            end)
         end
 
         -- on Complete Raid/Interrogation
@@ -689,9 +708,9 @@ if (gadgetHandler:IsSyncedCode()) then
            updateInterrogatedStatus(victimID, false)
         end
 
-        if iconID and doesUnitExistAlive(iconID) then
+        if iconID then
             GG.raidStatus[iconID] = nil
-            spDestroyUnit(iconID, true, false)
+            if doesUnitExistAlive(iconID) then spDestroyUnit(iconID, true, false) end
         end
 
         GG.InterrogationTable[victimID] = nil
@@ -703,17 +722,17 @@ if (gadgetHandler:IsSyncedCode()) then
                                                 attackerTeam, iconUnitTypeName)
 
         if humanShieldProtects(unitID, attackerID, attackerTeam) then return end
+         --check if the attacker is not already engaged in another raid
+        if isEngagedInAnotherRaidAlready(attackerID, unitID) == true then
+            --conditionalEcho(boolDebugProjectile,"Interogation: raidEventStream Aborted, previous Raid in Progress"..unitID)
+            return
+        end
+
         if GG.InterrogationTable[unitID] == nil then
             GG.InterrogationTable[unitID] = {}
         end
         if GG.InterrogationTable[unitID][attackerID] == nil then
             GG.InterrogationTable[unitID][attackerID] = false
-        end
-
-         --check if the attacker is not already engaged in another raid
-        if isEngagedInAnotherRaidAlready(attackerID, unitID) == true then
-            --conditionalEcho(boolDebugProjectile,"Interogation: raidEventStream Aborted, previous Raid in Progress"..unitID)
-            return true, persPack
         end
 
         if GG.InterrogationTable[unitID][attackerID] == false then
@@ -771,10 +790,11 @@ if (gadgetHandler:IsSyncedCode()) then
                     
                     if not persPack.IconID then
                           --conditionalEcho(boolDebugProjectile,"Creating InterrogationIcon failed")
-                        updateInterrogatedStatus(persPack.unitID, false)
+                        postInterrogationCleanUp(persPack.unitID, persPack.interrogatorID)
                         return true, persPack
                     end
             
+                    GG.EventStream:BindUnit(persPack.eventID, persPack.IconID)
                     if not GG.raidStatus[persPack.IconID] then
                         GG.raidStatus[persPack.IconID] =
                             {
@@ -859,14 +879,14 @@ if (gadgetHandler:IsSyncedCode()) then
                     -- out of time to interrogate
                     for disguiseID, agentID in pairs(GG.DisguiseCivilianFor) do
                         if persPack.unitID == agentID then
-                            spDestroyUnit(disguiseID, false, true)
                             GG.DisguiseCivilianFor[disguiseID] = nil
+                            spDestroyUnit(disguiseID, false, true)
                         end
                     end
                    
                     spDestroyUnit(persPack.unitID, false, true)
                     spDestroyUnit(persPack.IconID, false, true)
-                    GG.InterrogationTable[persPack.unitID][persPack.interrogatorID] =  nil
+                    -- The completion handler releases the entire interrogation record.
                     --conditionalEcho(boolDebugProjectile,"Interrogation ended successfuly")
 
                     postInterrogationCleanUp(persPack.unitID, persPack.interrogatorID, persPack.IconID)     
@@ -884,7 +904,9 @@ if (gadgetHandler:IsSyncedCode()) then
                 attackerTeam = attackerTeam,
                 attackerID = attackerID,
                 houseTypeTable = houseTypeTable
-            })
+            }, {unitID, attackerID}, function(pack)
+                postInterrogationCleanUp(pack.unitID, pack.interrogatorID, pack.IconID)
+            end)
         end
 
         -- on Complete Raid/Interrogation
@@ -1122,6 +1144,20 @@ if (gadgetHandler:IsSyncedCode()) then
     local shotBirdSwarms = GG.ShotBirdSwarms
 
     function gadget:UnitDestroyed(unitID, unitDefID)
+        RaidExternalAbort[unitID] = nil
+        filterUnitDamageEvents[unitID] = nil
+        local arena = GG.CloseCombatInvolved[unitID]
+        if arena and fightersByArena[arena] then fightersByArena[arena][unitID] = nil end
+        GG.CloseCombatInvolved[unitID] = nil
+        local fighters = fightersByArena[unitID]
+        if fighters then
+            fightersByArena[unitID] = nil
+            for fighter in pairs(fighters) do
+                if GG.CloseCombatInvolved[fighter] == unitID then
+                    GG.CloseCombatInvolved[fighter] = nil
+                end
+            end
+        end
         -- The civilian host can survive its occupant. Look up only the dying
         -- ID so an ownership replacement already attached to it stays intact.
         if unitDefID and houseOccupantDefs[unitDefID] then

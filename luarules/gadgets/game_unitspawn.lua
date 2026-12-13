@@ -13,7 +13,22 @@ end
 
 if (not gadgetHandler:IsSyncedCode()) then return end
 
-local function PushKillUnit(self, ...) self[#self + 1] = {...} end
+local pendingKills = {}
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local function PushKillUnit(self, id, ...)
+    if not id or pendingKills[id] or spGetUnitIsDead(id) ~= false then return end
+    local entry = {id, ...}
+    pendingKills[id] = entry
+    self[#self + 1] = entry
+end
+
+function gadget:UnitDestroyed(id)
+    local entry = pendingKills[id]
+    if entry then
+        pendingKills[id] = nil
+        entry[1] = nil
+    end
+end
 
 local function PushCreateUnit(self, ...) self[#self + 1] = {...} end
 
@@ -50,7 +65,14 @@ function gadget:GameFrame(frame)
             local cur = GG.UnitsToKill
             GG.UnitsToKill = {PushKillUnit = PushKillUnit}
 
-            for i = 1, #cur, 1 do spDestroyUnit(unpack(cur[i])) end
+            for i = 1, #cur do
+                local entry = cur[i]
+                local id = entry[1]
+                if id and pendingKills[id] == entry then
+                    pendingKills[id] = nil
+                    spDestroyUnit(unpack(entry))
+                end
+            end
         end
     end
 end

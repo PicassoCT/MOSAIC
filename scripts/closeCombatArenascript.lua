@@ -25,16 +25,23 @@ local houseTypeTable = getCultureUnitModelTypes(GameConfig.game.culture, "house"
 attach1 = piece"attach1"
 attach2 = piece"attach2"
 
+local manualPickup = false
+local function currentFighter(id)
+    if not id or not doesUnitExistAlive(id) then return false end
+    if manualPickup then return Spring.GetUnitTransporter(id) == unitID end
+    return GG.CloseCombatInvolved[id] == unitID
+end
+
 function script.HitByWeapon(x, z, weaponDefID, damage)
     attackerID = Spring.GetUnitLastAttacker(unitID)
     if attackerID then
         teamID = Spring.GetUnitTeam(attackerID)
-        if doesUnitExistAlive(fighterOne) and teamID == Spring.GetUnitTeam(fighterOne) then
+        if currentFighter(fighterOne) and teamID == Spring.GetUnitTeam(fighterOne) then
             sapHealth(fighterTwo, damage)
             return 0
         end
 
-        if doesUnitExistAlive(fighterTwo) and teamID == Spring.GetUnitTeam(fighterTwo) then
+        if currentFighter(fighterTwo) and teamID == Spring.GetUnitTeam(fighterTwo) then
             sapHealth(fighterOne, damage)
             return 0
         end
@@ -214,7 +221,8 @@ function fightAnimation()
 end
 
 function sapHealth(id, amount)
-    hp = Spring.GetUnitHealth(id)
+    if not currentFighter(id) then return false end
+    local hp = Spring.GetUnitHealth(id)
     if not hp then return false end
     Spring.SetUnitHealth(id, hp - amount)
     return hp - amount <= 0
@@ -228,28 +236,26 @@ function combatHealthOS()
         Sleep(100)
     end
 
-    Spring.UnitAttach(unitID, fighterOne,  attach2)
+    if currentFighter(fighterOne) then Spring.UnitAttach(unitID, fighterOne, attach2) end
     Sleep(1)
-    Spring.UnitAttach(unitID, fighterTwo, attach1)
+    if currentFighter(fighterTwo) then Spring.UnitAttach(unitID, fighterTwo, attach1) end
     Sleep(1)
 
-    StartThread(fightAnimation)
-    repeat
-        sapHealth(fighterOne, amount)
-        sapHealth(fighterTwo, amount)
-        Sleep(500)
-
-        if  doesUnitExistAlive(fighterOne) == false then          
-            Spring.UnitDetach(fighterTwo)
-            Spring.SetUnitAlwaysVisible(fighterTwo, false)
-        end
-
-        if  doesUnitExistAlive(fighterTwo) == false then
-                Spring.UnitDetach(fighterOne)
-                Spring.SetUnitAlwaysVisible(fighterOne, false)
-        end
-
-    until (not (doesUnitExistAlive(fighterOne) and doesUnitExistAlive(fighterTwo)))
+    if currentFighter(fighterOne) and currentFighter(fighterTwo) then
+        StartThread(fightAnimation)
+        repeat
+            sapHealth(fighterOne, amount)
+            sapHealth(fighterTwo, amount)
+            Sleep(500)
+        until not currentFighter(fighterOne) or not currentFighter(fighterTwo)
+    end
+    local function releaseFighter(id)
+        if not currentFighter(id) then return end
+        Spring.UnitDetach(id)
+        Spring.SetUnitAlwaysVisible(id, false)
+    end
+    releaseFighter(fighterOne)
+    releaseFighter(fighterTwo)
     --echo("Close Combat Arena ending")
     Sleep(10)
     Spring.DestroyUnit(unitID, true, false)
@@ -275,12 +281,13 @@ end
 
 function script.TransportPickup(passengerID)
    -- Spring.Echo("TransportPickup Unit "..passengerID)
-    if doesUnitExistAlive(fighterTwo) then
+    if currentFighter(fighterTwo) then
         return false
     end
 
     if fighterOne == nil then
-            fighterOne = passengerID
+        manualPickup = true
+        fighterOne = passengerID
         Spring.UnitAttach(unitID, fighterOne, attach1)    
         env = Spring.UnitScript.GetScriptEnv(fighterOne)       
         if env and env.isNowInCloseCombat then

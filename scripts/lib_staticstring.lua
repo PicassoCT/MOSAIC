@@ -520,19 +520,15 @@ function getTeamNameIsAntagon(id)
 end
 
 function startRevealedUnitsChatEventStream(idA, idB, retainAfterOriginDeath)
-    local boolValidConversation = false
-    if not GG.DiscoveredUnitConversationPartners then GG.DiscoveredUnitConversationPartners = {}end
-    if not GG.DiscoveredUnitConversationPartners[idA] then 
-        GG.DiscoveredUnitConversationPartners[idA] = {}
-        boolValidConversation= true
-    end
-    if not GG.DiscoveredUnitConversationPartners[idA][idB] then 
-        GG.DiscoveredUnitConversationPartners[idA][idB]= true
-        boolValidConversation= true
-    end
-
-    if not boolValidConversation then return end
-    
+    GG.DiscoveredUnitConversationPartners = GG.DiscoveredUnitConversationPartners or {}
+    GG.ConversationOrigins = GG.ConversationOrigins or {}
+    local partners = GG.DiscoveredUnitConversationPartners[idA] or {}
+    if partners[idB] then return end
+    GG.DiscoveredUnitConversationPartners[idA] = partners
+    partners[idB] = true
+    local origins = GG.ConversationOrigins[idB] or {}
+    GG.ConversationOrigins[idB] = origins
+    origins[idA] = true
 
     local teamName = getTeamNameIsAntagon(idA)
 
@@ -557,17 +553,13 @@ function startRevealedUnitsChatEventStream(idA, idB, retainAfterOriginDeath)
     local action =  function(id, frame, persPack)
                         local idA = persPack.idA
                         local idB = persPack.idB
-                        if not doesUnitExistAlive(persPack.idA) then
-                            GG.DiscoveredUnitConversationPartners[idA] = nil
-                            if not persPack.retainAfterOriginDeath then return nil, persPack end
-                            -- These lines were intercepted before the raided
-                            -- site was destroyed. Anchor them to its surviving
-                            -- contact; never send a dead unit to the world UI.
+                        if not doesUnitExistAlive(idB) then return nil end
+                        -- Recycled IDs get a different partner table. Only the
+                        -- original recording can outlive its raided source.
+                        if GG.DiscoveredUnitConversationPartners[idA] ~= partners
+                            or not doesUnitExistAlive(idA) then
+                            if not persPack.retainAfterOriginDeath then return nil end
                             idA = idB
-                        end 
-                        if not doesUnitExistAlive(persPack.idB)then
-                            if GG.DiscoveredUnitConversationPartners[idA] then GG.DiscoveredUnitConversationPartners[idA][idB] = nil end
-                            return nil, persPack
                         end
 
                         local timeLine = persPack.index
@@ -585,7 +577,8 @@ function startRevealedUnitsChatEventStream(idA, idB, retainAfterOriginDeath)
                         persPack.index = timeLine + 1
                         return Spring.GetGameFrame() + persPack.rate, persPack
                     end
-     GG.EventStream:CreateEvent(action, persPack, persPack.startFrame + 1)
+    local owners = retainAfterOriginDeath and idB or {idA, idB}
+    GG.EventStream:CreateEvent(action, persPack, persPack.startFrame + 1, owners)
 end
 
 local civilianDialogue = VFS.Include("scripts/lib_civilian_dialogue.lua")

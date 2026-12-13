@@ -10,35 +10,72 @@ function gadget:GetInfo()
     }
 end
 
--- A Explanation:
---[[
-Eventstreams are a attempt to optimize the number of necessary lua calls. Without the resorting to cumbersome if frame % magicnumber comparisons.
-The Idea is simply- in every interesting case, there is a event that started it. And it knows best how to handle itself, 
-what data to store, and when to remove itself from the world.
-
-So for every event there is only a basic package needed - a function, a persistance table, and the frame in which it wants to be called..
-	--Expected Tableformat:
-	--GG.EventStream[nr] which contains Tables in the shape of"..
-	--{id=id, Action = function(id,frame, persPack), persPack}"..
-	-- 	Action handles the actual action, for example validation a unit still exists.
-	--	It always returns a frameNr when it wants to be called Next, and the Persistance Package
-	-- If it does not, the Action is considered done and is deleted after calling Final if that is defined -> Final(id, frame, PersPackage, startFrame)
-	--adding the id of the action to GG.EventStreamDeactivate deletes the Action
-	
-	Once the function does not return a frame - the gadget recognizes the event as complete and delete the event. EventStreams are selfcontained and responsible for what they alter in the game world.
-		
-		Pros: Dezentralized and therefore Distributed Event management
-		Cons: Not ideal for Situations where many Units have to interact with one another- in that case you need to write a manager function which 
-			]]
-
+-- CreateEvent(action, pack, frame [, unitID or list of unit IDs, onUnitLost]).
+-- A callback returns the next frame and pack, or nil to finish. Unit bindings
+-- are explicit: projectile IDs, team IDs and coordinates can be unit numbers too.
+-- A later-created participant can be registered with BindUnit(eventID, unitID).
+-- The late cleanup gadget dispatches ownership loss after gameplay death handlers.
 if (gadgetHandler:IsSyncedCode()) then
     local Events = {}
     local EventStreamID = 0
-    local function DeactivateEvent(self, evtID)
-        if type(evtID) ~= "number" or self[evtID] == nil then return false end
-        -- Queued IDs are skipped at dispatch; release the persistent data now.
-        self[evtID] = nil
+    local eventsByUnit = {}
+    local tableSort = table.sort
+    local spGetUnitIsDead = Spring.GetUnitIsDead
+    local function BindUnit(self, evtID, unitID)
+        local event = self[evtID]
+        if not event or type(unitID) ~= "number" then return false end
+        if spGetUnitIsDead and spGetUnitIsDead(unitID) ~= false then return false end
+        local owned = eventsByUnit[unitID]
+        if not owned then
+            owned = {}
+            eventsByUnit[unitID] = owned
+        end
+        owned[evtID] = true
+        event.units = event.units or {}
+        event.units[unitID] = true
         return true
+    end
+
+    local function DeactivateEvent(self, evtID)
+        local event = type(evtID) == "number" and self[evtID]
+        if not event then return false end
+        -- Only a number remains in the due bucket, never the closure or pack.
+        self[evtID] = nil
+        if event.units then
+            for unitID in pairs(event.units) do
+                local owned = eventsByUnit[unitID]
+                owned[evtID] = nil
+                if not next(owned) then eventsByUnit[unitID] = nil end
+            end
+        end
+        return true
+    end
+
+    local function notifyLoss(event, unitID)
+        if not event.onUnitLost then return end
+        local ok, err = pcall(event.onUnitLost, event.persPack, unitID)
+        if not ok then
+            Spring.Echo('[EventStream] cleanup '..event.id..' failed: '..tostring(err))
+        end
+    end
+
+    local function UnitDestroyed(self, unitID)
+        local owned = eventsByUnit[unitID]
+        if not owned then return end
+        -- Cleanup can destroy another participant or cancel another event.
+        local ids = {}
+        for id in pairs(owned) do ids[#ids+1] = id end
+        tableSort(ids)
+        for i = 1, #ids do
+            local event = self[ids[i]]
+            if event then
+                DeactivateEvent(self, event.id)
+                -- A raid may itself destroy the target as part of a win.
+                -- Let its callback finish cleanup before considering an abort.
+                if event.running then event.lostUnit = unitID
+                else notifyLoss(event, unitID) end
+            end
+        end
     end
 
     -- Cache API functions used by callbacks in this scope.
@@ -59,7 +96,7 @@ if (gadgetHandler:IsSyncedCode()) then
         Events[frame][#Events[frame] + 1] = id
     end
 
-    local function CreateEvent(self, action, persPack, startFrame)
+    local function CreateEvent(self, action, persPack, startFrame, owners, onUnitLost)
         assert(type(action) == "function", "EventStream requires a callback")
         startFrame = ScheduleFrame(startFrame, spGetGameFrame())
         local myID = EventStreamID
@@ -68,8 +105,23 @@ if (gadgetHandler:IsSyncedCode()) then
             id = myID,
             action = action,
             persPack = persPack,
-            startFrame = startFrame
+            startFrame = startFrame,
+            onUnitLost = onUnitLost
         }
+        local missing
+        if type(owners) == "number" then
+            if not BindUnit(self, myID, owners) then missing = owners end
+        elseif owners then
+            for i = 1, #owners do
+                if not BindUnit(self, myID, owners[i]) then missing = owners[i]; break end
+            end
+        end
+        if missing then
+            local event = self[myID]
+            DeactivateEvent(self, myID)
+            notifyLoss(event, missing)
+            return nil
+        end
         QueueEvent(myID, startFrame)
         return myID
     end
@@ -77,6 +129,8 @@ if (gadgetHandler:IsSyncedCode()) then
     if GG.EventStream == nil then
         GG.EventStream = {
             CreateEvent = CreateEvent,
+            BindUnit = BindUnit,
+            UnitDestroyed = UnitDestroyed,
             DeactivateEvent = DeactivateEvent
         }
     end
@@ -91,12 +145,17 @@ if (gadgetHandler:IsSyncedCode()) then
             local evtID = due[i]
             local event = GG.EventStream[evtID]
             if event then
+                event.running = true
                 local ok, nextFrame, persPack = pcall(event.action, evtID, frame,
                     event.persPack, event.startFrame)
+                event.running = nil
+                if event.lostUnit and (not ok or nextFrame) then
+                    notifyLoss(event, event.lostUnit)
+                end
                 if not ok then
                     -- The due bucket has already been removed. One broken
                     -- callback must not strand every later event in it.
-                    GG.EventStream[evtID] = nil
+                    DeactivateEvent(GG.EventStream, evtID)
                     Spring.Echo('[EventStream] callback '..evtID..' failed: '..tostring(nextFrame))
                 end
                 -- A callback may cancel itself or another queued event.
@@ -106,7 +165,7 @@ if (gadgetHandler:IsSyncedCode()) then
                         event.persPack = persPack
                         QueueEvent(evtID, nextFrame)
                     else
-                        GG.EventStream[evtID] = nil
+                        DeactivateEvent(GG.EventStream, evtID)
                     end
                 end
             end

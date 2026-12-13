@@ -111,12 +111,11 @@ function fallingDown()
         if fatherID and operativeTypeTable[Spring.GetUnitDefID(fatherID)]  then
             tx, ty, tz = Spring.GetUnitPosition(fatherID)
             ty = ty + GG.GameConfig.military.parachute.height
-            GG.ParachutPassengers[unitID] = {id = fatherID, x = tx, y = ty, z = tz}
+            registerParachutePassenger(unitID, fatherID, tx, ty, tz)
         else
             if transporting and #transporting > 0 then
                 x, y, z = Spring.GetUnitPosition(transporting[1])
-                GG.ParachutPassengers[unitID] =
-                    {id = transporting[1], x = x, y = y, z = z}
+                registerParachutePassenger(unitID, transporting[1], x, y, z)
             end
         end
     end
@@ -124,7 +123,8 @@ function fallingDown()
     while not GG.ParachutPassengers[unitID] do Sleep(10) end
     deployCanopy()
 
-    passengerID = GG.ParachutPassengers[unitID].id
+    local assignment = GG.ParachutPassengers[unitID]
+    passengerID = assignment.id
     passengerDefID = Spring.GetUnitDefID(passengerID)
     if operativeTypeTable[passengerDefID] and Spring.GetUnitIsCloaked(passengerID) then Show(infantry) end
 
@@ -139,7 +139,7 @@ function fallingDown()
     Spring.UnitAttach(unitID, passengerID, step)
     Spring.MoveCtrl.SetPosition(unitID, x, y, z)
 
-    while isPieceAboveGround(unitID, center, 15) == true do    
+    while GG.ParachutPassengers[unitID] == assignment and isPieceAboveGround(unitID, center, 15) do
         x, y, z = Spring.GetUnitPosition(unitID)
         xOff, zOff = getComandOffset(passengerID, x, z, 1.52)
         Spring.MoveCtrl.SetPosition(unitID, x + xOff, y - dropRate, z + zOff)
@@ -150,7 +150,7 @@ function fallingDown()
     end
 
     clearCanopy()
-    Spring.UnitDetach(passengerID)
+    if GG.ParachutPassengers[unitID] == assignment then Spring.UnitDetach(passengerID) end
     Spring.DestroyUnit(unitID, false, true)
 end
 

@@ -716,11 +716,12 @@ local proceduralDeath = include('lib_civilian_death.lua')(unitID, {
     UpLeg1=UpLeg1, UpLeg2=UpLeg2, LowLeg1=LowLeg1, LowLeg2=LowLeg2,
 })
 
+local civilianID
 function script.Killed(recentDamage, maxHealth)
     humanShieldDying = true
     releaseHumanShield()
     setHumanShieldActive(false)
-    if doesUnitExistAlive(civilianID) == true then
+    if ownsCivilianDisguise(unitID, civilianID) then
         Spring.DestroyUnit(civilianID, true, true)
     end
     -- Stop body animation owners while leaving independent accessory systems intact.
@@ -1069,38 +1070,23 @@ function script.StopMoving()
     StartThread(delayedStop) 
 end
 
-local civilianID
 
 function spawnDecoyCivilian()
     -- spawnDecoyCivilian
     Sleep(10)
     if swimming and swimming.InWater() then return end
     if hasHumanShield() then return end
-    if civilianID ~= nil and doesUnitExistAlive(civilianID) == true then
+    if ownsCivilianDisguise(unitID, civilianID) then
         return
     end
 
     x, y, z = Spring.GetUnitPosition(unitID)
     civilianID = Spring.CreateUnit(disguiseDefID, x + randSign() * 5, y,
                                    z + randSign() * 5, 1, Spring.GetGaiaTeamID())
+    if not civilianID then return end
     transferUnitStatusToUnit(unitID, civilianID)
-    --Spring.SetUnitNoSelect(civilianID, true)
     Spring.SetUnitAlwaysVisible(civilianID, true)
-
-    persPack = {
-        myID = civilianID,
-        syncedID = unitID,
-        startFrame = Spring.GetGameFrame() + 1
-    }
-    if not GG.DisguiseCivilianFor then GG.DisguiseCivilianFor = {} end
-    GG.DisguiseCivilianFor[civilianID] = unitID
-    if not GG.DiedPeacefully then GG.DiedPeacefully = {} end
-    GG.DiedPeacefully[civilianID] = false
-
-    if civilianID then
-        GG.EventStream:CreateEvent(syncDecoyToAgent, persPack, Spring.GetGameFrame() + 1)
-    end
-
+    startDisguiseSync(unitID, civilianID)
     return 0
 end
 
@@ -1123,7 +1109,7 @@ function transitionToUncloaked()
     setSpeedEnvCached(unitID, speedRunning)
     setWantCloak(false)
     restoreCollide(unitID, myCollideData)
-    if civilianID and doesUnitExistAlive(civilianID) == true then
+    if ownsCivilianDisguise(unitID, civilianID) then
         GG.DiedPeacefully[civilianID] = true
         Spring.DestroyUnit(civilianID, true, true)
     end

@@ -61,11 +61,17 @@ function M.New(S,G,Game,names,weaponNames,cfg,fireEffect)
         end
         finished[id]=true
     end
-    function api.Remove(id) posts[id],batches[id],finished[id],rockets[id],decoyUnits[id]=nil,nil,nil,nil,nil end
-    function api.Capture(id,def,team)
+    local function cancelBatches(id)
         for product,batch in pairs(batches) do
             if batch.post==id or product==id then batches[product]=nil;finished[product]=true end
         end
+    end
+    function api.Remove(id)
+        if posts[id] then cancelBatches(id) end
+        posts[id],batches[id],finished[id],rockets[id],decoyUnits[id]=nil,nil,nil,nil,nil
+    end
+    function api.Capture(id,def,team)
+        cancelBatches(id)
         if posts[id] then posts[id].charges=0;posts[id].nextShot=0;publish(id)
         elseif unitTargets[def] then
             decoyUnits[id]=decoyTargets[def]

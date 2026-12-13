@@ -125,6 +125,17 @@ function gadget:RecvLuaMsg(msg)
     end
 end
 
+-- A unit number can be recycled before the next three-frame position refresh.
+function gadget:UnitDestroyed(id)
+    local locations = GG.RevealedLocations
+    if not locations then return end
+    for _, location in pairs(locations) do
+        if type(location) == "table" and location.revealedUnits then
+            location.revealedUnits[id] = nil
+        end
+    end
+end
+
 local function updateLocationData(frame)
     local locations = GG.RevealedLocations
     if not locations then

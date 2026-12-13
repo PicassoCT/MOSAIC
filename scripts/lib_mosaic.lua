@@ -2994,46 +2994,19 @@ end
             end
 
             -- > Creates a Eventstream Event bound to a Unit
-            function createStreamEvent(unitID, func, framerate, persPack)
+            function createStreamEvent(unitID, func, framerate, persPack, owners, onUnitLost)
                 persPack.unitID = unitID
                 persPack.startFrame = Spring.GetGameFrame() + 1
                 persPack.functionToCall = func
-                -- echo("Creating Stream Event")
-
-                eventFunction = function(id, frame, persPack)
-                    nextFrame = frame + framerate
-                    if persPack then
-                        if persPack.unitID then
-                            boolDead = Spring.GetUnitIsDead(persPack.unitID)
-
-                            if boolDead and boolDead == true then
-                                -- echo("Aborting eventstream cause unit has died")
-                                return nil, nil
-                            end
-
-                            if not persPack.startFrame then
-                                persPack.startFrame = frame + 1
-
-                            end
-
-                            nextFrame = frame + framerate
-                        end
-                    end
-
-                    boolDoneFor, persPack = persPack.functionToCall(persPack)
-                    if boolDoneFor and boolDoneFor == true then
-                        --echo("Aborting eventstream cause function signalled completness")
-                        return nil
-                    end
-
-                    return nextFrame, persPack
+                local function eventFunction(id, frame, pack)
+                    pack.eventID = id
+                    local done, updated = pack.functionToCall(pack)
+                    if done then return nil end
+                    return frame + framerate, updated
                 end
-
-                GG.EventStream:CreateEvent(eventFunction, persPack,
-                Spring.GetGameFrame() + 1)
+                return GG.EventStream:CreateEvent(eventFunction, persPack, persPack.startFrame,
+                    owners or unitID, onUnitLost)
             end
-
-                -- > Creates a Eventstream Event bound to a Projectile
 
             -- Compatibility entry point for safehouse traps and civilian recruitment.
             -- The gadget owns the lifecycle; no per-product icons or polling threads.
@@ -3044,6 +3017,36 @@ end
                 return false
             end
 
+
+            function ownsCivilianDisguise(agent, body)
+                return body and GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[body] == agent
+                    and doesUnitExistAlive(body)
+            end
+
+            local function endDisguiseSync(pack, deadID)
+                local body, agent = pack.myID, pack.syncedID
+                if GG.DisguiseCivilianFor[body] ~= agent then return end
+                GG.DisguiseCivilianFor[body] = nil
+                if deadID == body then
+                    if not GG.DiedPeacefully[body] and doesUnitExistAlive(agent) then
+                        Spring.DestroyUnit(agent, false, true)
+                    end
+                elseif doesUnitExistAlive(body) then
+                    GG.DiedPeacefully[body] = true
+                    Spring.DestroyUnit(body, true, true)
+                end
+            end
+
+            function startDisguiseSync(agent, body)
+                GG.DisguiseCivilianFor = GG.DisguiseCivilianFor or {}
+                GG.DiedPeacefully = GG.DiedPeacefully or {}
+                GG.DisguiseCivilianFor[body] = agent
+                GG.DiedPeacefully[body] = false
+                local start = Spring.GetGameFrame() + 1
+                return GG.EventStream:CreateEvent(syncDecoyToAgent,
+                    {myID = body, syncedID = agent, startFrame = start}, start,
+                    {body, agent}, endDisguiseSync)
+            end
 
             local function changeDisguisePace(pack, catchingUp)
                 pack.catchingUp = catchingUp
@@ -3107,7 +3110,7 @@ end
 
                 local x, y, z = Spring.GetUnitPosition(persPack.syncedID)
                 local mx, my, mz = Spring.GetUnitPosition(persPack.myID)
-                if not x or not mx then return nil, persPack end
+                if not x or not mx then return frame + 5, persPack end
 
                 if not persPack.oldSyncedPos then
                     persPack.oldSyncedPos = {x = x, y = y, z = z}
@@ -3529,47 +3532,43 @@ end
         GG.RevealedLocations[#GG.RevealedLocations + 1] = Location
     end
 
+    function registerParachutePassenger(chute, passenger, x, y, z)
+        if not chute or not passenger then return end
+        GG.ParachutPassengers = GG.ParachutPassengers or {}
+        GG.ParachuteForPassenger = GG.ParachuteForPassenger or {}
+        local previous = GG.ParachutPassengers[chute]
+        if previous and GG.ParachuteForPassenger[previous.id] == chute then
+            GG.ParachuteForPassenger[previous.id] = nil
+        end
+        local oldChute = GG.ParachuteForPassenger[passenger]
+        if oldChute and oldChute ~= chute then
+            GG.ParachutPassengers[oldChute] = nil
+            Spring.DestroyUnit(oldChute, false, true)
+        end
+        GG.ParachutPassengers[chute] = {id = passenger, x = x, y = y, z = z}
+        GG.ParachuteForPassenger[passenger] = chute
+    end
+
+    local function spawnParachute(id, x, y, z)
+        if Spring.GetUnitIsDead(id) ~= false then return end
+        local chute = createUnitAtUnit(Spring.GetUnitTeam(id), "air_parachut", id)
+        if not chute then return end
+        registerParachutePassenger(chute, id, x, y, z)
+        Spring.SetUnitTooltip(chute, tostring(id))
+        return chute
+    end
+
     function giveParachutToUnit(id, x, y, z, boolDelayed)
-        if not GG.ParachutPassengers then GG.ParachutPassengers = {} end
-
-        if Spring.GetGameFrame() < 1 or boolDelayed then
-
-            delayedParachutSpawn = function(evtID, frame, persPack, startFrame)
-
-                if Spring.GetGameFrame() < 1 then
-                    return frame + 1, persPack
-                end
-
-                parachutID = createUnitAtUnit(Spring.GetUnitTeam(persPack.id),
-                "air_parachut", persPack.id)
-                GG.ParachutPassengers[parachutID] =
-                {
-                    id = persPack.id,
-                    x = persPack.x,
-                    y = persPack.y,
-                    z = persPack.z
-                }
-                Spring.SetUnitTooltip(parachutID, persPack.id .. "")
-                -- setUnitValueExternal(persPack.id, 'WANT_CLOAK' , 0)
-                -- setUnitValueExternal(persPack.id, 'CLOAKED' , 0)
-                return nil, nil
-            end
-
-            persPack = {id = id, x = x, y = y, z = z}
-
-            GG.EventStream:CreateEvent(delayedParachutSpawn, persPack,
-            Spring.GetGameFrame() + 1)
-
-        else
---            Spring.Echo("createUnitAtUnit ".."lib_mosaic.lua:2204") 
-            parachutID =    createUnitAtUnit(Spring.GetUnitTeam(id), "air_parachut", id)
-
-            GG.ParachutPassengers[parachutID] = {id = id, x = x, y = y, z = z}
-            Spring.SetUnitTooltip(parachutID, id .. "")
+        local frame = Spring.GetGameFrame()
+        if frame < 1 or boolDelayed then
+            GG.EventStream:CreateEvent(function(_, now, pack)
+                if now < 1 then return now + 1, pack end
+                spawnParachute(pack.id, pack.x, pack.y, pack.z)
+            end, {id = id, x = x, y = y, z = z}, frame + 1, id)
+        elseif spawnParachute(id, x, y, z) then
             setUnitValueExternal(id, 'WANT_CLOAK', 0)
         end
     end
-
 
     function getSpawnedMilitaryUnitTypeTable()
         return  {
@@ -3930,24 +3929,23 @@ end
             end
         end
 
-        --> Sets A Unit on Fire
+        -- One record per live unit. The order list preserves the simulation's
+        -- random draw order even when damage kills another burning unit.
+        local spGetUnitIsDead = Spring.GetUnitIsDead
+        local mathCeil = math.ceil
         function setUnitOnFire(id, timeOnFire)
-            if GG.OnFire == nil then GG.OnFire = {} end
-            boolInsertIt = true
-            --very bad sollution n-times
-
-            for i = 1, table.getn(GG.OnFire), 1 do
-                if GG.OnFire[i][1] ~= nil and GG.OnFire[i][1] == id then
-                    GG.OnFire[i][2] = GG.OnFire[i][2] + math.ceil(timeOnFire)
-                    boolInsertIt = false
-                end
+            if not id or spGetUnitIsDead(id) ~= false then return end
+            GG.OnFire = GG.OnFire or {}
+            local burn = GG.OnFire[id]
+            if burn then
+                burn.heat = burn.heat + mathCeil(timeOnFire)
+                return
             end
-
-            if boolInsertIt == true then
-                GG.OnFire[#GG.OnFire + 1] = {}
-                GG.OnFire[#GG.OnFire][1] = id
-                GG.OnFire[#GG.OnFire][2] = math.ceil(timeOnFire)
-            end
+            burn = {id = id, heat = mathCeil(timeOnFire)}
+            GG.OnFire[id] = burn
+            local order = GG.BurningOrder or {}
+            GG.BurningOrder = order
+            order[#order + 1] = burn
         end
 
         function getObjectiveAboveGroundOffset(id)
@@ -3962,6 +3960,27 @@ end
             end
 
             return heighestPoint - ghb
+        end
+
+        -- The building can vanish or be replaced while the civilian walks.
+        function spawnCivilianPairAtBuilding(civilianID, teamID)
+            GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1
+            if not GG.BuildingTable or not next(GG.BuildingTable) then return false end
+            local building, pos = randDict(GG.BuildingTable)
+            if not pos then return false end
+            local goal = {x=pos.x, y=0, z=pos.z}
+            while GG.BuildingTable and GG.BuildingTable[building] == pos and doesUnitExistAlive(building) do
+                if distanceUnitToUnit(civilianID, building) <= 200 then
+                    GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1
+                    if not createUnitAtUnit(teamID, "civilian_orgy_pair", civilianID, 0, 0, 0) then return false end
+                    Spring.DestroyUnit(civilianID, true, false)
+                    return true
+                end
+                Command(civilianID, "go", goal, {})
+                Command(civilianID, "go", goal, {"shift"})
+                Sleep(500)
+            end
+            return false
         end
 
         function setCivilianUnitInternalStateMode(unitID, State, behaviour)
