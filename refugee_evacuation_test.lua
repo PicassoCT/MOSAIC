@@ -122,6 +122,55 @@ body.boolProtest=false;env.GG.RefugeeEvacuation.Route=function() return false en
 act('anarchy','anarchy');assert(tactics==3,'absent exits erased ordinary anarchy behavior')
 print('PASS: peaceful civilian evacuation coexists with armed/protesting anarchy and missing exits')
 
+-- Change phase while the warning callback is asleep. Entry must still run once.
+do
+    local states={normal='normal',launchLeak='launchleak',anarchy='anarchy',pacification='pacification'}
+    local calls,ends={},0
+    local world={GlobalGameState=states.launchLeak}
+    local e=setmetatable({unitID=51,GG=world,SetSignalMask=function()end,
+        Spring={GetGameFrame=function()return 100 end},Sleep=coroutine.yield,
+        GameConfig={game={states=states},civilians={anarchy={coupleSpawnIntervalSeconds=30},
+            demonstrations={marchRadius=30},activityStates={ended='ENDED'}}},
+        setCivilianUnitInternalStateMode=function()ends=ends+1 end,
+        normalBehavourStateMachine={}},{__index=_G})
+    for _,phase in pairs(states) do
+        e.normalBehavourStateMachine[phase]=function(old,current)
+            assert(phase==current)
+            calls[#calls+1]=old..'>'..current
+            if phase==states.launchLeak then coroutine.yield() end
+        end
+    end
+    local function run(name)
+        local fn=assert(loadstring(assert(scriptSource:match('(function '..name..'%(%).-\nend)'))))
+        setfenv(fn,e);fn()
+    end
+    run('anarchyBehaviour')
+    local job=coroutine.create(e.anarchyBehaviour)
+    local function step(phase)
+        world.GlobalGameState=phase
+        local ok,err=coroutine.resume(job);assert(ok,err)
+    end
+    step('launchleak');step('anarchy');step('anarchy');step('anarchy');step('pacification');step('normal')
+    assert(table.concat(calls,',')=='normal>launchleak,launchleak>anarchy,anarchy>anarchy,anarchy>pacification')
+    assert(ends==1 and e.oldBehaviourState=='normal')
+    run('tacticalAnarchy')
+    local dest={x=5,y=0,z=100}
+    e.Game={mapSizeX=100,mapSizeZ=100};e.bodyConfig={};e.Sleep=function()end
+    e.sharedComputationResult=function()return {dest} end
+    e.spGetUnitPosition=function()return 10,0,20 end
+    e.distance=function()return 1 end
+    local moves=0
+    e.Command=function(id,cmd,p)
+        assert(id==51 and cmd=='go' and p~=dest and p.x>=0 and p.x<=100 and p.z>=0 and p.z<=100)
+        moves=moves+1
+    end
+    e.tacticalAnarchy()
+    e.sharedComputationResult=function()return {}end
+    e.tacticalAnarchy()
+    assert(moves==2 and dest.x==5 and dest.z==100)
+    print('PASS: live crisis phase changes, shared destinations and empty cluster recovery')
+end
+
 -- Protected arrivals must not also trigger the checkpoint's ordinary fee.
 local protected,funding,fees=true,0,0
 VFS={Include=dofile}

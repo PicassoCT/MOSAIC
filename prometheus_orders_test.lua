@@ -97,6 +97,9 @@ eq(names.icon_buy_material.metalCost,1000);eq(names.icon_buy_material.energyCost
 eq(names.icon_sell_material.energyCost,1000);eq(names.icon_sell_material.buildTime,30)
 eq(names.icon_smuggledmaterial.metalCost,500);eq(names.icon_smuggledmaterial.energyCost,0)
 eq(names.icon_smuggledmaterial.buildTime,30);eq(names.armsdealersmuggleroutpost.energyCost,0)
+eq(names.armsdealersmuggleroutpost.xsize,20)
+eq(names.armsdealersmuggleroutpost.zsize,20)
+local outpostReach=90+dofile('objects3d/armsdealersmuggleroutpost.dae.lua').radius
 for _,house in ipairs({'protagonsafehouse','antagonsafehouse'}) do
     local options={};for _,id in ipairs(names[house].buildOptions) do options[id]=true end
     assert(options[names.icon_buy_material.id] and options[names.icon_sell_material.id], 'exchange must be in both build menus')
@@ -903,10 +906,69 @@ do
     w.add(20,'antagonsafehouse',1,800,800)
     w.tick(2)
     local order=assert(w.has(-names.armsdealersmuggleroutpost.id,10),'AI must establish border supply at zero material')
-    assert(math.min(order.params[1],order.params[3],4096-order.params[1],4096-order.params[3])<=384)
+    assert(math.min(order.params[1],order.params[3],8192-order.params[1],8192-order.params[3])<=384)
+    local range=math.sqrt((order.params[1]-500)^2+(order.params[3]-500)^2)
+    assert(range>=136 and range<=outpostReach,'border builder should stand clear and start without more walking')
     w.created(30,'armsdealersmuggleroutpost',10,order.params[1],order.params[3])
     w.orders={};w.tick(92)
     assert(w.has(-names.icon_smuggledmaterial.id,30),'AI must queue paid smuggler production')
+end
+-- An inaccessible border lane and a stalled builder must not lock supply.
+do
+    local w=world('antagon');w.energy=0;w.metal=5000;w.rules.material_income_factor=0.1
+    w.height=function(x,z) return math.min(x,z,8192-x,8192-z)==192 and -20 or 10 end
+    w.add(10,'operativepropagator',1,700,700)
+    w.add(20,'antagonsafehouse',1,800,800)
+    w.tick(2)
+    local cmd=-names.armsdealersmuggleroutpost.id
+    local first=assert(w.has(cmd,10)).params
+    eq(math.min(first[1],first[3],8192-first[1],8192-first[3]),320)
+    assert(table.concat(w.logs,' '):find('smuggling=ordered border',1,true))
+    w.orders={};w.tick(1892);w.tick(1982)
+    local retry=assert(w.has(cmd,10)).params
+    assert(first[1]~=retry[1] or first[3]~=retry[3],'stalled site selected twice')
+end
+-- Long journeys remain valid. Oscillation near a site must time out even
+-- when the builder moves more than 64 map units between every AI tick.
+do
+    local w=world('antagon');w.energy=0;w.metal=5000;w.rules.material_income_factor=0
+    w.add(10,'operativepropagator',1,4096,4096)
+    w.add(20,'antagonsafehouse',1,800,800)
+    local cmd=-names.armsdealersmuggleroutpost.id
+    w.tick(2)
+    local first=assert(w.has(cmd,10)).params
+    local dx,dz=(4096-first[1])/3904,(4096-first[3])/3904
+    local function step(i,distance)
+        w.units[10].x=first[1]+dx*distance
+        w.units[10].z=first[3]+dz*distance
+        w.tick(2+90*i)
+    end
+    w.orders={}
+    for i=1,29 do step(i,3904-i*128) end
+    assert(not w.has(0,10) and not w.has(cmd,10),'steady approach must keep original order beyond one minute')
+    for i=30,36 do step(i,i%2==0 and 264 or 192) end
+    assert(w.has(0,10),'pacing must not renew the arrival deadline')
+    assert(table.concat(w.logs,' '):find('builder=10 distance=',1,true))
+    local retry=assert(w.has(cmd,10),'retry from where the operative stopped').params
+    assert(first[1]~=retry[1] or first[3]~=retry[3])
+    assert((retry[1]-w.units[10].x)^2+(retry[3]-w.units[10].z)^2<=outpostReach^2)
+end
+-- Pacing far from the site also needs a deadline, independent of the
+-- shorter arrival grace period. A later approach must still be possible.
+do
+    local w=world('antagon')
+    w.add(10,'operativepropagator',1,500,500)
+    w.add(100,'house_asian1',0,3000,500)
+    w.add(101,'house_asian1',0,4000,500)
+    w.tick(2)
+    eq(assert(w.has(-names.antagonsafehouse.id,10)).params[1],3000)
+    w.orders={}
+    for i=1,23 do
+        w.units[10].x=i%2==0 and 500 or 600
+        w.tick(2+90*i)
+    end
+    assert(w.has(0,10),'walking away and back must not renew an old best distance')
+    eq(assert(w.has(-names.antagonsafehouse.id,10)).params[1],4000)
 end
 print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec, containment, launch security and revealed networks')
 

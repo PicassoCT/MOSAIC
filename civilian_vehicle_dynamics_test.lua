@@ -78,6 +78,28 @@ local function detach(child)
     for i,id in ipairs(units[parent].cargo) do if id==child then table.remove(units[parent].cargo,i);break end end
     gadget:UnitUnloaded(child,units[child].def,units[child].team,parent)
 end
+-- Recoil may release a load before announcing carrier death. A direct
+-- transfer unloads first too and must survive the end-of-frame check.
+local refugee=UnitDefNames.truckpayloadrefugee.id
+local function newLoad(id)
+    add(id,refugee)
+    gadget:UnitCreated(id,refugee,0)
+end
+add(801,1);add(802,1)
+newLoad(803);attach(803,801);tick()
+assert(units[803] and not destroyed[803])
+detach(803);attach(803,802);Spring.DestroyUnit(801);tick()
+assert(units[803] and units[803].parent==802)
+detach(803);Spring.DestroyUnit(802);tick()
+assert(destroyed[803],'unloaded refugee cargo survived truck death')
+add(804,1);newLoad(805);attach(805,804);units[805].parent=nil
+Spring.DestroyUnit(804);add(804,1);tick()
+assert(destroyed[805] and units[804],'carrier death without unload or recycled truck ID')
+newLoad(806);tick();assert(destroyed[806],'unattached cargo survived')
+newLoad(807);attach(807,804);detach(807);Spring.DestroyUnit(807)
+add(807,refugee);tick();assert(units[807],'cleanup hit a recycled payload ID')
+Spring.DestroyUnit(807);Spring.DestroyUnit(804)
+print('PASS: rejected and detached refugee cargo, truck death, transfer and both ID reuse orders')
 tick();near(car.motion.maxSpeed,75);assert(car.rules.vehicle_profile=='rigid')
 assert(car.rules.vehicle_total_mass==7000)
 api.SetLongBody(11,3);tick();assert(long.rules.vehicle_profile=='bus');near(long.motion.maxSpeed,81)

@@ -59,9 +59,15 @@ local function loaderFixture(hasServiceDefinition)
     end
     env.Spring.SetUnitAlwaysVisible = function(id, value) assert(value and id>100) end
     env.Spring.GetUnitPieceMap = function(id) assert(id==10); return {attachPoint=7} end
+    env.Spring.GetUnitTransporter = function(id)
+        if f.attached[#f.attached]==id then return 10 end
+    end
+    env.Spring.DestroyUnit = function(id,selfd,reclaim)
+        assert(not selfd and reclaim); f.removed=id
+    end
     env.Spring.UnitAttach = function(carrier, payload, piece)
         assert(carrier==10 and payload>100 and piece==7)
-        f.attached[#f.attached+1]=payload
+        if not f.full then f.attached[#f.attached+1]=payload end
     end
     env.Spring.Echo = noop
     local source=read('luarules/gadgets/game_civilians.lua')
@@ -71,6 +77,12 @@ local function loaderFixture(hasServiceDefinition)
     f.reload=function() env.servicePayloadSelector=catalog.newSelector(options) end
     return f
 end
+
+check('a refused refugee load is removed before it can take passengers',function()
+    local f=loaderFixture()
+    f.full=true
+    assert(not f.load('truckpayloadrefugee') and f.removed==101 and #f.attached==0)
+end)
 
 check('ordinary payload quota is exactly 25 percent across two complete service cycles',function()
     local f=loaderFixture()
