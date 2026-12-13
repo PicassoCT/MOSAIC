@@ -19,6 +19,7 @@ local Brehmerwall = Building:New{
 				   oo
 				   oo]],
 	buildingMask = 1,
+	maxWaterDepth = 0,
 	maxSlope = 50.0,
 	levelGround = false,
 	blocking =true,
@@ -36,7 +37,7 @@ local Brehmerwall = Building:New{
 	buildPic = "Brehmerwall.png",
 	
 	customparams = {
-		helptext		= "MOSAIC Checkpoint",
+		helptext		= "Build on land to block ground traffic.",
 		baseclass		= "Building",
 		normaltex = "unittextures/CheckPoint_normal.dds",
     },

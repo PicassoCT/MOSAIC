@@ -19,6 +19,7 @@ local Barricade = Building:New{
 				   oo
 				   oo]],
 	buildingMask = 1,
+	maxWaterDepth = 0,
 	MaxSlope = 50,
 	MetalStorage = 2500,
 	upright = false,
@@ -36,7 +37,7 @@ local Barricade = Building:New{
 	iconType = "barricade",
 	
 	customparams = {
-		helptext		= "MOSAIC Checkpoint",
+		helptext		= "Build on land to block ground traffic.",
 		baseclass		= "Building",
 		normaltex = "unittextures/CheckPoint_normal.dds",
     },
