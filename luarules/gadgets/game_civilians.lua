@@ -236,6 +236,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
     GG.CivilianTable[unitID] = nil
     GG.UnitArrivedAtTarget[unitID] = nil
     lastDangerReport[unitID] = nil
+    if temporaryStoppedTilFrame then temporaryStoppedTilFrame[unitID] = nil end
     if GG.AerosolAffectedCivilians then GG.AerosolAffectedCivilians[unitID] = nil end
     if GG.TollWutoxAfflicted then GG.TollWutoxAfflicted[unitID] = nil end
 	if GG.BusesTable and GG.BusesTable[unitID] then
@@ -591,19 +592,18 @@ function checkReSpawnPopulation()
     end
 end
 
-function attachPayload(payLoadID, id)
-    if payLoadID then
-        --echo("checkReSpawnTraffic2.65")
-       spSetUnitAlwaysVisible(payLoadID, true)
-       pieceMap = spGetUnitPieceMap(id)
-
-       --assert(type(pieceMap["attachPoint"]) == "number", "Truck has no attachpoint")
-       spUnitAttach(id, payLoadID, pieceMap["attachPoint"])
-
-       return payLoadID
-    else
-        spEcho("Not a valid payload")
+function attachPayload(payloadID, truckID)
+    if not payloadID then return end
+    local pieces = spGetUnitPieceMap(truckID)
+    if pieces and pieces.attachPoint then
+        spUnitAttach(truckID, payloadID, pieces.attachPoint)
+        -- UnitAttach has no success result. A full truck can reject this load.
+        if spGetUnitTransporter(payloadID) == truckID then
+            spSetUnitAlwaysVisible(payloadID, true)
+            return payloadID
+        end
     end
+    spDestroyUnit(payloadID, false, true)
 end
 
 function loadTruck(id, loadType)
@@ -997,7 +997,7 @@ function travelInWarTimes(evtID, frame, persPack, startFrame, myID)
         if refugeeableTruckType[spGetUnitDefID(myID)] then
             persPack.boolRefugee = true 
             spSetUnitTooltip(myID, "Refugee from ".. getCountryByCulture(GameConfig.game.culture ,getDetermenisticMapHash(Game) + mathRandom(0,1)*randSign()))
-            payloadID = loadTruck(myID, "truckpayloadrefugee")
+            local payloadID = loadTruck(myID, "truckpayloadrefugee")
          
             if payloadID then
                 civiliansNearby = foreach(getAllNearUnit(myID, 128),
@@ -1487,7 +1487,7 @@ function giveWaypointsToUnit(uID, uType, startNodeID)
         trafficRegistration = registration,
         goalIndex = 1,
         goalList = route
-    }, spGetGameFrame() + mathMax(1, uID % 100))
+    }, spGetGameFrame() + mathMax(1, uID % 100), uID)
     return true
 end
 

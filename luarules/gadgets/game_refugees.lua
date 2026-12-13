@@ -57,26 +57,30 @@ local spTestMoveOrder = Spring.TestMoveOrder
 local spEcho = Spring.Echo
 local spGetUnitEstimatedPath = Spring.GetUnitEstimatedPath
 local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitTransporter = Spring.GetUnitTransporter
 local spSetUnitMoveGoal = Spring.SetUnitMoveGoal
 local spSetUnitTooltip = Spring.SetUnitTooltip
 local spUnitAttach = Spring.UnitAttach
 
-function attachPayload(payLoadID, id)
-    if payLoadID then
-           --echo("Attaching payload to refugee")
-           spSetUnitAlwaysVisible(payLoadID,true)
-           pieceMap = spGetUnitPieceMap(id)
-           --assert(pieceMap["attachPoint"], "Truck has no attachpoint")
-           spUnitAttach(id, payLoadID, pieceMap["attachPoint"])
-           return payLoadID
+function attachPayload(payloadID, truckID)
+    if not payloadID then return end
+    local pieces = spGetUnitPieceMap(truckID)
+    if pieces and pieces.attachPoint then
+        spUnitAttach(truckID, payloadID, pieces.attachPoint)
+        -- UnitAttach has no success result. A full truck can reject this load.
+        if spGetUnitTransporter(payloadID) == truckID then
+            spSetUnitAlwaysVisible(payloadID, true)
+            return payloadID
+        end
     end
+    spDestroyUnit(payloadID, false, true)
 end
 
 function loadTruck(id, loadType)
     if loadableTruckType[spGetUnitDefID(id)] then
         --Spring.Echo(id .. " is a loadable truck ")
 --        Spring.Echo("createUnitAtUnit ".."game_refugees.lua")   
-        payLoadID = createUnitAtUnit(gaiaTeamID, loadType, id)
+        local payLoadID = createUnitAtUnit(gaiaTeamID, loadType, id)
 
         return attachPayload(payLoadID, id)
     end
@@ -86,7 +90,7 @@ function loadRefugee(id, loadType)
     if refugeeAbleTruckType[spGetUnitDefID(id)] then
      --   Spring.Echo(id .. " is a refugee loadable truck ")
         --Spring.Echo("createUnitAtUnit ".."game_refugees.lua") 
-        payLoadID = createUnitAtUnit(gaiaTeamID, loadType, id)
+        local payLoadID = createUnitAtUnit(gaiaTeamID, loadType, id)
         return attachPayload(payLoadID, id)
     end
 end
@@ -308,8 +312,7 @@ function refugeeStream(frame)
        local id =  spawnUnit("truck_arab"..math.random(1,8), sx, sz)
        if not id then return end
 --       echo("Start Loading refugee")
-       payloadID = loadRefugee(id, "truckpayloadrefugee")
-       --assert(payloadID)
+       loadRefugee(id, "truckpayloadrefugee")
 
        refugeeTable[id]= id   
        if fromCity then

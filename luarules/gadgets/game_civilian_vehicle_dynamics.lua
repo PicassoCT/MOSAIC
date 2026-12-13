@@ -10,6 +10,8 @@ local warheads, walkingSpeed = {}, nil
 local gaia = Spring.GetGaiaTeamID()
 local private = {private=true}
 local iconDef = UnitDefNames.stealvehicleicon.id
+local refugeePayloadDef = UnitDefNames.truckpayloadrefugee.id
+local refugeeByTruck, detachedLoads = {}, {}
 -- Cache API functions used by callbacks in this scope.
 local spDestroyUnit = Spring.DestroyUnit
 local spGetAllUnits = Spring.GetAllUnits
@@ -116,6 +118,30 @@ local function transferCargo(id,team)
         end
     end
 end
+-- Refugee cargo is a visual part of its truck. The engine can detach it
+-- before UnitDestroyed. Allow same-frame transfers to acquire a new parent.
+local function setRefugeeTruck(payload, truck)
+    local previous = parents[payload]
+    if previous and refugeeByTruck[previous] == payload then refugeeByTruck[previous] = nil end
+    if truck then
+        refugeeByTruck[truck] = payload
+        detachedLoads[payload] = nil
+    else
+        detachedLoads[payload] = true
+    end
+end
+
+local function removeDetachedLoads()
+    for _,id in ipairs(sorted(detachedLoads)) do
+        if detachedLoads[id] then
+            detachedLoads[id] = nil
+            if alive(id) and spGetUnitDefID(id) == refugeePayloadDef and not alive(spGetUnitTransporter(id)) then
+                spDestroyUnit(id, false, true)
+            end
+        end
+    end
+end
+
 function gadget:Initialize()
     walkingSpeed=UnitDefs[UnitDefNames.civilian_arab0.id].speed
         * GG.GameConfig.civilians.movement.walkingSpeedFactor
@@ -124,20 +150,33 @@ function gadget:Initialize()
         local def=spGetUnitDefID(id)
         if carriers[def] then dirty[id]=true end
         if payloads[def] or warheads[def] then parents[id]=spGetUnitTransporter(id) end
+        if def == refugeePayloadDef then setRefugeeTruck(id, parents[id]) end
     end
 end
 function gadget:UnitCreated(id,def,team,builder)
     if carriers[def] then dirty[id]=true end
     if def==iconDef then builders[id]=builder end
+    if def == refugeePayloadDef then detachedLoads[id] = true end
 end
 function gadget:UnitLoaded(id,def,team,transport)
+    if def == refugeePayloadDef then setRefugeeTruck(id, transport) end
     parents[id]=transport;mark(transport)
 end
 function gadget:UnitUnloaded(id,def,team,transport)
+    if def == refugeePayloadDef then setRefugeeTruck(id, nil) end
     parents[id]=nil;mark(transport)
 end
 function gadget:UnitDestroyed(id)
-    if parents[id] then mark(parents[id]) end
+    local payload = refugeeByTruck[id]
+    if payload then
+        refugeeByTruck[id] = nil
+        parents[payload] = nil
+        detachedLoads[payload] = true
+    end
+    local parent = parents[id]
+    if parent and refugeeByTruck[parent] == id then refugeeByTruck[parent] = nil end
+    detachedLoads[id] = nil
+    if parent then mark(parent) end
     parents[id],dirty[id],ownership[id],hijacks[id],builders[id]=nil,nil,nil,nil,nil
     boarding[id]=nil
 end
@@ -145,6 +184,7 @@ function gadget:UnitGiven(id,def,newTeam)
     if capturable[def] then ownership[id]=newTeam end
 end
 function gadget:GameFrame()
+    if next(detachedLoads) then removeDetachedLoads() end
     if not next(boarding) and not next(hijacks) and not next(ownership) and not next(dirty) then return end
     -- Never transfer units or run boarding callbacks inside CommandFallback,
     -- UnitGiven or UnitLoaded. Ownership changes retain the original IDs/scripts.

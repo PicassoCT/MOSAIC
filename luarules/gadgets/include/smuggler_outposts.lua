@@ -100,6 +100,11 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
                     return
                 end
                 S.UnitAttach(id,payload,attach)
+                if S.GetUnitTransporter(payload)~=id then
+                    S.DestroyUnit(payload,false,true)
+                    S.DestroyUnit(id,false,true)
+                    return
+                end
                 -- Gaia ownership makes this ordinary visible civilian traffic,
                 -- without publishing the supplying faction or hidden factory.
                 trucks[id]={post=post,payload=payload,goal=goal,expires=frame+cfg.truckLifetimeFrames}
@@ -112,7 +117,7 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
         posts[id],batches[id],paid[id]=nil,nil,nil
         local truck=trucks[id]
         trucks[id]=nil
-        -- Surviving detached passengers retain the game's normal truck-death behaviour.
+        -- Detached refugee loads are handled by the civilian vehicle gadget.
         if truck and alive(truck.payload) and S.GetUnitTransporter(truck.payload)==id then
             S.DestroyUnit(truck.payload,false,true)
         end
