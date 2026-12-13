@@ -49,6 +49,14 @@ function MoveUnit(id, px, py, pz, speed, ox, oy, oz)
     Spring.MoveCtrl.Disable(id, true)
 end
 
+-- Call once at setup on a piece known to have non-unit bind scale in the
+-- original DAE. Only the normalized export needs old parent units converted.
+function normalizedMoveScale(samplePiece, originalParentScale)
+    local x, y, z = Spring.GetUnitPieceMatrix(unitID, samplePiece)
+    if math.abs(x*x + y*y + z*z - 1) < 0.0001 then return originalParentScale end
+    return 1
+end
+
 -- >CombinedWaitForMove
 function WMove(lib_piece, lib_axis, lib_distance, lib_speed)
     assert(lib_piece)

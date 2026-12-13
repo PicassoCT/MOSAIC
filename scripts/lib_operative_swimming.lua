@@ -14,7 +14,8 @@ function M.InWater(id, depth)
     return x ~= nil and y <= 2 and spGetGroundHeight(x,z) < -(depth or 1)
 end
 
-function M.New(id, turn, move)
+function M.New(id, turn, move, translationScale)
+    local scale = translationScale or 1
     local pieces = Spring.GetUnitPieceMap(id)
     local active = false
     local bodyNames = {"center", "Torso", "Head", "UpArm1", "UpArm2", "LowArm1", "LowArm2",
@@ -26,7 +27,7 @@ function M.New(id, turn, move)
         for _, name in ipairs(bodyNames) do
             for axis=1,3 do rotate(name, axis, 0) end
         end
-        if pieces.center then move(pieces.center, 2, 0, 8) end
+        if pieces.center then move(pieces.center, 2, 0, 8 * scale) end
     end
     return {
         InWater = function() return M.InWater(id) end,
@@ -60,7 +61,7 @@ function M.New(id, turn, move)
             rotate("UpLeg2", 1, -stroke*18)
             rotate("LowLeg1", 1, 15 + stroke*12)
             rotate("LowLeg2", 1, 15 - stroke*12)
-            if pieces.center then move(pieces.center, 2, -3, 5) end
+            if pieces.center then move(pieces.center, 2, -3 * scale, 5 * scale) end
         end,
     }
 end

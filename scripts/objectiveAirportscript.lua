@@ -92,11 +92,28 @@ function advertisingBlimp()
     end
 end
 
+-- Move offsets and speeds are in the parent's axes. The main carrier and
+-- all ten parking rotators share one scale. Thrusters inherit the jet scale.
+-- Only sample these rigid transforms at setup, before any flight starts.
+local aircraftScale, thrusterScale
+local function motionScale(parent, authoredScale)
+    local x, y, z = Spring.GetUnitPieceMatrix(unitID, parent)
+    local ratio = authoredScale / math.sqrt(x*x + y*y + z*z)
+    if math.abs(ratio - 1) < 0.00001 then return 1 end
+    return ratio
+end
+
+local function moveAircraft(command, aircraft, axis, distance, speed)
+    return command(aircraft, axis, distance * aircraftScale, speed * aircraftScale)
+end
+
 function setup()
     hideAll(unitID)
     Show(Airport)
     showT(TablesOfPiecesGroups["Gateway"])
     PlanePosition = TablesOfPiecesGroups["SwingCenter"][2]
+    aircraftScale = motionScale(JourneyPoint, 0.0254)
+    thrusterScale = motionScale(TablesOfPiecesGroups.ScramJet[1], 0.491558072)
     StartThread(blink)
     for i = 1, #TablesOfPiecesGroups["Shuttle"] do
         if isScramJetT[i] == false then
@@ -225,10 +242,10 @@ function arrival()
     resetT(TablesOfPiecesGroups["SwingCenter"], 0)
     directionToGo = math.random(0, 360)
     Turn(JourneyPoint, PlanePositionTurnAxis, math.rad(directionToGo), 0)
-    Move(PlanePosition, PlanePositionMoveAxis, -150000, 0)
+    moveAircraft(Move, PlanePosition, PlanePositionMoveAxis, -150000, 0)
     showPlane()
-    if not transit.MoveWhileSafe(PlanePosition, PlanePositionMoveAxis, 0, 15000) then
-        WMove(PlanePosition, PlanePositionMoveAxis, 150000, 15000)
+    if not moveAircraft(transit.MoveWhileSafe, PlanePosition, PlanePositionMoveAxis, 0, 15000) then
+        moveAircraft(WMove, PlanePosition, PlanePositionMoveAxis, 150000, 15000)
         hidePlane()
         return false
     end
@@ -323,9 +340,9 @@ function carrierDepart()
         wreckage[#wreckage+1],wreckage[#wreckage+2],wreckage[#wreckage+3] = RightWing,LeftWing,TailStrike
     end
     local flight = departureDamage.Begin(wreckage, hidePlane)
-    WMove(PlanePosition, PlanePositionMoveAxis, 150000, 15000)
+    moveAircraft(WMove, PlanePosition, PlanePositionMoveAxis, 150000, 15000)
     if not departureDamage.Lost(flight) then
-        WMove(PlanePosition, PlanePositionMoveAxis, 450000, 25000)
+        moveAircraft(WMove, PlanePosition, PlanePositionMoveAxis, 450000, 25000)
     end
     departureDamage.Finish(flight)
     hidePlane()
@@ -500,18 +517,18 @@ function ScramJetArrival(nr)
     assert(Jet)
     HideScramJet(nr)
     dist = math.random(8, 12) * 10000 * -1 * distFactor
-    Move(Jet, travelForwardAxis,dist, 0)
-    Move(Jet, travelUpwardAxis, travelAltitude *vtolFactor, 0)
+    moveAircraft(Move, Jet, travelForwardAxis, dist, 0)
+    moveAircraft(Move, Jet, travelUpwardAxis, travelAltitude * vtolFactor, 0)
     arrivalVector = math.random(-180, 180)
     Turn(Rotator, rotatorAxis, math.rad(arrivalVector), 0)
     Show(Jet)
     local function approach(axis, target, speed)
-        if transit.MoveWhileSafe(Jet,axis,target,speed) then return true end
+        if moveAircraft(transit.MoveWhileSafe, Jet, axis, target, speed) then return true end
         -- An arriving aircraft goes around and leaves instead of touching down.
         Hide(Gear)
         scramjetFlames.Start(nr,scramjetThruster(nr),Jet,true)
-        Move(Jet,travelUpwardAxis,travelAltitude*vtolFactor,vtolSpeed*700)
-        WMove(Jet,travelForwardAxis,150000,1000*travelSpeed)
+        moveAircraft(Move, Jet, travelUpwardAxis, travelAltitude * vtolFactor, vtolSpeed * 700)
+        moveAircraft(WMove, Jet, travelForwardAxis, 150000, 1000 * travelSpeed)
         HideScramJet(nr)
         scramJetsPresent[nr]=false
         return false
@@ -527,7 +544,7 @@ function ScramJetArrival(nr)
     if not approach(travelForwardAxis, 0, 125 * travelSpeed) then return false end
     Turn(Rotator, rotatorAxis, math.rad(0), slowTurnVTol)
 
-    scramjetFlames.StartLanding(nr, scramjetThruster(nr), Jet, Rotator)
+    scramjetFlames.StartLanding(nr, scramjetThruster(nr), Jet, Rotator, aircraftScale)
     if not approach(travelUpwardAxis, 3000, vtolSpeed * 900) then return false end
     WTurn(Rotator, rotatorAxis, math.rad(0), slowTurnVTol) 
     if not approach(travelUpwardAxis, 0, vtolSpeed * 350) then return false end
@@ -555,8 +572,8 @@ function showThruster(nr, timeMs, boolRampUpSpeed, flight)
         -- made high-flying aircraft illuminate the streets below.
         Show(thrusterNr)
         local startValue = math.random(0, 5)
-        Move(thrusterNr, z_axis, startValue, 0)
-        local value = math.random(2,8)*-1
+        Move(thrusterNr, z_axis, startValue * thrusterScale, 0)
+        local value = -math.random(2,8) * thrusterScale
         WMove(thrusterNr, z_axis, value, value * speedFactor)
         Hide(thrusterNr)
         Sleep(25)
@@ -591,9 +608,9 @@ function ScramJetDeparture(nr)
         return true
     end
     scramjetFlames.Start(nr, nozzle, Jet, false)
-    WMove(Jet, travelUpwardAxis,  travelAltitude * 0.5 * vtolFactor, vtolSpeed * 350)  
+    moveAircraft(WMove, Jet, travelUpwardAxis, travelAltitude * 0.5 * vtolFactor, vtolSpeed * 350)
     if lost() then return end
-    WMove(Jet, travelUpwardAxis, nr*100 +  travelAltitude * vtolFactor, vtolSpeed * 700)  
+    moveAircraft(WMove, Jet, travelUpwardAxis, nr * 100 + travelAltitude * vtolFactor, vtolSpeed * 700)
     if lost() then return end
 
     WTurn(Rotator, rotatorAxis, math.rad(departureVector), slowTurnVTol)
@@ -602,13 +619,13 @@ function ScramJetDeparture(nr)
     scramjetFlames.Start(nr, nozzle, Jet, true)
     StartThread(showThruster, nr, 5000, true, flight)
     dist = math.random(8, 15) * 10000 
-    WMove(Jet, travelForwardAxis,1000*distFactor, 150 * travelSpeed)
+    moveAircraft(WMove, Jet, travelForwardAxis, 1000 * distFactor, 150 * travelSpeed)
     if lost() then return end
-    WMove(Jet, travelForwardAxis,2000*distFactor, 250 * travelSpeed)
+    moveAircraft(WMove, Jet, travelForwardAxis, 2000 * distFactor, 250 * travelSpeed)
     if lost() then return end
-    WMove(Jet, travelForwardAxis,4000*distFactor, 500 * travelSpeed)
+    moveAircraft(WMove, Jet, travelForwardAxis, 4000 * distFactor, 500 * travelSpeed)
     if lost() then return end
-    WMove(Jet, travelForwardAxis,dist*distFactor, 1000 * travelSpeed)
+    moveAircraft(WMove, Jet, travelForwardAxis, dist * distFactor, 1000 * travelSpeed)
     if lost() then return end
     departureDamage.Finish(flight)
     HideScramJet(nr)

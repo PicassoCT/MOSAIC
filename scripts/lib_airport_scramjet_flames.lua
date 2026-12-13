@@ -2,7 +2,7 @@
 return function(unitID)
     local active, dead = {}, false
     local self = {}
-    function self.StartLanding(nr, nozzle, jet, pad)
+    function self.StartLanding(nr, nozzle, jet, pad, padScale)
         if dead or not GG.SmokeRibbon then return false end
         local bounds = Spring.GetUnitPieceInfo(unitID, jet)
         local m = {Spring.GetUnitPieceMatrix(unitID, jet)}
@@ -12,7 +12,7 @@ return function(unitID)
             mode='landing', padPiece=pad,
             -- All ten parking pivots sit 260 authored units above the deck.
             -- Their tiny helper meshes do not describe the landing surface.
-            padLocal={0,0,-260,1100},
+            padLocal={0,0,-260 * padScale,1100 * padScale},
             directionSpace='world', direction={0,-1,0},
             -- Match the VTOL proportions against the actual scaled wingspan.
             length=span*0.37, width=span*0.046,

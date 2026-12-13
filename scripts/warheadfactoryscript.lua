@@ -13,6 +13,7 @@ Icon = piece "Icon"
 Rotor = piece "Rotor"
 IconScull = piece "IconScull"
 IconProj = piece "IconProj"
+local projectionScale = normalizedMoveScale(IconProj, 0.0254)
 
 GameConfig = getGameConfig()
 function script.HitByWeapon(x, z, weaponDefID, damage) end
@@ -64,9 +65,9 @@ function script.Activate()
     val = math.random(1,4)*randSign()
     -- The header names native Y (up) z_axis; this skull has a Y-up bind.
     Spin(IconScull,z_axis,math.rad(val),0.1)
-    Move(IconProj, x_axis, -15,0)    
+    Move(IconProj, x_axis, -15 * projectionScale, 0)
     Show(IconProj)
-    Move(IconProj, x_axis, 0,0.1)
+    Move(IconProj, x_axis, 0, 0.1 * projectionScale)
     return 1
 end
 

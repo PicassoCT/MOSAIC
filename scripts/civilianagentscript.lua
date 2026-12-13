@@ -28,7 +28,7 @@ local AerosolAnimations = include("animations_civilian_aerosols.lua")
 local ConversationAnimations = include("animations_civilian_conversation.lua")
 local GatheringAnimations = include("animations_civilian_gatherings.lua")
 local IdlePoses = include("lib_civilian_idle_pose.lua")
-local idleCalibration = IdlePoses.calibrate(Spring, unitID)
+local idleCalibration = IdlePoses.calibrate(Spring, unitID, UnitDefs[unitDefID].modelname)
 if not Animations then
     Animations = include('animations_civilian_female.lua')
     PrayerAnimations.register(Animations)
@@ -332,7 +332,7 @@ function setDefaultBodyConfig()
     bodyConfig.boolRPGCarrying = rpgCarryingTypeTable[unitDefID] ~= nil 
 end
 function script.Create()
-    Move(root, y_axis, -3, 0)
+    Move(root, y_axis, -3 * idleCalibration.rootScale, 0)
 
     if UnitDefs[unitDefID].name == "civilian_western0" then
         gunsTable[#gunsTable + 1 ] = piece('Pistol')
@@ -1544,7 +1544,7 @@ normalBehavourStateMachine = {
             end
             reset(UpBody, 60)
             reset(center, 45)
-            Move(center, y_axis, 0, 60)
+            Move(center, y_axis, 0, 60 * idleCalibration.centerScale)
 
             PlayAnimation("UPBODY_HANDSUP")
             setSpeedEnv(unitID, NORMAL_WALK_SPEED)
@@ -2125,6 +2125,8 @@ end
 
 function makeProtestSign(xIndexMax, zIndexMax, sizeLetterX, sizeLetterZ,
                          sentence, personification)
+    sizeLetterX = sizeLetterX * idleCalibration.letterScale
+    sizeLetterZ = sizeLetterZ * idleCalibration.letterScale
     hideProtestSign()
     for i = 1, 26 do
         charOn = string.char(64 + i)

@@ -11,7 +11,9 @@ function script.HitByWeapon(x, z, weaponDefID, damage) end
 buildspot = piece "buildspot"
 Containers = piece "Containers"
 myTeamID = Spring.GetUnitTeam(unitID)
-MaxPlattformHeigth = 750
+-- Tray and platform distances used the document scale. The vertical
+-- slides inherited an additional scale from the robot arm hierarchy.
+local conveyorScale, slideScale, platformHeight, platformSpeed
 Icon = piece"Icon"
 
 local GameConfig = getGameConfig()
@@ -29,6 +31,10 @@ DeskTable = {}
 function script.Create()
     Spring.SetUnitBlocking(unitID, false, false, false)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
+    conveyorScale = normalizedMoveScale(buildspot, 0.0254)
+    slideScale = normalizedMoveScale(TablesOfPiecesGroups.BSAxis[1], 0.307501747)
+    platformHeight = 750 * conveyorScale
+    platformSpeed = math.pi * 15 * conveyorScale
     hideT(TablesOfPiecesGroups["Deco"])
     hideT(TablesOfPiecesGroups["Object"])
 
@@ -139,6 +145,9 @@ end
 function trayAnimation(partName, totalTravelDistance, delayInMs,
                        travelDistanceStation, boolTravelDirection,
                        inStationSignalID, sspeed)
+    totalTravelDistance = totalTravelDistance * conveyorScale
+    travelDistanceStation = travelDistanceStation * conveyorScale
+    sspeed = sspeed * conveyorScale
     reset(partName)
     Hide(partName)
     Sleep(delayInMs)
@@ -221,8 +230,8 @@ function WMoveScara(scaraNumber, jointPosA, jointPosB, jointPosC, jointPosD, mov
          math.rad(jointPosB), moveSpeed)
     Turn(TablesOfPiecesGroups["CSAxis"][scaraNumber], y_axis,
          math.rad(jointPosC), moveSpeed)
-    WMove(TablesOfPiecesGroups["CSAxis"][scaraNumber], y_axis, jointPosD,
-          moveSpeed * 10)
+    WMove(TablesOfPiecesGroups["CSAxis"][scaraNumber], y_axis, jointPosD * slideScale,
+          moveSpeed * 10 * slideScale)
     WaitForTurns(TablesOfPiecesGroups["ASAxis"][scaraNumber],
                  TablesOfPiecesGroups["BSAxis"][scaraNumber],
                  TablesOfPiecesGroups["CSAxis"][scaraNumber])
@@ -595,8 +604,7 @@ function buildAnimation(buildID)
             hp, mHp, pD, cP, buildProgress = Spring.GetUnitHealth(buildID)
             buildProgress = buildProgress or 0
             if buildProgress then
-                Plattformheight = MaxPlattformHeigth * (1 - buildProgress)
-                Move(buildspot, z_axis, Plattformheight, math.pi * 15)
+                Move(buildspot, z_axis, platformHeight * (1 - buildProgress), platformSpeed)
             end
         end
         if not getUnitCloaked(unitID) then

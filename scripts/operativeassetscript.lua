@@ -23,7 +23,6 @@ include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 --include "lib_Build.lua"
 include "lib_mosaic.lua"
-local swimming = (include "lib_operative_swimming.lua").New(unitID, Turn, Move)
 
 local TablesOfPiecesGroups = {}
 local humanShieldAnimation
@@ -47,6 +46,9 @@ local Animations = include('animation_assasin_male.lua')
 local MeleeExchanges = include("animations_melee_exchanges.lua")
 MeleeExchanges.register(Animations, unitID)
 local center = piece('center');
+-- The torso pivot and rope segments both moved in the original document units.
+local translationScale = normalizedMoveScale(center, 0.0254)
+local swimming = (include "lib_operative_swimming.lua").New(unitID, Turn, Move, translationScale)
 local hostagePoint = (Spring.GetUnitPieceMap(unitID) or {}).hostagePoint
 local Torso = piece('Torso');
 local Pistol = piece('Pistol');
@@ -180,12 +182,13 @@ end
 function rooftopGrappleAnimation()
     Show(GrapplingHook)
     for i=1, #RopeTable do
-        n= i-1
-        WMove(RopeTable[i], y_axis, n *-1000, 0)
+        WMove(RopeTable[i], y_axis, (i - 1) * -1000 * translationScale, 0)
         Show(RopeTable[i])
     end
-    resetT(RopeTable, 1000)
-    WaitForMoves(RopeTable)
+    for i = 1, #RopeTable do
+        Move(RopeTable[i], y_axis, 0, 1000 * translationScale)
+    end
+    for i = 1, #RopeTable do WaitForMove(RopeTable[i], y_axis) end
     hideT(RopeTable)
     Hide(GrapplingHook)
     -- TODO: user-authored grappling-hook animation.
@@ -616,9 +619,8 @@ function setupAnimation()
                 -- commands are described in (c)ommand,(p)iece,(a)xis,(t)arget,(s)peed format
                 -- the t attribute needs to be adjusted for move commands from blender's absolute values
                 if (command.c == "move") then
-                    local adjusted = command.t - (offsets[command.p][command.a]);
-                    Animations[a][i]['commands'][k].t =
-                        command.t - (offsets[command.p][command.a]);
+                    command.t = command.t * translationScale - offsets[command.p][command.a]
+                    command.s = command.s * translationScale
                 end
 
                 Animations[a][i]['commands'][k].a = switchAxis(command.a)

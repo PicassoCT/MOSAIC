@@ -12,9 +12,34 @@ local profiles = {
 }
 M.profiles = profiles
 
-function M.calibrate(Spring, unitID)
+-- Parent scales measured before normalizing the twelve civilian scenes.
+-- Recruited civilians share the same rig as their street counterparts.
+local function movementProfile(modelName)
+    local key = 'civilian-motion-scales'
+    local rigs = GetSharedOneTimeResult(key)
+    if not rigs then
+        rigs = {
+            civilian0_arab    = {center=0.0254,       letters=0.025400008},
+            civilian0_western = {center=0.0225622358, letters=0.022562243},
+            civilian1_arab    = {center=0.0254,       letters=0.025400177},
+            civilian1_western = {center=0.02336546,   letters=0.023365481},
+            civilian2_arab    = {center=0.02736596,   letters=0.027366047},
+            civilian2_western = {center=0.02413,      letters=0.024129990},
+            civilian3_arab    = {center=0.02336546,   letters=0.023365448},
+            civilian3_western = {center=0.030560645,  letters=0.029032594},
+            civilian4_arab    = {center=0.0254,       letters=0.020776845},
+            civilian4_western = {center=0.02785745,   letters=0.025626067},
+            civilian5_arab    = {center=0.3809999746, letters=0.025399755},
+            civilian5_western = {center=0.0254,       letters=0.025626067},
+        }
+        SetSharedOneTimeResult(key, rigs)
+    end
+    return rigs[modelName:lower():match('([^/\\]+)%.dae$')]
+end
+
+function M.calibrate(Spring, unitID, modelName)
     local map = Spring.GetUnitPieceMap(unitID)
-    local result = {axisSigns={}}
+    local result = {axisSigns={}, rootScale=1, centerScale=1, letterScale=1}
     for side=1,2 do
         local info = map['LowArm'..side] and Spring.GetUnitPieceInfo(unitID,map['LowArm'..side])
         local offset = info and info.offset
@@ -26,6 +51,17 @@ function M.calibrate(Spring, unitID)
     if Spring.GetUnitPieceMatrix and map.UpBody then
         local body = {Spring.GetUnitPieceMatrix(unitID,map.UpBody)}
         if #body==16 then
+            -- Reuse the torso matrix already sampled for arm calibration.
+            -- Older variants in a mixed export retain their inherited scale.
+            local lengthSquared = body[1]^2 + body[2]^2 + body[3]^2
+            if modelName and math.abs(lengthSquared - 1) < 0.0001 then
+                local profile = movementProfile(modelName)
+                if profile then
+                    result.rootScale = 0.0254
+                    result.centerScale = profile.center
+                    result.letterScale = profile.letters
+                end
+            end
             for _,name in ipairs(armPieces) do
                 local matrix = map[name] and {Spring.GetUnitPieceMatrix(unitID,map[name])}
                 if matrix and #matrix==16 then
@@ -51,7 +87,12 @@ function M.correctAnimationAxes(animations, calibration)
         for _,frame in ipairs(clip) do
             for _,cmd in ipairs(frame.commands) do
                 local signs = calibration.axisSigns and calibration.axisSigns[cmd.p]
-                if cmd.c=='turn' and signs and signs[sourceAxes[cmd.a]]==-1 then
+                if cmd.c=='move' and cmd.p=='center' then
+                    -- Convert absolute targets before setupAnimation subtracts
+                    -- the new bind offset. Playback reuses the converted bank.
+                    cmd.t = cmd.t * calibration.centerScale
+                    cmd.s = cmd.s * calibration.centerScale
+                elseif cmd.c=='turn' and signs and signs[sourceAxes[cmd.a]]==-1 then
                     cmd.t=-cmd.t
                     if cmd.rl or cmd.ru then cmd.rl,cmd.ru=-(cmd.ru or .01),-(cmd.rl or 0) end
                 end

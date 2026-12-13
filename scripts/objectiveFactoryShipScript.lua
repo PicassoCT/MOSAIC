@@ -9,17 +9,20 @@ local TablesOfPiecesGroups = {}
 length_axis = x_axis
 side_axis = z_axis
 height_axis = y_axis
-container_dim_length = 13.5
-container_dim_width = 2
+local container_dim_length, container_dim_width, speed
 
 function script.Create()
 
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
+    -- Both cranes and their elevators inherited the ship hull's scale.
+    local craneScale = normalizedMoveScale(TablesOfPiecesGroups.Slider[1], 3.955580659)
+    container_dim_length = 13.5 * craneScale
+    container_dim_width = 2 * craneScale
+    speed = 10 * craneScale
 
     StartThread(AnimationTest)
 end
 
-speed = 10
 function AnimationTest()
 
     StartThread(pickPlaceJob, TablesOfPiecesGroups["Slider"][1],
