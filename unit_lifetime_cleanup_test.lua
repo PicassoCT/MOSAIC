@@ -51,7 +51,7 @@ section(read('scripts/lib_staticstring.lua'),'function startRevealedUnitsChatEve
 S.AddUnitDamage=function(id,d)
     assert(d==5 and live(id))
     damage[id]=(damage[id] or 0)+1
-    if id==11 then replace(11);replace(12);env.setUnitOnFire(12,1) end
+    if id==11 then replace(11);replace(12);env.setUnitOnFire(12,8) end
 end
 stream=gadget('game_eventstream')
 spawn=gadget('game_unitspawn')
@@ -65,9 +65,10 @@ local function advance(to)
 end
 for id=1,71 do alive[id]=true end
 env.setUnitOnFire(10,4);env.setUnitOnFire(10,8)
-assert(G.OnFire[10].heat==12 and #G.BurningOrder==1)
+env.setUnitOnFire(10,2)
+assert(G.OnFire[10].expires==8 and #G.BurningOrder==1)
 replace(10);assert(not G.OnFire[10] and not G.BurningOrder[1].id)
-env.setUnitOnFire(11,100);env.setUnitOnFire(12,100);env.setUnitOnFire(13,1)
+env.setUnitOnFire(11,100);env.setUnitOnFire(12,100);env.setUnitOnFire(13,8)
 advance(7)
 assert(not damage[10] and damage[11]==1 and not damage[12] and damage[13]==1)
 advance(21)
@@ -143,4 +144,15 @@ for _,lostID in ipairs({68,69,72}) do
 end
 advance(300);assert(#messages==1 and calls==2 and #errors==0,table.concat(errors,'\n'))
 for id in pairs(es) do assert(type(id)~='number','leaked event '..id) end
+alive[500]=true
+for i=1,50 do env.setUnitOnFire(500) end
+local expires=G.OnFire[500].expires
+assert(expires>=frame+225 and expires<=frame+300 and #G.BurningOrder==1,'burn duration stacked')
+advance(frame+150)
+env.setUnitOnFire(500)
+expires=G.OnFire[500].expires
+assert(expires>=frame+225 and expires<=frame+300,'re-exposure failed to refresh the burn')
+advance(expires+7)
+assert(ended[500] and not next(G.OnFire) and #G.BurningOrder==0)
+
 print('PASS: ID reuse during burn damage, event dispatch, queued destruction, conversations, disguises and parachute drops')

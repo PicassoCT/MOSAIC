@@ -31,6 +31,9 @@ Spring={
 }
 local M=dofile('luaui/widgets_mosaic/include/combat_light_sources.lua')
 local conf={[1]={life=10,radius=100,r=1,g=.5,b=.1,orgMult=1}}
+conf[2]=conf[1]
+WeaponDefNames={molotow={id=2}}
+WeaponDefs[2].name='molotow cocktail'
 local s=M.New(conf)
 for i=1,1000 do s:AddExplosion(i,0,0,1,false) end
 local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
@@ -47,6 +50,20 @@ assert(#lights==1 and #flames==1 and lights[1].x==105,'wreck emitter did not fol
 assert(not lights[1].nightOnly and flames[1].emission[1]>1)
 dead=true;drawFrame=drawFrame+1;assert(#s:Collect()==0,'dead wreck retained fire')
 dead=false;s:UnitDestroyed(7)
+
+s:SetBurns({[44]=frame+20})
+lights,flames=s:Collect()
+assert(#lights==1 and lights[1].x==105 and not lights[1].nightOnly and #flames==0)
+visible=false;drawFrame=drawFrame+1;assert(#s:Collect()==0)
+visible=true;s:UnitDestroyed(44);drawFrame=drawFrame+1;assert(#s:Collect()==0)
+s:SetBurns({[44]=frame+20});s:UnitCreated(44,999);assert(#s:Collect()==0)
+s:SetBurns({[44]=frame});assert(#s:Collect()==0)
+s:SetBurns({})
+s:AddExplosion(200,0,200,2,true)
+s:AddExplosion(300,0,200,2,false)
+lights=s:Collect()
+assert(#lights==2 and not lights[1].nightOnly and not lights[2].nightOnly,'throw/impact lights missing')
+frame=40;s:Update(.1);drawFrame=drawFrame+1;assert(#s:Collect()==0)
 
 s:SetFire(1,200,0,200,30,480)
 s:SetFire(129,0,0,0,30,480)
