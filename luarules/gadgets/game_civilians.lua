@@ -503,21 +503,21 @@ trafficPoint = function(buildingID, vehicleDefID, towardID)
     end
 end
 
-function getRandomSpawnNode()
-    -- Legacy fallback used by traffic and callers that do not need pedestrian
-    -- population balancing.
-    local startNode = randT(RouteTabel)
-    local attempts = 0
-
-    while not doesUnitExistAlive(startNode) and attempts < 5 do
-        startNode = randT(RouteTabel)
-        attempts = attempts + 1
+local function getTrafficSpawnRoute()
+    -- RouteTabel maps building IDs to destination lists. Even when ID 1
+    -- exists, the start must come from the keys, never from the array part.
+    if not next(RouteTabel) then return end
+    for attempt = 1, 6 do
+        local startNode, goals = randDict(RouteTabel)
+        if type(startNode) == "number" and type(goals) == "table" and #goals > 0
+            and doesUnitExistAlive(startNode) then
+            local goalNode = goals[mathRandom(1, #goals)]
+            if type(goalNode) == "number" and goalNode ~= startNode
+                and doesUnitExistAlive(goalNode) and spGetUnitPosition(goalNode) then
+                return startNode, goalNode
+            end
+        end
     end
-    if not startNode then return nil end
-    if type(startNode) ~= "number" then echo("StartNode is not a numb :",startNode) end
-    local x, y, z = spGetUnitPosition(startNode)
-
-    return x, y, z, startNode
 end
 
 temporaryStoppedTilFrame = {}
@@ -661,21 +661,13 @@ function checkReSpawnTraffic()
         ----echo("checkReSpawnTraffic2.2")
         -- --echo(counter.. " of "..GameConfig.city.population.vehicles .." vehicles spawned")
         for i = 1, stepSpawn do
-            ----echo("checkReSpawnTraffic2.3")
-            x, _, z, startNode = getRandomSpawnNode()
+            local startNode, goalNode = getTrafficSpawnRoute()
             if startNode then
-                ----echo("checkReSpawnTraffic2.4")
-                goalNode = RouteTabel[startNode][mathRandom(1, #RouteTabel[startNode])]
-                --assertTable(TruckTypeTable)
-                TruckType = randDict(TruckTypeTable)
-                --echo("checkReSpawnTraffic2.5")
-                local curb = trafficPoint(startNode, TruckType, goalNode)
-                id = curb and spawnAMobileCivilianUnit(TruckType, curb.x, curb.z, startNode, goalNode)
-                if id  then
-                  --  --echo("calling truck loading")
-                    --echo("checkReSpawnTraffic2.6")
-                    loadTruck(id, "truckpayload")
-                      --echo("checkReSpawnTraffic2.7")
+                local truckType = randDict(TruckTypeTable)
+                local curb = trafficPoint(startNode, truckType, goalNode)
+                if curb then
+                    local id = spawnAMobileCivilianUnit(truckType, curb.x, curb.z, startNode, goalNode)
+                    if id then loadTruck(id, "truckpayload") end
                 end
             end
         end
