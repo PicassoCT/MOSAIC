@@ -243,7 +243,7 @@ if (gadgetHandler:IsSyncedCode()) then
                     function(id)
                         if id then
                             setInternalStateMachineToStarted(id)
-                            setUnitOnFire(id, mathRandom(7500, 10000))
+                            setUnitOnFire(id)
                         end
                     end
                     )
@@ -259,7 +259,7 @@ if (gadgetHandler:IsSyncedCode()) then
                             px = x,
                             py = y,
                             pz = z,
-                            lifetimeFrames = 15*30,
+                            lifetimeFrames = 15 * (Game.gameSpeed or 30),
                             range=50
                         }, spGetGameFrame() + mathRandom(1,18)% 3 )
     end
@@ -1103,7 +1103,7 @@ if (gadgetHandler:IsSyncedCode()) then
 
 
         if FireWeapons[weaponDefID] then
-            setUnitOnFire(unitID, mathRandom(190, 1500))
+            setUnitOnFire(unitID)
         end
     end
 

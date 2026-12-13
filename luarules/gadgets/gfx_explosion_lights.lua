@@ -116,6 +116,8 @@ if gadgetHandler:IsSyncedCode() then
         for id in pairs(watched) do Script.SetWatchWeapon(id,true) end
         GG=GG or {}
         GG.NimrodLaunchFX=launchAPI
+        GG.OnFire=GG.OnFire or {}
+        _G.MosaicBurningUnits=GG.OnFire
     end
     function gadget:UnitCreated(unitID,defID,unitTeam,builderID)
         pendingLaunches[unitID]=nil
@@ -192,6 +194,7 @@ if gadgetHandler:IsSyncedCode() then
     end
     function gadget:Shutdown()
         _G.MosaicCombatFires=nil
+        _G.MosaicBurningUnits=nil
         if GG and GG.NimrodLaunchFX==launchAPI then GG.NimrodLaunchFX=nil end
     end
 else
@@ -205,6 +208,9 @@ else
     local spGetSpectatingState = Spring.GetSpectatingState
     local spGetTimer = Spring.GetTimer
     local spGetUnitLosState = Spring.GetUnitLosState
+    local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+    local spGetUnitNoDraw = Spring.GetUnitNoDraw
+    local spGetUnitTransporter = Spring.GetUnitTransporter
     local spIsPosInLos = Spring.IsPosInLos
 
     local function visible(x,y,z)
@@ -257,7 +263,7 @@ else
             RailgunPoint(nil,id,born,weaponID,x,y+height*i/count,z,born,i==count and 1 or 0)
         end
     end
-    local lastUpdate
+    local lastUpdate,hadBurns
     function gadget:Update()
         -- MOSAIC's gadget handler does not pass dt to Update.
         local now=spGetTimer()
@@ -271,6 +277,23 @@ else
             if frame<r.expires and visible(r.x,r.y,r.z) then
                 Script.LuaUI.GadgetCombatFire(id,r.x,r.y,r.z,r.born,r.expires)
             end
+        end
+        -- Only active burns are candidates. Pass visible IDs in one snapshot
+        -- so the widget can follow render positions without scanning all units.
+        if SYNCED.MosaicBurningUnits and Script.LuaUI('GadgetCombatBurns') then
+            local _,full=spGetSpectatingState()
+            local ally=spGetMyAllyTeamID()
+            local burns
+            for id,record in pairs(SYNCED.MosaicBurningUnits) do
+                local los=full or spGetUnitLosState(id,ally)
+                if record.expires>frame and (full or (los and los.los))
+                    and not spGetUnitIsCloaked(id) and not spGetUnitNoDraw(id) and not spGetUnitTransporter(id) then
+                    burns=burns or {}
+                    burns[id]=record.expires
+                end
+            end
+            if burns or hadBurns then Script.LuaUI.GadgetCombatBurns(burns or {}) end
+            hadBurns=burns~=nil
         end
     end
     function gadget:Initialize()

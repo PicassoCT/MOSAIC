@@ -3933,15 +3933,22 @@ end
         -- random draw order even when damage kills another burning unit.
         local spGetUnitIsDead = Spring.GetUnitIsDead
         local mathCeil = math.ceil
-        function setUnitOnFire(id, timeOnFire)
+        local spGetGameFrame = Spring.GetGameFrame
+        local mathRandom, mathMax = math.random, math.max
+        local framesPerSecond = Game and Game.gameSpeed or 30
+        local minBurnFrames, maxBurnFrames = mathCeil(7.5 * framesPerSecond), 10 * framesPerSecond
+        function setUnitOnFire(id, durationFrames)
             if not id or spGetUnitIsDead(id) ~= false then return end
             GG.OnFire = GG.OnFire or {}
+            -- Both the initial hit and standing in the fire refresh one timer.
+            -- A shorter roll cannot cut short an existing burn.
+            local expires = spGetGameFrame() + (durationFrames or mathRandom(minBurnFrames, maxBurnFrames))
             local burn = GG.OnFire[id]
             if burn then
-                burn.heat = burn.heat + mathCeil(timeOnFire)
+                burn.expires = mathMax(burn.expires, expires)
                 return
             end
-            burn = {id = id, heat = mathCeil(timeOnFire)}
+            burn = {id = id, expires = expires}
             GG.OnFire[id] = burn
             local order = GG.BurningOrder or {}
             GG.BurningOrder = order

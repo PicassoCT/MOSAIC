@@ -55,7 +55,7 @@ if (gadgetHandler:IsSyncedCode()) then
             removeBurn(id)
             return
         end
-        if burn.heat < 0 then
+        if frame >= burn.expires then
             removeBurn(id)
             if burn.panic then
                 spSetUnitNoSelect(id, false)
@@ -64,7 +64,6 @@ if (gadgetHandler:IsSyncedCode()) then
             return
         end
 
-        burn.heat = burn.heat - tickFrames
         if burn.panic == nil then burn.panic = isPanicAble[spGetUnitDefID(id)] ~= nil end
         local x, y, z = spGetPosition(id)
         if not x then return end

@@ -191,6 +191,9 @@ end
 local function CombatFire(id,x,y,z,born,expires)
     if sources then sources:SetFire(id,x,y,z,born,expires) end
 end
+local function CombatBurns(burns)
+    if sources then sources:SetBurns(burns) end
+end
 local function PyroTorchOff(x,y,z,id)
     if sources then sources:AddPyroTorch(x,y,z,id) end
 end
@@ -202,7 +205,7 @@ local function RailgunGap(id,born,frame,done)
 end
 local callbacks={GadgetPyroTorchOff=PyroTorchOff,
     GadgetWeaponExplosion=WeaponExplosion,GadgetWeaponBarrelfire=WeaponBarrelfire,
-    GadgetCombatFire=CombatFire,GadgetRailgunWakePoint=RailgunPoint,GadgetRailgunWakeGap=RailgunGap}
+    GadgetCombatFire=CombatFire,GadgetCombatBurns=CombatBurns,GadgetRailgunWakePoint=RailgunPoint,GadgetRailgunWakeGap=RailgunGap}
 
 local function effectStatus()
     return {

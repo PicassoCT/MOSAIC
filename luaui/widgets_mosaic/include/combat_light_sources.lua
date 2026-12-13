@@ -30,18 +30,20 @@ local Sfx = VFS and VFS.Include and
 
 local projectileTypes={Cannon=true,MissileLauncher=true,StarburstLauncher=true,
     LaserCannon=true,BeamLaser=true,LightningCannon=true,DGun=true,Flame=true}
-function M.Weapon(wd)
+function M.Weapon(wd,id)
     local cp=wd.customParams or {}
     if cp.light_skip or cp.expl_light_skip or tonumber(cp.no_projectile_vfx)==1 then return nil end
-    local fire=wd.type=='Flame' or wd.name=='molotow' or tonumber(cp.molotov_fire)==1
+    local bottle=WeaponDefNames and WeaponDefNames.molotow
+    local thrown=wd.name=='molotow' or (bottle~=nil and id~=nil and bottle.id==id)
+    local fire=wd.type=='Flame' or thrown or tonumber(cp.molotov_fire)==1
     local railgun=tonumber(cp.railgun_wake)==1
     if not projectileTypes[wd.type] and not fire then return nil end
     local v=wd.visuals or {}
     return {fire=fire,railgun=railgun,nightOnly=not fire and not railgun,
-        strength=railgun and 1.1 or .65,
-        trail=wd.name=='molotow',tracer=tonumber(cp.night_tracer)==1,
+        strength=thrown and 1.45 or railgun and 1.1 or .65,
+        trail=thrown,tracer=tonumber(cp.night_tracer)==1,
         tracerWidth=clamp(tonumber(cp.tracer_width) or (.8+(wd.size or 1)*.35),.4,3),
-        radius=railgun and 160 or clamp(tonumber(cp.light_radius) or (40+(wd.damageAreaOfEffect or 0)*.6),40,220),
+        radius=thrown and 96 or railgun and 160 or clamp(tonumber(cp.light_radius) or (40+(wd.damageAreaOfEffect or 0)*.6),40,220),
         color=railgun and railgunColor or (fire and {1,.32,.045} or {v.colorR or 1,v.colorG or .65,v.colorB or .25})}
 end
 
@@ -49,7 +51,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     policeProfiles = policeProfiles or {}
     tankProfiles = tankProfiles or {}
     debugLampProfiles = debugLampProfiles or {}
-    local self={transient={},fires={},wrecks={},police={},tanks={},railguns={},debugLamps={},torches={},pyros={},projectiles={},weaponConf=weaponConf,
+    local self={transient={},fires={},burns={},wrecks={},police={},tanks={},railguns={},debugLamps={},torches={},pyros={},projectiles={},weaponConf=weaponConf,
         brightness=1.3,radius=1.3}
     local aimingLasers = AimLaserGlow.New(Spring,WeaponDefs,UnitDefs)
     self.sfx=Sfx.New(Spring,Game,WeaponDefs,WeaponDefNames)
@@ -57,7 +59,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     local drawFrame,lights,flames,tracers
     local definitions={}
     for id,wd in pairs(WeaponDefs) do
-        local def=M.Weapon(wd)
+        local def=M.Weapon(wd,id)
         if def then
             def.priority=self.sfx:Profile(id).priority
             def.sfxKind=self.sfx:Profile(id).kind
@@ -76,6 +78,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
         return full or (los and los.los)
     end
     function self:UnitCreated(id,defID)
+        self.burns[id]=nil
         aimingLasers:UnitCreated(id,defID)
         local name=UnitDefs[defID] and UnitDefs[defID].name
         if name=='vehiclecorpse' or name=='tankcorpse' then self.wrecks[id]=name=='tankcorpse' and 1.5 or 1 end
@@ -90,6 +93,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
         drawFrame=nil
     end
     function self:UnitDestroyed(id)
+        self.burns[id]=nil
         aimingLasers:UnitDestroyed(id)
         self.wrecks[id]=nil
         self.pyros[id]=nil
@@ -127,7 +131,15 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
         self.transient[cursor]={x=x,y=y+4,z=z,born=frame,expires=frame+life,
             radius=clamp(muzzle and 20+p.radius*.44 or p.radius,30,480),
             color={p.r,p.g,p.b},strength=muzzle and .55 or p.orgMult,nightOnly=true,priority=priority}
-        if definitions[weaponID] and definitions[weaponID].railgun then
+        if definitions[weaponID] and definitions[weaponID].trail then
+            -- Bridge the short interval between release and projectile discovery.
+            local r=self.transient[cursor]
+            r.color=definitions[weaponID].color
+            r.nightOnly=false
+            r.radius=(muzzle and 64 or 118)*self.radius/1.3
+            r.strength=(muzzle and 1.1 or 1.6)*self.brightness/1.3
+            r.expires=frame+(muzzle and 6 or 10)
+        elseif definitions[weaponID] and definitions[weaponID].railgun then
             local r=self.transient[cursor]
             r.expires=frame+math.max(1,math.floor((muzzle and .4 or .6)*(Game.gameSpeed or 30)+.5))
             r.radius=(muzzle and 150 or 200)*self.radius/1.3
@@ -140,6 +152,10 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
             if muzzle and type(ownerID)=='number' and Spring.ValidUnitID(ownerID)
                 and not Spring.GetUnitIsDead(ownerID) then r.ownerID=ownerID end
         end
+        drawFrame=nil
+    end
+    function self:SetBurns(burns)
+        self.burns=burns
         drawFrame=nil
     end
     function self:SetFire(id,x,y,z,born,expires)
@@ -333,6 +349,18 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
             if frame<r.expires then
                 local fade=clamp((r.expires-frame)/30,0,1)
                 fire(r.x,r.y+5,r.z,1.1,id,fade)
+            end
+        end
+        -- The burn gadget already emits the flames. Attach only a small
+        -- radiance source here, fading over the last half second.
+        for id,expires in pairs(self.burns) do
+            if frame<expires and unitVisible(id) then
+                local x,y,z=Spring.GetUnitViewPosition(id)
+                if x then
+                    local intensity=(.84+.16*math.sin(frame*.52+id))*clamp((expires-frame)/15,0,1)
+                    add(x,y+5,z,58*self.radius/1.3,{1,.28,.035},intensity*self.brightness/1.3,
+                        false,nil,nil,id,Sfx.LOW)
+                end
             end
         end
         -- One upward ruptured-tank torch and four smaller splashing fuel jets.
