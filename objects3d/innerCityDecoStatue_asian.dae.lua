@@ -1,10 +1,10 @@
 model = {
-	radius = 105,
-	height = 167,
+	radius = 52.5,
+	height = 83.5,
 	tex1 = "house_arab_diffuse.dds",
 	tex2 = "house_arab_normal.dds",
 	--tex2 = "armtech_tex2.dds",
-	midpos = {0, 83, 0},
+	midpos = {0, 41.5, 0},
 	--rotAxisSigns = {-1, -1, -1}
 	--[[
 	pbr = {
