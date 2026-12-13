@@ -3019,12 +3019,19 @@ end
             end
 
 
-            -- EventStream Function
+            local function changeDisguisePace(pack, catchingUp)
+                pack.catchingUp = catchingUp
+                local env = Spring.UnitScript.GetScriptEnv(pack.myID)
+                if env and env.setDisguiseCatchUp then
+                    Spring.UnitScript.CallAsUnit(pack.myID, env.setDisguiseCatchUp, catchingUp)
+                end
+            end
+
             function syncDecoyToAgent(evtID, frame, persPack, startFrame)
                 local followRadius = 12
                 local settleDistance = 20
                 local catchUpDistance = 28
-                local stuckDistance = 50
+                local briskWalkDistance = 60
                 local function setDecoyMoving(boolMoving)
                     if persPack.boolMoving == boolMoving or
                         (persPack.boolMoving == nil and not boolMoving) then
@@ -3061,8 +3068,7 @@ end
                 if GG.HumanShield and GG.HumanShield.IsHostage(persPack.myID) then
                     transferUnitStatusToUnit(persPack.myID, persPack.syncedID)
                     persPack.boolMoving, persPack.boolTransported = false, false
-                    persPack.followGoal, persPack.stuckSince = nil, nil
-                    persPack.oldSyncedPos, persPack.currPos = nil, nil
+                    persPack.followGoal, persPack.oldSyncedPos = nil, nil
                     return frame + 5, persPack
                 end
 
@@ -3077,11 +3083,6 @@ end
                 local mx, my, mz = Spring.GetUnitPosition(persPack.myID)
                 if not x or not mx then return nil, persPack end
 
-                -- The close-range return below may set currPos before the
-                -- first stuck check. Initialize the counter independently.
-                persPack.stuckCounter = persPack.stuckCounter or 0
-                persPack.currPos = persPack.currPos or {x = mx, y = my, z = mz}
-
                 if not persPack.oldSyncedPos then
                     persPack.oldSyncedPos = {x = x, y = y, z = z}
                 end
@@ -3094,7 +3095,6 @@ end
                         local centerPiece = sampleKeyFromDicct(pieceMap, "center", "anchor")
                         Spring.UnitAttach(agentTransportedByID, persPack.myID, centerPiece)
                         persPack.followGoal = nil
-                        persPack.stuckSince = nil
                         setDecoyMoving(false)
                     end
                     return frame + 5, persPack
@@ -3115,6 +3115,14 @@ end
                 local distanceToParent = distance(mx, my, mz, x, y, z)
                 persPack.oldSyncedPos = {x = x, y = y, z = z}
 
+                -- Only change pace on threshold crossings. Never move either
+                -- body instantly or interrupt the operative's orders.
+                if distanceToParent > briskWalkDistance and not persPack.catchingUp then
+                    changeDisguisePace(persPack, true)
+                elseif distanceToParent <= catchUpDistance and persPack.catchingUp then
+                    changeDisguisePace(persPack, false)
+                end
+
                 -- Keep walking through brief pauses. Stop only once the
                 -- operative has settled and the decoy has caught up.
                 if not parentMoving and distanceToParent < settleDistance then
@@ -3122,34 +3130,8 @@ end
                         Command(persPack.myID, "stop", {}, {})
                     end
                     setDecoyMoving(false)
-                    persPack.stuckSince = nil
-                    persPack.stuckCounter = 0
-                    persPack.currPos = {x = mx, y = my, z = mz}
                     persPack.followGoal = nil
                     return frame + 6, persPack
-                end
-
-                -- A moving decoy can cover less than 50 elmos in one update.
-                -- Only treat it as stuck when it is far away and has made
-                -- almost no progress for five seconds.
-                if distanceToParent > stuckDistance and
-                    distance(mx, my, mz, persPack.currPos.x,
-                        persPack.currPos.y, persPack.currPos.z) < 8 then
-                    persPack.stuckCounter = persPack.stuckCounter + 1
-                    persPack.stuckSince = persPack.stuckSince or frame
-                else
-                    persPack.currPos = {x = mx, y = my, z = mz}
-                    persPack.stuckCounter = 0
-                    persPack.stuckSince = nil
-                end
-
-                if persPack.stuckSince and frame - persPack.stuckSince > 5 * 30 then
-                    moveUnitToUnitGrounded(persPack.myID, persPack.syncedID,
-                        math.random(-10, 10), 0, math.random(-10, 10))
-                    persPack.currPos = {x = x, y = y, z = z}
-                    persPack.stuckSince = nil
-                    persPack.stuckCounter = 0
-                    persPack.followGoal = nil
                 end
 
                 -- Refresh a movement goal instead of replacing a MOVE order
@@ -3158,11 +3140,15 @@ end
                 if parentMoving or distanceToParent >= catchUpDistance or
                     persPack.boolMoving then
                     local goalX, goalZ = x, z
-                    local dx, dz = x - oldSyncedPos.x, z - oldSyncedPos.z
-                    local horizontalMovement = math.sqrt(dx * dx + dz * dz)
-                    if parentMoving and horizontalMovement > 0 then
-                        goalX = x + dx / horizontalMovement * 18
-                        goalZ = z + dz / horizontalMovement * 18
+                    -- When separated, aim at the actual position. Projecting
+                    -- ahead around a bend can put the goal in a canal.
+                    if parentMoving and not persPack.catchingUp then
+                        local dx, dz = x - oldSyncedPos.x, z - oldSyncedPos.z
+                        local horizontalMovement = math.sqrt(dx * dx + dz * dz)
+                        if horizontalMovement > 0 then
+                            goalX = x + dx / horizontalMovement * 18
+                            goalZ = z + dz / horizontalMovement * 18
+                        end
                     end
 
                     local goal = persPack.followGoal

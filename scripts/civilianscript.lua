@@ -624,9 +624,18 @@ end
 
 end
 
+-- A disguise can walk briskly without interrupting an injury sprint or panic.
+local disguiseWalkSpeed
+function setDisguiseCatchUp(active)
+    disguiseWalkSpeed = active and 0.8 or nil
+    if damagedCoolDown <= 0 and GG.GlobalGameState == GameConfig.game.states.normal then
+        setSpeedIntern(unitID, disguiseWalkSpeed or NORMAL_WALK_SPEED)
+    end
+end
+
 function speedControl()
     Sleep(100)
-    setSpeedIntern(unitID, NORMAL_WALK_SPEED) 
+    setSpeedIntern(unitID, disguiseWalkSpeed or NORMAL_WALK_SPEED)
     while true do
 
     if damagedCoolDown > 0 then
@@ -636,7 +645,7 @@ function speedControl()
             damagedCoolDown = damagedCoolDown -10
 
         end
-        setSpeedIntern(unitID, NORMAL_WALK_SPEED) 
+        setSpeedIntern(unitID, disguiseWalkSpeed or NORMAL_WALK_SPEED)
     end
 
     if GG.GlobalGameState ~= GameConfig.game.states.normal  then
@@ -651,7 +660,7 @@ function speedControl()
                 end
             end
         end
-        setSpeedIntern(unitID, NORMAL_WALK_SPEED) 
+        setSpeedIntern(unitID, disguiseWalkSpeed or NORMAL_WALK_SPEED)
     end
 
     Sleep(500)
