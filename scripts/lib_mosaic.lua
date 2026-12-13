@@ -14,6 +14,20 @@ local structuralHouseVariantKeys = {
     house_asian_base = true, house_western_base = true, house_arab_base = true,
 }
 local buildingRuinNames = {house_ruin = true}
+-- Only these buildings can pay their owner's collateral debt with health.
+local militaryDebtCollectableBuildings = {
+    armybase = true, protagonassembly = true, antagonassembly = true,
+    warheadfactory = true, blacksite = true, nimrod = true,
+}
+function getMilitaryDebtCollectableBuildingTypes(defsByName)
+    local result = {}
+    for name in pairs(militaryDebtCollectableBuildings) do
+        local def = defsByName[name]
+        if def then result[def.id] = true end
+    end
+    return result
+end
+
 local function copyBuildingPropertySet(source)
     local result = {}
     for key, value in pairs(source) do result[key] = value end
@@ -254,6 +268,7 @@ if MOSAIC_CONFIG_ONLY then
         getMobileRadianceShadowTypeTable = getMobileRadianceShadowTypeTable,
         getBuildingRadianceShadowTypeTable = getBuildingRadianceShadowTypeTable,
         getStructuralBuildingTypeTable = getStructuralBuildingTypeTable,
+        getMilitaryDebtCollectableBuildingTypes = getMilitaryDebtCollectableBuildingTypes,
         getBuildingDamageConfig = getBuildingDamageConfig,
         getCivilianHouseTypeTable = getCivilianHouseTypeTable,
         getCityHouseSpawnTypeTable = getCityHouseSpawnTypeTable,
@@ -1485,12 +1500,23 @@ end
 
         function getExemptFromRefundTypes(UnitDefs)
             assert(UnitDefs)
-            local UnitDefNames = getUnitDefNames(UnitDefs)
-            typeTable = {"satelliteshrapnell"}
-
-            resultTypeTable = mergeTables(getObjectiveTypes(UnitDefs), getTypeTable(UnitDefNames, typeTable))
-      
-            return resultTypeTable
+            -- Explicit scenery set. Actual homes, vehicles and pedestrians
+            -- remain protected even when neutral or unselectable.
+            local scenery = {
+                satelliteshrapnell=true, memorial=true, biohazardmemorial=true,
+                animated_hologram=true, animated_hologramv2=true, paradehologram=true,
+                innercitydeco_inter4=true, innercitydeco_inter5=true,
+                innercitydeco_asian=true, innercitydeco_arab=true, innercitydeco_western=true,
+                tankcorpse=true, vehiclecorpse=true, gcscrapheap=true,
+                nukedecalfactory=true, trashbin=true,
+            }
+            local exempt = getObjectiveTypes(UnitDefs)
+            for id in pairs(getHologramTypes(UnitDefs)) do exempt[id] = true end
+            for id in pairs(getInternationalCityDecorationTypes(UnitDefs)) do exempt[id] = true end
+            for id, def in pairs(UnitDefs) do
+                if scenery[def.name] then exempt[id] = true end
+            end
+            return exempt
         end
 
         function getAutomationPayloadDisabledType(UnitDefs)

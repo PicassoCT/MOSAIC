@@ -1,17 +1,14 @@
 -- Debt collection is independent of propaganda awards: insolvency must never
 -- reduce or repeat an opponent's payout. Called outside damage/death callbacks.
-return function(Spring, UnitDefNames, cfg, onMoneyCollected, onHealthCollected)
+return function(Spring, collectableBuildings, cfg, onMoneyCollected, onHealthCollected, onForeclosure)
     local self = {}
     local gaia = Spring.GetGaiaTeamID()
     local debt, sources, buildings, owner = {}, {}, {}, {}
-    local military = {}
+    local lastCharge = {}
+    local spGetGameFrame = Spring.GetGameFrame
     local epsilon = 0.000001
     local visibility = {allied = true}
     assert(cfg.hpPerMoney > 0)
-    for _, name in ipairs(cfg.militaryBuildings) do
-        local def = UnitDefNames[name]
-        if def then military[def.id] = true end
-    end
 
     local function keys(t)
         local result = {}
@@ -25,7 +22,7 @@ return function(Spring, UnitDefNames, cfg, onMoneyCollected, onHealthCollected)
         if amount < epsilon then amount = 0 end
         debt[team] = amount > 0 and amount or nil
         Spring.SetTeamRulesParam(team, "collateral_debt", amount, visibility)
-        if amount == 0 then sources[team] = nil end
+        if amount == 0 then sources[team], lastCharge[team] = nil, nil end
     end
 
     function self:RemoveUnit(id)
@@ -36,7 +33,7 @@ return function(Spring, UnitDefNames, cfg, onMoneyCollected, onHealthCollected)
 
     function self:RegisterUnit(id, defID, team)
         self:RemoveUnit(id)
-        if team and team ~= gaia and military[defID] then
+        if team and team ~= gaia and collectableBuildings[defID] then
             buildings[team] = buildings[team] or {}
             buildings[team][id], owner[id] = true, team
         end
@@ -53,10 +50,20 @@ return function(Spring, UnitDefNames, cfg, onMoneyCollected, onHealthCollected)
         end
     end
 
-    function self:Charge(team, amount, source)
+    function self:Charge(team, amount, source, kind, offender, offenderDef)
         if not team or team == gaia or not amount or not (amount > 0) or amount == math.huge then return end
         save(team, (debt[team] or 0) + amount)
         sources[team] = source or sources[team]
+        -- Debt is pooled. Keep the latest assessment as context, never as
+        -- a combat kill. Reuse one record per debtor even during heavy damage.
+        if onForeclosure and debt[team] then
+            local charge = lastCharge[team] or {}
+            charge.kind, charge.frame, charge.amount = kind, spGetGameFrame(), amount
+            if type(source) == "table" then source = source.uid end
+            charge.source = source
+            charge.offender, charge.offenderDef = offender, offenderDef
+            lastCharge[team] = charge
+        end
     end
 
     local function takeMoney(team, requested, debtor)
@@ -121,6 +128,7 @@ return function(Spring, UnitDefNames, cfg, onMoneyCollected, onHealthCollected)
                         if hp - loss < epsilon then
                             -- No combat attacker: foreclosure cannot produce
                             -- kill bounties or another collateral penalty.
+                            if onForeclosure then onForeclosure(team, id, loss, amount, lastCharge[team]) end
                             Spring.DestroyUnit(id, false, false)
                         else
                             Spring.SetUnitHealth(id, {health = hp - loss})

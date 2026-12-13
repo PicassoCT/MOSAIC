@@ -18,6 +18,9 @@ if (gadgetHandler:IsSyncedCode()) then
     local gaiaTeamID = Spring.GetGaiaTeamID()
     local spAddTeamResource = Spring.AddTeamResource
     local spGetUnitTeam = Spring.GetUnitTeam
+    local spGetUnitRulesParam = Spring.GetUnitRulesParam
+    local spSetUnitRulesParam = Spring.SetUnitRulesParam
+    local alliedOnly = {allied=true}
     local spGetGameFrame = Spring.GetGameFrame
     local spGetUnitPosition = Spring.GetUnitPosition
     local GameConfig = getGameConfig()
@@ -58,7 +61,8 @@ if (gadgetHandler:IsSyncedCode()) then
 
     local collectionConfig = VFS.Include("luarules/configs/collateral.lua")
     local newCollector = VFS.Include("luarules/gadgets/include/collateral_collection.lua")
-    local collector = newCollector(Spring, UnitDefNames, collectionConfig,
+    local collectableBuildings = getMilitaryDebtCollectableBuildingTypes(UnitDefNames)
+    local collector = newCollector(Spring, collectableBuildings, collectionConfig,
         function(team, amount, debtor, source)
             -- The offender already sees the assessed fine. Teammates see only
             -- the money actually collected from them, not another full fine.
@@ -69,6 +73,19 @@ if (gadgetHandler:IsSyncedCode()) then
         function(team, id, hp)
             SendToUnsynced("DisplaytAtUnit", id, team,
                 "Collateral: -" .. math.ceil(hp) .. " HP", 1, 0.25, 0.1, 1)
+        end,
+        function(team, id, loss, outstanding, charge)
+            if not GG.SafehouseTrace then return end
+            local offenderDef = charge and UnitDefs[charge.offenderDef]
+            GG.SafehouseTrace.Removal(id, "collateral_foreclosure", {
+                debtor_team = team, outstanding_money = outstanding, hp_collected = loss,
+                last_penalty = charge and charge.kind or "unknown",
+                last_penalty_frame = charge and charge.frame,
+                last_penalty_amount = charge and charge.amount,
+                last_penalty_source = charge and charge.source,
+                last_offender = charge and charge.offender,
+                last_offender_type = offenderDef and offenderDef.name,
+            })
         end)
 
     local function TransferToTeam(self, money, reciever, data)
@@ -132,8 +149,14 @@ if (gadgetHandler:IsSyncedCode()) then
         end
     end
 
-    local function assessPenalty(attackerTeam, amount, source)
-        collector:Charge(attackerTeam, amount, source)
+    local function assessPenalty(attackerTeam, amount, source, kind, offender, offenderDef)
+        collector:Charge(attackerTeam, amount, source, kind, offender, offenderDef)
+        -- Debt can be paid before the AI's next update. Keep a receipt on
+        -- the offending unit without revealing the victim or its location.
+        if offender and spGetUnitTeam(offender) == attackerTeam then
+            local total = spGetUnitRulesParam(offender, "collateral_fines") or 0
+            spSetUnitRulesParam(offender, "collateral_fines", total + amount, alliedOnly)
+        end
         if source then addInSecond(attackerTeam, source, "metal", -amount) end
     end
 
@@ -146,7 +169,7 @@ if (gadgetHandler:IsSyncedCode()) then
         if houseTypeTable[unitDefID] then
             local amount = GameConfig.economy.collateral.houseDestructionMoney
             awardOpponents(attackerTeamID, amount, unitID, unitDefID)
-            assessPenalty(attackerTeamID, amount, unitID)
+            assessPenalty(attackerTeamID, amount, unitID, "house_destroyed", attackerID, attackerDefID)
         elseif GG.DisguiseCivilianFor[unitID] and teamID ~= attackerTeamID then
             -- Preserve the existing counter-intelligence bounty, which is not
             -- a civilian-house destruction reward.
@@ -228,7 +251,7 @@ if (gadgetHandler:IsSyncedCode()) then
             or exemptFromRefundDefIds[unitDefID] or not damage or damage <= 0 then return end
 
         awardOpponents(attackerTeam, damage, unitID)
-        assessPenalty(attackerTeam, damage, unitID)
+        assessPenalty(attackerTeam, damage, unitID, "civilian_damage", attackerID, attackerDefID)
     end
 
 
@@ -242,7 +265,7 @@ if (gadgetHandler:IsSyncedCode()) then
                     if entry.Money < 0 then
                         -- Interrogation/checkpoint propaganda fines use the
                         -- same escalation. Income still pays without a marker.
-                        assessPenalty(entry.Reciever, -entry.Money, entry.DisplayUnit_Location)
+                        assessPenalty(entry.Reciever, -entry.Money, entry.DisplayUnit_Location, "bank_debit")
                     else
                         spAddTeamResource(entry.Reciever, "metal", entry.Money)
                         if entry.DisplayUnit_Location then

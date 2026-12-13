@@ -8,6 +8,7 @@ function script.HitByWeapon(x, z, weaponDefID, damage) end
 
 
 function script.Create()
+    Spring.SetUnitNeutral(unitID, true)
     Spring.SetUnitAlwaysVisible(unitID, true)
     Spring.SetUnitNoSelect(unitID, true)
     Spring.SetUnitBlocking(unitID, false)

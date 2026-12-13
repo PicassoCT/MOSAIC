@@ -49,7 +49,7 @@ local unitName = "memorial"
 
 	 
 	 
-	Category = [[GROUND BUILDING]],
+	Category = [[NOTARGET]],
 
 
 

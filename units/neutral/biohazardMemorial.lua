@@ -49,7 +49,7 @@ local unitName = "biohazardmemorial"
 
 	 
 	 
-	Category = [[GROUND BUILDING]],
+	Category = [[NOTARGET]],
 
 
 
