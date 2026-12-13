@@ -31,6 +31,13 @@ local api=new()
 local function add(id,def,team,built,builder)
  u[id]={team=team,built=built or 1,active=true};api.Track(id,def,team,builder)
 end
+add(90,1,1);add(91,2,1,.1,90)
+assert(api.BuildStep(90,1,91,2,.1))
+api.Remove(90);add(90,1,1)
+assert(not api.BuildStep(90,1,91,2,.1))
+api.Finish(91,2,1)
+assert(u[90].helion_intercepts==0,'replacement inherited an unfinished batch')
+api.Remove(90);api.Remove(91)
 local nextBatch=100
 local function charge(post)
  nextBatch=nextBatch+1;add(nextBatch,2,u[post].team,.1,post)

@@ -96,7 +96,10 @@ assert(serialized==5 and #delivered==deliveries+2)
 
 positions[43]={200,0,400};loc.revealedUnits[43]={name='Second',defID=8}
 step();assert(serialized==6)
-dead[42]=true;step();assert(serialized==7)
+synced:UnitDestroyed(42)
+assert(not loc.revealedUnits[42] and loc.revealedUnits[43])
+positions[42]={123,0,456} -- live replacement appears before the next refresh
+step();assert(serialized==7)
 assert(delivered[#delivered][1].revealedUnits[42]==nil)
 assert(delivered[#delivered][1].revealedUnits[43])
 loc.endFrame=frame+3;step();assert(serialized==8)

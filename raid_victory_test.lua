@@ -28,7 +28,7 @@ local function scenario(kind)
         GetGaiaTeamID=function()return 0 end,SetUnitHealth=noop,SetUnitNoSelect=noop,GiveOrderToUnit=noop,
         SetUnitAlwaysVisible=function(id,value)visible[id]=value end,
         SetUnitRulesParam=function(id,key,value)assert(key=='raid_house_id' and value==11);units[id].host=value end,
-        DestroyUnit=function(id)units[id]=nil end,Echo=function(message)logs[#logs+1]=message end}
+        DestroyUnit=function(id)units[id]=nil;shared.EventStream:UnitDestroyed(id) end,Echo=function(message)logs[#logs+1]=message end}
     local exposed=false
     local e=setmetatable({gadget={},GG=shared,Spring=S,Game={},CMD={CLOAK=95},GameConfig=shared.GameConfig,
         UnitDefs={[7]={humanName='Assembly',hitSphereScale=2},[8]={humanName='Parent'},[9]={humanName='Child'}},
@@ -64,6 +64,14 @@ local function scenario(kind)
     shared.raidStatus[icon]={state=4,result=kind=='defender' and 11 or 12,boolAnimationComplete=true}
     if kind=='failure' then e.registerRevealedUnitLocation=function()error('expected reveal failure')end end
     if kind=='capture' then units[1001].team=2 end
+    if kind=='recycled' then
+        S.DestroyUnit(icon)
+        assert(not exposed and not shared.HouseRaidIconMap[11] and not shared.InterrogationTable[1001])
+        units[icon]={team=1,def=10}
+        frame=32;scheduler:GameFrame(frame)
+        assert(units[icon] and restored==1 and #money==0 and not next(shared.myParent))
+        return
+    end
     frame=32;scheduler:GameFrame(frame)
     assert(not exposed and restored==1 and not units[icon],'raid did not restore host/exposure or delete icon')
     assert(not shared.HouseRaidIconMap[11] and not shared.InterrogationTable[1001]
@@ -84,5 +92,5 @@ local function scenario(kind)
         if kind=='capture' then assert(logs[#logs]:find('reason=target_owner_changed',1,true)) end
     end
 end
-for _,kind in ipairs({'success','failure','defender','capture'})do scenario(kind)end
+for _,kind in ipairs({'success','failure','defender','capture','recycled'})do scenario(kind)end
 print('PASS: real reveal/dialogue imports, exact reward, network exposure, radius, retained intercepts, target destruction, defended/captured/error cleanup')

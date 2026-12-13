@@ -699,7 +699,7 @@ local meleeEnv = {
     RaidExternalAbort = {}, FireWeapons = {},
 }
 execute(section(projectileSource, '    local function humanShieldProtects(', '    local MobileInterrogateAbleType')
-    .. section(projectileSource, '    function initiateCloseCombat(', '    function isEngagedInAnotherRaidAlready(')
+    .. section(projectileSource, '    local fightersByArena =', '    function isEngagedInAnotherRaidAlready(')
     .. section(projectileSource, '    UnitDamageFuncT[closeCombatWeaponDefID]', '    UnitDamageFuncT[nimrodRailungDefID]')
     .. section(projectileSource, '    function gadget:UnitDamaged(', '    -- ===========Projectile Persistence Functions'), meleeEnv)
 meleeEnv.gadget:UnitDamaged(1, 1, 1, 1, false, 14, 999, 33, 9, 2)

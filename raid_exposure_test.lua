@@ -53,7 +53,7 @@ for _,path in ipairs({'scripts/operativeassetscript.lua','scripts/operativePropa
  env.transitionToCloaked();assert(spawned,'normal disguise did not return after raid')
 end
 local src=read('luarules/gadgets/game_ProjectileImpacts.lua')
-local env=setmetatable({gadget={},GG={RaidersActive={[20]=true}},CMD={CLOAK=95}},{__index=_G})
+local env=setmetatable({gadget={},swimmingDefs={},Spring={GetUnitDefID=function()return 1 end},GG={RaidersActive={[20]=true}},CMD={CLOAK=95}},{__index=_G})
 for _,name in ipairs({'AllowUnitCloak','AllowCommand'})do
  local fn=assert(src:match('(function gadget:'..name..'%b().-\n    end)'))
  assert(load(fn,'raid native guards','t',env))()

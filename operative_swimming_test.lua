@@ -34,6 +34,10 @@ for _,path in ipairs({'scripts/operativeInvestigatorScript.lua','scripts/operati
  spring.GetUnitRulesParam=function()return 0 end
  spring.UnitScript={SetUnitValue=env.SetUnitValue}
  setmetatable(env,{__index=_G})
+ local library=assert(io.open('scripts/lib_mosaic.lua'))
+ local guard=assert(library:read('*a'):match('(function ownsCivilianDisguise%b().-\n            end)'))
+ library:close()
+ setfenv(assert(loadstring(guard)),env)()
  for _,name in ipairs({'setWantCloak','transitionToUncloaked','transitionToCloaked'}) do
   local code=assert(source:match('(function '..name..'%([^\n]*\n.-\nend)'))
   setfenv(assert(loadstring(code)),env)()

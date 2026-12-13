@@ -44,7 +44,16 @@ print('PASS: raid entry ownership, attacker identity, repeated cooldown and nati
 local shared=e.GG.houseHasSafeHouseTable
 e.houseOccupantDefs={[6]=true,[7]=true};e.gadget={};e.raidExposure={End=noop};e.shotBirdSwarms={}
 assert(load(read('scripts/lib_mosaic.lua'):match('(function getInternalModulesHouse%b().-\nend)'),'lookup','t',e))()
+e.RaidExternalAbort={[60]=true};e.GG.CloseCombatInvolved={[60]=80,[61]=80}
+e.fightersByArena={[80]={[60]=true,[61]=true}}
 assert(load(impacts:match('(function gadget:UnitDestroyed%b().-\n    end)'),'cleanup','t',e))()
+e.filterUnitDamageEvents[60]=5
+e.gadget:UnitDestroyed(60,1)
+assert(not e.RaidExternalAbort[60] and not e.filterUnitDamageEvents[60])
+assert(not e.GG.CloseCombatInvolved[60] and not e.fightersByArena[80][60])
+e.GG.CloseCombatInvolved[60]=81
+e.gadget:UnitDestroyed(80,1)
+assert(e.GG.CloseCombatInvolved[60]==81 and not e.GG.CloseCombatInvolved[61] and not e.fightersByArena[80])
 for _,pair in ipairs({{6998,26620,6},{12481,21205,7},{23428,28104,7}}) do
     local house,unit,def=pair[1],pair[2],pair[3]
     shared[house]=unit
