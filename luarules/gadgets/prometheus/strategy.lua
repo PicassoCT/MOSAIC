@@ -11,6 +11,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local assembly=side.."assembly"
     local gaia=Spring.GetGaiaTeamID()
     local spGetUnitCommands=Spring.GetUnitCommands
+    local spGetUnitTeam=Spring.GetUnitTeam
+    local spGetUnitRulesParam=Spring.GetUnitRulesParam
+    local spGetTeamRulesParam=Spring.GetTeamRulesParam
+    local caution=VFS.Include("luarules/gadgets/prometheus/unit_caution.lua")(allyTeamID)
     local adaptation=VFS.Include("luarules/gadgets/prometheus/adaptation.lua")(teamID,gaia,caps)
     local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side)
     local objectivePolicy=VFS.Include("luarules/configs/prometheus/objectives.lua")
@@ -51,7 +55,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local sectorSize=math.max(512,math.max(Game.mapSizeX,Game.mapSizeZ)/6)
     local sectorPenalty=Game.mapSizeX^2+Game.mapSizeZ^2
     local function sector(p) return math.floor(p.x/sectorSize)..":"..math.floor(p.z/sectorSize) end
-    local budgetM,budgetE=0,0
+    local budgetM,budgetE,debt=0,0,0
+    local trade=materialPolicy.trade
+    local salesOrdered,peakDebt=0,0
+    local ownedWalkers={}
     local diagnostics={ticks=0,queued=0,rejected=0,economy="not started",recon="not started",tactics="not started"}
     local nextReport=0
     local home={x=Game.mapSizeX/2,z=Game.mapSizeZ/2}
@@ -80,13 +87,27 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if type(q)=="table" then return #q>0 end
         return (q or 0)>0
     end
-    local function available(id)
-        return ready[id] and Spring.GetUnitRulesParam(id,"standoff_withdrawing")~=1
+    local function canCommand(id)
+        return ready[id] and spGetUnitRulesParam(id,"standoff_withdrawing")~=1
             and not gadget.betrayalContacts[id]
-            and Spring.GetUnitRulesParam(id,"betrayal_runner")~=1 and not Spring.GetUnitTransporter(id)
+            and spGetUnitRulesParam(id,"betrayal_runner")~=1 and not Spring.GetUnitTransporter(id)
+    end
+    local function available(id)
+        return not caution.Paused(id,frame) and canCommand(id)
     end
     local function send(id,cmd,params,job,force)
-        if not available(id) then return false end
+        if not canCommand(id) then return false end
+        -- Guard duty and ordinary tactics share one veto. No automatic
+        -- retargeting of Gaia traffic, even after an assignment changes.
+        if cmd==CMD.ATTACK and caution.walkers[definition(id).name] then
+            local target=params[1]
+            if (spGetUnitTeam(target)==gaia and (debt>0 or spGetUnitRulesParam(target,"objective_protagon")==nil
+                or spGetUnitRulesParam(target,"objective_destroyed")==1))
+                or not caution.Progress(target,frame) then
+                send(id,CMD.STOP,{},"defend without collateral")
+                return false
+            end
+        end
         local signature=tostring(cmd)..":"..table.concat(params or {},",")
         local instantaneous=cmd==CMD.CLOAK or cmd==CMD.FIRE_STATE or cmd==CMD.MOVE_STATE
         local last=instantaneous and settings[id] and settings[id][cmd] or (not instantaneous and orders[id])
@@ -104,7 +125,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return false
     end
     local function productionBusy(id)
-        if raidJobs[id] and (frame<raidJobs[id].expires or Spring.GetUnitRulesParam(id,"raid_active")==1) then return true end
+        if raidJobs[id] and (frame<raidJobs[id].expires or spGetUnitRulesParam(id,"raid_active")==1) then return true end
         if pending[id] then return true end
         if not busy(id) then return false end
         local job=orders[id] and orders[id].job or ""
@@ -130,11 +151,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     local function scan()
         owned=Spring.GetTeamUnits(teamID) or {};table.sort(owned)
-        ready,counts={},{}
+        ready,counts,ownedWalkers={},{},{}
         for _,id in ipairs(owned) do
             local def=definition(id)
             if def and alive(id) then
                 counts[def.name]=count(def.name)+1
+                if caution.walkers[def.name] then ownedWalkers[#ownedWalkers+1]=id end
                 local hp,maxHP,paralyze,_,built=Spring.GetUnitHealth(id)
                 if hp and (built or 0)>=1 and (paralyze or 0)<hp then ready[id]=true end
                 local p=pending[id]
@@ -150,7 +172,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     p.progressPos=current;p.expires=frame+1800
                 end
             end
-            if not alive(id) or Spring.GetUnitTeam(id)~=teamID then
+            if not alive(id) or spGetUnitTeam(id)~=teamID then
                 pending[id]=nil
             elseif frame>p.expires then
                 -- No creation/progress before deadline: release the job and choose
@@ -176,13 +198,15 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         budgetM=Spring.GetTeamResources(teamID,"metal") or 0
         budgetE=Spring.GetTeamResources(teamID,"energy") or 0
+        debt=spGetTeamRulesParam(teamID,"collateral_debt") or 0
+        peakDebt=math.max(peakDebt,debt)
         for _,id in ipairs(owned) do
             if ready[id] and economicNames[definition(id).name] then home=position(id) or home;break end
         end
         houses,targets,threats={}, {}, {}
         local all=Spring.GetAllUnits() or {};table.sort(all)
         for _,id in ipairs(all) do
-            local t=Spring.GetUnitTeam(id)
+            local t=spGetUnitTeam(id)
             local neutral=t==gaia
             local enemy=t and t~=gaia and not Spring.AreTeamsAllied(t,teamID)
             -- Explicit LOS guard even when the host is a full-view spectator.
@@ -201,16 +225,16 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         if def.name:find("operative") then value=10 end
                         targets[#targets+1]={id=id,pos=pos,value=value,def=def,kind="enemy"}
                     elseif neutral then
-                        local defender=Spring.GetUnitRulesParam(id,"objective_protagon")
-                        local destroyed=Spring.GetUnitRulesParam(id,"objective_destroyed")==1
+                        local defender=spGetUnitRulesParam(id,"objective_protagon")
+                        local destroyed=spGetUnitRulesParam(id,"objective_destroyed")==1
                         if defender~=nil then
                             local ours=(defender==1)==(side=="protagon")
                             -- The objective gadget flips the beneficiary when it creates a destroyed marker.
                             if not ours then
-                                targets[#targets+1]={id=id,pos=pos,value=6+(Spring.GetUnitRulesParam(id,"objective_income") or 0),
-                                    def=def,kind="objective",restore=destroyed,restoreRadius=Spring.GetUnitRulesParam(id,"objective_restore_radius") or 220}
+                                targets[#targets+1]={id=id,pos=pos,value=6+(spGetUnitRulesParam(id,"objective_income") or 0),
+                                    def=def,kind="objective",restore=destroyed,restoreRadius=spGetUnitRulesParam(id,"objective_restore_radius") or 220}
                             end
-                        elseif Spring.GetUnitRulesParam(id,"objective_security_site") and
+                        elseif spGetUnitRulesParam(id,"objective_security_site") and
                             (function() local l=Spring.GetUnitLosState(id,allyTeamID);return l==true or (type(l)=="table" and l.los) end)() then
                             threats[#threats+1]={id=id,pos=pos,power=math.max(1,(def.metalCost or 500)/500),def=def}
                         end
@@ -282,6 +306,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             and materialPolicy.protagonMaterialMultiplier or 1)
     end
     local function build(id,name,h)
+        if debt>0 and name~=trade.sell and name~="icon_cybercrime" then return false end
         local def=UnitDefNames[name]
         if not def or not canBuild(id,def.id) or productionBusy(id) then return false end
         if not afford(def.metalCost,materialCost(def)) then diagnostics.economy="waiting: resources for "..name;diagnostics.economyBlocker=diagnostics.economyBlocker or diagnostics.economy;return false end
@@ -302,6 +327,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return false
     end
     local function upgrade(id,name)
+        if debt>0 then return false end
         local dest=UnitDefNames[name]
         if not dest or busy(id) or not strategicSite(name,position(id)) then return false end
         local spec
@@ -350,13 +376,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return {frame=frame,owned=owned,ready=ready,pending=pending,threats=threats,
             definition=definition,position=position,available=available,count=count,
             productionBusy=productionBusy,build=build,send=send,move=move,risk=risk,funded=afford,
-            busy=busy,job=function(id) return orders[id] and orders[id].job end}
+            walkers=caution.walkers,busy=busy,job=function(id) return orders[id] and orders[id].job end}
     end
     local function smuggle()
         if side~='antagon' then return end
         local cfg=materialPolicy.smuggler
         if not UnitDefNames[cfg.name] or not UnitDefNames[cfg.product] then return end
-        local factor=Spring.GetTeamRulesParam(teamID,'material_income_factor') or 1
+        local factor=spGetTeamRulesParam(teamID,'material_income_factor') or 1
         if factor==1 then return end
         if count(cfg.name)==0 then
             -- Border sites use only terrain, owned builders and visible threats.
@@ -385,7 +411,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     local function wantsAirspaceDefense()
         return side=='protagon' and UnitDefNames[helionPolicy.name]
-            and (Spring.GetTeamRulesParam(teamID,'material_income_factor') or 1)>1
+            and (spGetTeamRulesParam(teamID,'material_income_factor') or 1)>1
             and count('propagandaserver')>0 and count(helionPolicy.name)==0
     end
     local function airspaceDefense()
@@ -399,16 +425,35 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         for _,id in ipairs(owned) do
             if available(id) and definition(id).name==cfg.name
-                and (Spring.GetUnitRulesParam(id,'helion_intercepts') or 0)<cfg.capacity then
+                and (spGetUnitRulesParam(id,'helion_intercepts') or 0)<cfg.capacity then
                 build(id,cfg.product)
+            end
+        end
+    end
+    local function emergencySale()
+        -- Use the ordinary safehouse queue and its deposit. Retain material
+        -- for rebuilding and never start a second batch while one is pending.
+        local reserve=UnitDefNames[safe].energyCost or 0
+        if debt<=0 and budgetM>=trade.spend then return end
+        if budgetE<trade.spend+reserve or budgetM<trade.moneyDeposit or count(trade.sell)>0
+            or count(trade.buy)>0 then return end
+        for _,id in ipairs(owned) do
+            if definition(id).name==safe and available(id) and not busy(id) and build(id,trade.sell) then
+                salesOrdered=salesOrdered+1
+                return
             end
         end
     end
     local function economy()
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
-        smuggle()
-        airspaceDefense()
+        emergencySale()
+        if debt<=0 then
+            smuggle()
+            airspaceDefense()
+        else
+            diagnostics.economyBlocker="waiting: collateral debt"
+        end
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,adaptation.tier))
         local wantedUpgrade=launchProgram.Upgrade(count,frame) or count("propagandaserver")<desiredServers and "propagandaserver"
             or (count(assembly)<1+math.floor(adaptation.tier/3) and count("propagandaserver")>=2 and assembly or nil)
@@ -418,7 +463,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local desiredSafe=wantedUpgrade and 2 or 1
         local needsStrategicSite=false
         strategicPartners=nil
-        if strategicSeparation.opposite[wantedUpgrade] then
+        if debt<=0 and strategicSeparation.opposite[wantedUpgrade] then
             local reservations={}
             for id,p in pairs(pending) do if p.morph then reservations[id]=p.target end end
             strategicSites=strategicSeparation.Collect(teamID,reservations)
@@ -456,7 +501,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         for _,id in ipairs(owned) do
             if available(id) and not security.Reserved(id) and definition(id).name==operative then builders[#builders+1]=id end
         end
-        if count(safe)<desiredSafe or needsStrategicSite then
+        if debt<=0 and (count(safe)<desiredSafe or needsStrategicSite) then
             for _,id in ipairs(builders) do
                 if not productionBusy(id) then
                     local h=site(id,wantedUpgrade)
@@ -477,7 +522,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 recruitmentHubs=recruitmentHubs+1
             end
         end
-        if wantedUpgrade and recruitmentHubs>=2 then
+        if debt<=0 and wantedUpgrade and recruitmentHubs>=2 then
             for _,id in ipairs(owned) do
                 if available(id) and definition(id).name==safe and upgrade(id,wantedUpgrade) then break end
             end
@@ -523,7 +568,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         for _,id in ipairs(owned) do
             local def=definition(id)
-            if available(id) and def.isFactory and not busy(id) then
+            if debt<=0 and available(id) and def.isFactory and not busy(id) then
                 local choices={}
                 -- Keep essential builders/scouting, then counter observed forces
                 -- before filling optional specialist slots. Actual build menus
@@ -571,9 +616,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
                 -- Use the mobilization purchase only when material blocks a
                 -- planned job, while preserving the next infrastructure budget.
-                local trade=materialPolicy.trade
-                if side=='protagon' and def.name==safe and materialShortfall
-                    and (Spring.GetTeamRulesParam(teamID,'material_buy_return') or trade.receive)>trade.receive
+                if side=='protagon' and def.name==safe and materialShortfall and count(trade.sell)==0
+                    and (spGetTeamRulesParam(teamID,'material_buy_return') or trade.receive)>trade.receive
                     and budgetM-trade.spend>=reserveMetal and count(trade.buy)==0 then
                     build(id,trade.buy)
                 end
@@ -642,6 +686,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 or (role=="assassin" and (t.kind=="enemy" or t.kind=="network") and t.def.name:find("operative"))
             -- Suspected civilian hosts are investigated by raid operatives only.
             if t.kind=='production' and role~='raid' then eligible=false end
+            if not t.restore and caution.walkers[attacker.name]
+                and ((t.kind=='objective' and debt>0) or caution.Avoid(t.id,frame)) then eligible=false end
             -- Do not send anti-air trucks to shoot a ground building, or
             -- anti-armour gunships to intercept planes they cannot damage.
             if not t.restore and attacker.name=="ground_truck_rocket" and not t.def.canFly then eligible=false end
@@ -683,10 +729,30 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
         for _,t in ipairs(threats) do
-            if distance(t.pos,home)<900^2 and Spring.GetUnitTeam(t.id)~=gaia then context.emergency=true;break end
+            if distance(t.pos,home)<900^2 and spGetUnitTeam(t.id)~=gaia then context.emergency=true;break end
         end
         containment.Update(context)
         diagnostics.containment=containment.status
+    end
+    local function reviewWalkers()
+        local resting=0
+        for _,id in ipairs(ownedWalkers) do
+            if canCommand(id) then
+                -- Engine auto-acquisition can choose passing Gaia vehicles
+                -- even when the strategy never issued an attack on them.
+                if not (settings[id] and settings[id][CMD.FIRE_STATE]) then
+                    send(id,CMD.FIRE_STATE,{0},"hold fire around civilians")
+                end
+                if caution.Observe(id,frame) then
+                    send(id,CMD.STOP,{},"break off after civilian fine",true)
+                    if security.Reserved(id) then send(id,CMD.MOVE_STATE,{1},"release launch move state") end
+                    local p=position(id)
+                    if p then move(id,nearestHome(p),"retreat after civilian fine") end
+                end
+                if caution.Paused(id,frame) then resting=resting+1 end
+            end
+        end
+        diagnostics.resting=resting
     end
     local function tactics()
         diagnostics.tactics="waiting: reconnaissance / local superiority"
@@ -695,7 +761,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         for _,id in ipairs(owned) do
             local def=definition(id)
             local raid=raidJobs[id]
-            local activeRaid=raid and Spring.GetUnitRulesParam(id,"raid_active")==1
+            local activeRaid=raid and spGetUnitRulesParam(id,"raid_active")==1
             local hp,maxHP=Spring.GetUnitHealth(id)
             if raid and ((frame>=raid.expires and not activeRaid) or not alive(raid.target) or (hp and maxHP and hp<maxHP*.4)) then
                 -- A pending attack targets the surviving house. Retire only
@@ -734,7 +800,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 else
                     local intruder
                     for _,t in ipairs(threats) do
-                        if distance(t.pos,home)<900^2 and Spring.GetUnitTeam(t.id)~=gaia then intruder=t;break end
+                        if distance(t.pos,home)<900^2 and spGetUnitTeam(t.id)~=gaia then intruder=t;break end
                     end
                     if intruder and not isOp and (assignments[intruder.id] or 0)<3+math.floor(adaptation.tier/2)
                         and not (def.name=="ground_truck_rocket" and not intruder.def.canFly)
@@ -776,9 +842,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                                 if distance(p,target.pos)>500^2 then
                                     local offset=(index%2==0 and -1 or 1)*(200+adaptation.tier*25)
                                     move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack flank",CMD.MOVE)
-                                else
-                                    send(id,CMD.ATTACK,{target.id},"attack strategic target")
-                                    if target.kind=='objective' then diagnostics.tactics=target.restore and 'restoring objective' or 'attacking objective' end
+                                elseif send(id,CMD.ATTACK,{target.id},"attack strategic target") then
+                                    if target.kind=='objective' then diagnostics.tactics='attacking objective' end
+                                elseif caution.Avoid(target.id,frame) then
+                                    move(id,nearestHome(p),"retreat from stalled objective")
+                                    diagnostics.tactics="disengaging from stalled objective"
                                 end
                             end
                             if target.kind~='objective' then diagnostics.tactics="raids / split pressure on exposed targets" end
@@ -802,6 +870,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     function S.GameFrame(f)
         frame=f;diagnostics.ticks=diagnostics.ticks+1
         scan()
+        reviewWalkers()
         adaptation.Observe(targets,home,frame)
         adaptation.Update(frame)
         caps=adaptation.Caps()
@@ -824,6 +893,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
                 .." metal="..math.floor(Spring.GetTeamResources(teamID,"metal") or 0)
                 .." energy="..math.floor(Spring.GetTeamResources(teamID,"energy") or 0)
+                .." debt="..math.ceil(debt).." sales_ordered="..salesOrdered
+                .." peak_debt="..math.ceil(peakDebt)
+                .." walker_fines="..math.ceil(caution.fines).." last_offender="..(caution.lastOffender or "none")
+                .." last_fine="..math.ceil(caution.lastFine or 0).." withdrawals="..caution.withdrawals.." resting="..diagnostics.resting
+                .." stalled_jobs="..caution.stalled.." last_stalled="..(caution.lastStalled or "none")
                 .." reserve_metal="..(diagnostics.reserveMetal or 0).." reserve_energy="..(diagnostics.reserveEnergy or 0))
         end
     end
@@ -840,6 +914,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         adaptation.Damaged(id,damage,paralyzer,attackerTeam,eventFrame())
     end
     function S.EnemyDestroyed(id,defID,t,attacker,attackerDef,attackerTeam)
+        caution.Forget(id)
         containment.Invalidate(id)
         local house=productionIntel.Forget(id)
         if house then
@@ -850,12 +925,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         adaptation.EnemyDestroyed(id,attackerTeam,eventFrame())
     end
     function S.UnitTaken(id)
+        caution.Forget(id)
         containment.Invalidate(id)
         productionIntel.Forget(id)
         adaptation.Forget(id)
         pending[id],orders[id],settings[id],missions[id],raidJobs[id]=nil,nil,nil,nil,nil
     end
     function S.UnitDestroyed(id,defID)
+        caution.Forget(id)
         containment.Invalidate(id)
         productionIntel.Forget(id)
         adaptation.Lost(id,UnitDefs[defID or 0],eventFrame())

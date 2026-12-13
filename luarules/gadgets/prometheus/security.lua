@@ -291,7 +291,10 @@ return function(side)
             if not best then return end
             reserved[best],jobs[best]=true,key;assigned=assigned+1
             local p=c.position(best)
-            c.send(best,CMD.FIRE_STATE,{2},'defend launch fire state')
+            -- A guard assignment must preserve the walkers' hold-fire policy.
+            if not (c.walkers and c.walkers[c.definition(best).name]) then
+                c.send(best,CMD.FIRE_STATE,{2},'defend launch fire state')
+            end
             c.send(best,CMD.MOVE_STATE,{0},'defend launch hold position')
             local intruder,nearest
             for _,t in ipairs(c.threats) do

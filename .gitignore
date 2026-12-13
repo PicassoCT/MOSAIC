@@ -67,6 +67,7 @@ __pycache__/
 
 # Prometheus engagement adaptation
 !luarules/gadgets/prometheus/adaptation.lua
+!luarules/gadgets/prometheus/unit_caution.lua
 
 # Asian house vehicle assembly choreography
 !scripts/lib_house_asian_vehicle_assembly.lua
