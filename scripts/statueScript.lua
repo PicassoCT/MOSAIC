@@ -1,28 +1,33 @@
 include "lib_UnitScript.lua"
 
-
 function script.Create()
     hideAll(unitID)
 
-    hash = getDeterministicStationaryUnitHash(unitID)
-    defID = Spring.GetUnitDefID(unitID)
-    if not GG.StatueSelectorTable then GG.StatueSelectorTable = {} end
-    if not GG.StatueSelectorTable[defID] then 
-        local allPieces = Spring.GetUnitPieceList(unitID)      
-        for k,v in pairs(allPieces) do
-            allPieces[k]= 0
+    local defID = Spring.GetUnitDefID(unitID)
+    GG.StatueSelectorTable = GG.StatueSelectorTable or {}
+    local variants = GG.StatueSelectorTable[defID]
+    if not variants then
+        variants = {}
+        local getPieceInfo = Spring.GetUnitPieceInfo
+        for index in ipairs(Spring.GetUnitPieceList(unitID)) do
+            -- The Collada scene root is a transform without a sculpture.
+            local info = getPieceInfo(unitID, index)
+            if info and not info.isEmpty then variants[index] = 0 end
         end
-        GG.StatueSelectorTable[defID] = allPieces
+        GG.StatueSelectorTable[defID] = variants
     end
 
-    key, value= getNthDictElement(GG.StatueSelectorTable[defID], hash % count(GG.StatueSelectorTable[defID]) +1)
-    Show(key)
-    GG.StatueSelectorTable[defID][key] = GG.StatueSelectorTable[defID][key] +1
+    local variantCount = count(variants)
+    if variantCount > 0 then
+        local hash = getDeterministicStationaryUnitHash(unitID)
+        local chosen = getNthDictElement(variants, hash % variantCount + 1)
+        Show(chosen)
+        variants[chosen] = variants[chosen] + 1
+    end
 
     Spring.SetUnitAlwaysVisible(unitID, true)
     Spring.SetUnitNoSelect(unitID, true)
 end
-
 
 function script.Killed(recentDamage, _)
     return 1
