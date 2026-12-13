@@ -18,6 +18,7 @@ local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u
  GetUnitHealth=function(id) if u[id] and not u[id].dead then return 100,100,u[id].stun or 0,0,u[id].built end end,
  GetUnitIsActive=function(id) return u[id].active end,GetUnitPosition=function(id) return u[id].x,0,u[id].z end,
  GetUnitRulesParam=function(id,k) return u[id].rules[k] end,SetUnitRulesParam=function(id,k,v) u[id].rules[k]=v end,
+ SetUnitAlwaysVisible=function(id,v) u[id].visible=v end,
  SetUnitCloak=function(id,v) u[id].cloaked=v end,SetUnitStealth=function(id,v) u[id].stealth=v end,
  AreTeamsAllied=function(a,b) return a==b end,GetUnitIsBuilding=function(id) return u[id].making end,
  GetUnitsInCylinder=function(x,z,r) local a={};for _,id in ipairs(all()) do
@@ -40,6 +41,7 @@ add(20,2,2,100,1000,.1);api.Track(20,2,2,10);u[10].making=20
 assert(api.BuildStep(10,2,20,2,.1));assert(not api.BuildStep(11,2,20,2,.1))
 u[10].active=false;assert(not api.BuildStep(10,2,20,2,.1));u[10].active=true
 add(30,8,0,1800,1000)
+add(31,8,0,390,1000) -- just inland, too close to the departure area
 api.Frame(15)
 assert(#orders==1 and u[orders[1].id].def==3,'productive batch must send a refugee truck')
 local truck=orders[1].id;assert(orders[1].p[1]==1800 and orders[1].p[3]==1000,'truck not going into city')
@@ -50,18 +52,31 @@ u[20].built=.4;api.Frame(330);assert(nextID==before+2,'resumed production failed
 u[20].built=1;api.Finish(20,2,2);assert(pay==cfg.batchMaterial)
 api.Finish(20,2,2);assert(pay==cfg.batchMaterial,'duplicate completion paid twice')
 api.Frame(331);assert(u[20].dead)
+u[10].making=nil
+api.Frame(345)
+assert(nextID==before+4 and u[nextID].parent==nextID-1 and u[nextID-1].visible and u[nextID].visible,
+ 'completion must send one visible loaded truck even while idle')
+api.Frame(375);assert(nextID==before+4,'duplicate completion sent another truck')
+add(23,2,2,100,1000,.1);api.Track(23,2,2,10);u[23].built=1;api.Finish(23,2,2)
+assert(pay==2*cfg.batchMaterial)
+S.TestMoveOrder=function() return false end
+api.Frame(390);assert(nextID==before+4,'truck spawned on impassable terrain')
+S.TestMoveOrder=function(_,x,_,z) return (x-100)^2+(z-1000)^2>200^2 end
+api.Frame(420);assert(nextID==before+6 and u[nextID].parent==nextID-1,'blocked delivery did not retry')
+api.Frame(450);assert(nextID==before+6 and pay==2*cfg.batchMaterial)
+
 -- Foreign or unfinished/captured factories cannot cash free products.
-add(21,2,2);api.Finish(21,2,2);assert(pay==cfg.batchMaterial)
+add(21,2,2);api.Finish(21,2,2);assert(pay==2*cfg.batchMaterial)
 add(22,2,2,100,1000,.5);api.Track(22,2,2,10);api.Capture(10);u[10].team=1
-assert(not api.BuildStep(10,2,22,2,.1));api.Finish(22,2,1);assert(pay==cfg.batchMaterial)
+assert(not api.BuildStep(10,2,22,2,.1));api.Finish(22,2,1);assert(pay==2*cfg.batchMaterial)
 u[10].team=2
 -- No reveal from friendly armor, airborne aircraft, or agents.
 add(40,5,2,110,1000);add(41,6,1,120,1000);add(42,7,1,130,1000)
-api.Frame(345);assert(u[10].cloaked and api.Cloak(10))
-add(43,5,0,150,1000);api.Frame(360)
+api.Frame(465);assert(u[10].cloaked and api.Cloak(10))
+add(43,5,0,150,1000);api.Frame(480)
 assert(not u[10].cloaked and u[10].rules.smuggler_revealed==1 and not api.Cloak(10))
-u[43].dead=true;api.Frame(375);assert(not api.Cloak(10),'discovered outpost recloaked')
+u[43].dead=true;api.Frame(495);assert(not api.Cloak(10),'discovered outpost recloaked')
 -- Destroying the outpost does not magically remove trucks already en route.
 api.Remove(10);assert(not u[truck].dead)
-u[truck].x=1800;api.Frame(390);assert(u[truck].dead and u[payload].dead,'arriving convoy leaked units')
+u[truck].x=1800;api.Frame(510);assert(u[truck].dead and u[payload].dead,'arriving convoy leaked units')
 print('PASS: border and faction placement, paid production, stalls, bounded inbound traffic, one-time payout, captures, military-only discovery and convoy cleanup')
