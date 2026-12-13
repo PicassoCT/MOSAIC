@@ -350,6 +350,10 @@ function constantCheck(frame)
                         local rocketID = createUnitAtUnit(teamID, "launchedicbm",
                                               launcherID, 0, 70, 0)
                         if rocketID then
+                            -- The nearby cleanup can also remove the host house.
+                            if GG.SafehouseTrace then
+                                GG.SafehouseTrace.Removal(launcherID, "launch_consumed", {missile = rocketID})
+                            end
                             if GG.LaunchRetaliation then
                                 GG.LaunchRetaliation.Register(launcherID, rocketID, frame)
                             end

@@ -77,6 +77,10 @@ local function impact(strike)
     strike.impacted = true
     if strike.launcher and Spring.ValidUnitID(strike.launcher)
         and not Spring.GetUnitIsDead(strike.launcher) then
+        if GG.SafehouseTrace then
+            GG.SafehouseTrace.Removal(strike.launcher, "launch_retaliation",
+                {missile = strike.missile, launch_frame = strike.launchFrame})
+        end
         Spring.DestroyUnit(strike.launcher, false, false)
     end
 end
