@@ -113,6 +113,13 @@ groups.Shuttle={};groups.Gateway={};groups.AirCar={};groups.SwingCenter={1,2}
 groups.SwitchLight={e.piece('SwitchLight1')}
 groups.SignalLightOn={e.piece('SignalLightOn1'),e.piece('SignalLightOn2')}
 groups.SignalLightOff={e.piece('SignalLightOff1'),e.piece('SignalLightOff2')}
+groups.ScramJet={e.piece('ScramJet001'),e.piece('ScramJet002')}
+groups.ScramJetGear={e.piece('ScramJetGear001'),e.piece('ScramJetGear002')}
+groups.ScramJetRotator={e.piece('ScramJetRotator001'),e.piece('ScramJetRotator002')}
+e.Spring.GetUnitPieceMatrix=function(_,id)
+    local scale=id==groups.ScramJet[1] and 0.491558072 or 0.0254
+    return scale,0,0
+end
 e.hideAll=function() end;e.StopSpin=function() end
 e.script.Create()
 co=coroutine.create(e.blink);resume(co)
@@ -128,9 +135,6 @@ assert(lights[runway],'aircraft cleanup removed runway emission')
 print('PASS: airport runway still emits; giant-plane navigation and scramjet effects never enter ground radiance')
 
 -- Drive actual departures through the lift/forward/hide events.
-groups.ScramJet={e.piece('ScramJet001'),e.piece('ScramJet002')}
-groups.ScramJetGear={e.piece('ScramJetGear001'),e.piece('ScramJetGear002')}
-groups.ScramJetRotator={e.piece('ScramJetRotator001'),e.piece('ScramJetRotator002')}
 e.reset=function() end;e.PlaySoundAtUnitPieceLocatioin=function() end
 e.WMove=function(p,axis,target) return coroutine.yield(target) end
 e.WTurn=function() return coroutine.yield('turn') end
@@ -453,3 +457,64 @@ for _,l in ipairs(raised) do
     assert(l.direction[2]>0 and l.range>0)
 end
 print('PASS: arcology fixtures stay above uneven pavement despite buried model foundations')
+
+-- Compare world motion under the old hierarchy, the raw Max export and the
+-- normalized game export. No new per-frame matrix lookups for travel.
+local function airportMotion(aircraftScale, nozzleScale)
+    local u,_,_,g,ribbons=unit('objectiveAirportscript.lua')
+    g.Shuttle={};g.Gateway={};g.AirCar={};g.SwingCenter={u.piece('SwingCenter1'),u.piece('SwingCenter002')}
+    g.ScramJet={u.piece('ScramJet001')}
+    g.ScramJetGear={u.piece('ScramJetGear001')}
+    g.ScramJetRotator={u.piece('ScramJetRotator001')}
+    g.MainBirdBody={u.piece('MainBirdBody1')}
+    local nozzle=u.piece('ScramJet1Thrust')
+    local function noop() end
+    u.hideAll=noop;u.reset=noop;u.resetT=noop;u.StopSpin=noop;u.PlaySoundAtUnitPieceLocatioin=noop
+    u.Sleep=noop;u.showPlane=noop;u.hidePlane=noop
+    u.math=setmetatable({random=function(a,b) return b or a end},{__index=math})
+    u.travelAltitude=12000
+    local reads=0
+    u.Spring.GetUnitPieceMatrix=function(_,id)
+        reads=reads+1
+        local scale=id==g.ScramJet[1] and nozzleScale or aircraftScale
+        return 0,-scale,0,0, scale,0,0,0, 0,0,scale,0, 0,0,0,1
+    end
+    u.script.Create()
+    assert(reads==2)
+    local results={}
+    local function record(p,axis,target,speed)
+        local scale=p==nozzle and nozzleScale or aircraftScale
+        results[#results+1]={p,axis,target*scale,speed*scale}
+    end
+    u.Move=record;u.WMove=record
+    assert(u.arrival())
+    u.carrierDepart()
+    u.ScramJetDeparture(1)
+    u.showThruster(1,500,false)
+    local contact
+    local register=u.GG.SmokeRibbon.Set
+    u.GG.SmokeRibbon.Set=function(id,slot,p,o)
+        if o.padLocal then contact=o.padLocal end
+        return register(id,slot,p,o)
+    end
+    u.ScramJetArrival(1)
+    assert(u.scramJetsPresent[1])
+    assert(math.abs(contact[3]*aircraftScale+6.604)<1e-6 and math.abs(contact[4]*aircraftScale-27.94)<1e-6)
+    assert(reads==3,'matrix read outside setup or landing effects')
+    assert(math.abs(results[1][3]+3810)<1e-6 and math.abs(results[2][4]-381)<1e-6)
+    assert(math.abs(results[4][3]-11430)<1e-6)
+    -- Divert on the first approach move.
+    u.WMove=function(...) record(...);u.GG.GlobalGameState='crisis' end
+    assert(u.ScramJetArrival(1)==false)
+    return results
+end
+local original=airportMotion(0.0254,0.491558072)
+for _,scaled in ipairs({airportMotion(1,1),airportMotion(0.0254,0.0254)}) do
+    assert(#original==#scaled)
+    for i,move in ipairs(original) do
+        for k,value in ipairs(move) do
+            assert(math.abs(value-scaled[i][k])<1e-6,'airport motion mismatch at command '..i)
+        end
+    end
+end
+print('PASS: identical airport carrier, scramjet, diversion, landing pad and thruster world motion across three exports')

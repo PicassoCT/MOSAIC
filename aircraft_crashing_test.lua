@@ -222,3 +222,90 @@ frame=1440;gadget:GameFrame(frame);assert(destroyed[c].attacker==nil)
 gadget:Shutdown();assert(GG.AircraftCrash==nil)
 
 print('PASS: 17 real aircraft definitions; lethal/exact/EMP hits; weapon/sensor shutdown; ground/build/transport exclusions; launch and released-Icarus attribution carrier; Spring fallback; expiry; self-D cancellation/stun; reload and bounded cleanup')
+
+-- Exercise the collector against the real crash gadget and aircraft definitions.
+do
+    reload()
+    local nearby, positions, flashCount, queries = {}, {}, 0, 0
+    local mirror, beamThread
+    local function noop() end
+    for name,id in pairs(names) do UnitDefNames[name]={id=id} end
+    local function flight(name, altitude, offset)
+        local def = UnitDefNames[name]
+        -- Deliberately give excluded orbitals a crash-capable ID to exercise
+        -- the collector's own eligibility policy independently of crash physics.
+        local id,u = unit(def and def.id or 103)
+        nearby[#nearby+1]=id
+        positions[id]={100+altitude*.18+(offset or 0),30+altitude,500-altitude*.09}
+        return u,positions[id]
+    end
+    local fx = dofile('gamedata/explosions/orbital_scorch.lua').orbital_scorch
+    assert(fx.flash.air and fx.embers.properties.useairlos)
+    local spring=setmetatable({
+        SetUnitBlocking=noop,
+        GetUnitPiecePosDir=function(_,piece)
+            if piece==7 then return 100,30,500 end
+            return 100,0,500
+        end,
+        GetUnitPosition=function(id)
+            if id==5000 then return 100,0,500 end
+            return unpack(positions[id])
+        end,
+        GetGroundHeight=function()return 0 end,
+        GetUnitsInCylinder=function(x,z,radius)
+            assert(x>260 and x<275 and z>410 and z<425 and radius<320)
+            queries=queries+1
+            return nearby
+        end,
+        SpawnCEG=function(name) assert(name=='orbital_scorch');flashCount=flashCount+1 end,
+    },{__index=Spring})
+    local env=setmetatable({
+        Spring=spring,unitID=5000,script={},Game={mapSizeX=8192,mapSizeZ=8192},
+        include=function(name)
+            if name=='lib_objective_ribbon_flames.lua' then return dofile('scripts/'..name) end
+        end,
+        piece=function()return 1 end,
+        getPieceTableByNameGroups=function()return {Mirror={7},PowerTower={3},PowerPillar={4}} end,
+        normalizedMoveScale=function()return 1 end,
+        getObjectiveAboveGroundOffset=function()return 0 end,
+        StartThread=function(fn,receiver)
+            if receiver then beamThread=coroutine.create(fn);mirror=receiver end
+        end,
+        hideT=noop,Show=noop,Move=noop,WTurn=noop,Turn=noop,explodeT=noop,SFX={FALL=1},
+        Sleep=coroutine.yield,maRa=function()return false end,
+    },{__index=_G})
+    local path='scripts/objectivePowerPlantScript.lua'
+    if setfenv then setfenv(assert(loadfile(path)),env)() else assert(loadfile(path,'t',env))() end
+    env.script.Create()
+    assert(mirror==7)
+    local function step()
+        local ok,delay=coroutine.resume(beamThread,mirror)
+        assert(ok,delay)
+        return delay
+    end
+    local drone=flight('air_copter_mg',100)
+    local high=flight('air_plane_sniper',1300)
+    local jet,pos=flight('air_plane_fighterjet',500,-23)
+    local safe={}
+    for _,name in ipairs({'satellitegodrod','satellitescan','satelliteanti','satelliteshrapnell',
+        'noone','advertisingblimp','house_vtol','house_spinner','air_parachut'}) do
+        safe[#safe+1]=flight(name,100)
+    end
+    safe[#safe+1]=flight('air_plane_sniper',100,24)
+    safe[#safe+1]=flight('air_copter_antiarmor',-5)
+    safe[#safe+1]=flight('air_plane_fighterjet',1901)
+    local landed=flight('air_plane_rocket',50);landed.state='landed'
+    local cargo=flight('air_copter_mg',50);cargo.transporter=7
+    local spent=flight('air_plane_artillery',50);spent.rules.icarus_released=1
+    assert(step()==100)
+    assert(drone.state=='crashing' and high.state=='crashing' and jet.state=='flying' and flashCount==2)
+    pos[1]=pos[1]+46
+    assert(step()==100 and jet.state=='crashing' and flashCount==3)
+    assert(step()==100 and flashCount==3 and jet.hooks==1)
+    for _,u in ipairs(safe) do assert(u.state=='flying') end
+    assert(landed.state=='landed' and cargo.state=='flying' and spent.state=='flying')
+    env.script.Killed()
+    assert(step()==nil and queries==3)
+    gadget:Shutdown()
+    print('PASS: tilted collector, fast fly-through, single scorch, satellite and civilian exemptions, crash guards and plant shutdown')
+end

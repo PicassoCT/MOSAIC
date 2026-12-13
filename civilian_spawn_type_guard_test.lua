@@ -235,8 +235,10 @@ for _, culture in ipairs({'arabic','western','asian','international'}) do
     assert(env.spawnAMobileCivilianUnit(intactHouse,200,220,100,101)==nil)
     assert(env.spawnAMobileCivilianUnit(names.gcscrapheap.id,200,220,100,101)==nil)
     assert(#created==beforeInvalid, 'independent house/scrapheap veto was bypassed')
-    env.randT=function(t) assert(t[100]); return 100 end
-    env.randDict=function() return names.house_ruin.id end
+    env.randDict=function(t)
+        if t[100] and type(t[100])=='table' then return 100,t[100] end
+        return names.house_ruin.id
+    end
     env.getDayTime=function() return 0,0,0,0 end
     local count=#created
     env.checkReSpawnPopulation()
@@ -251,6 +253,7 @@ for _, culture in ipairs({'arabic','western','asian','international'}) do
     env.randDict=function(t)
         if t==pools.civilian then return walker end
         if t==pools.truck then return truck end
+        if t[100] and type(t[100])=='table' then return 100,t[100] end
         error('unexpected random selection')
     end
     -- Avoid payload creation: this check is about one selected population unit.
@@ -285,6 +288,36 @@ for _, culture in ipairs({'arabic','western','asian','international'}) do
     local rerouted=assert(env.buildRouteSquareFromTwoUnits(100,101,truck))
     assert((rerouted[1].x-car.x)^2+(rerouted[1].z-car.z)^2>90^2,
         'traffic curb was inside a neighbouring civilian building')
+end
+
+-- Reproduce the live map with building ID 1. Use the actual random helpers:
+-- randT would return the route list here, which cannot be passed to Spring.
+do
+    local env,names,_,live,created=fixture('arabic')
+    live[1]=live[100]
+    env.GG.BuildingTable={[1]={x=200,z=220},[101]={x=700,z=720}}
+    env.getDayTime=function() return 0,0,0,0 end
+    env.loadTruck=noop
+    env.Spring.ValidUnitID=function(id)
+        assert(type(id)=='number','route list passed to ValidUnitID')
+        return live[id]~=nil
+    end
+    env.regenerateRoutesTable()
+    env.checkReSpawnTraffic()
+    assert(#created==1,'numeric building key 1 prevented traffic spawning')
+    env.GG.CivilianTable={}
+    live[101]=nil
+    env.checkReSpawnTraffic()
+    assert(#created==1,'spawned a truck on a stale route')
+    live[101]=live[100]
+    env.isRouteTraversable=function() return false end
+    env.regenerateRoutesTable()
+    env.checkReSpawnTraffic()
+    assert(#created==1,'spawned a truck on an empty destination list')
+    env.GG.BuildingTable={}
+    env.regenerateRoutesTable()
+    env.checkReSpawnTraffic()
+    assert(#created==1,'spawned a truck without route keys')
 end
 
 -- EventStream runs at gadget layer 0, before traffic (1) and parade (2).

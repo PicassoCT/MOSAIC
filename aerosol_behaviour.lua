@@ -98,6 +98,10 @@ for _,file in ipairs({'civilianscript.lua','civilianagentscript.lua'})do
  e.AerosolAnimations=chunk(read('scripts/animations_civilian_aerosols.lua'),e)
  e.Animations=chunk(read('scripts/animations_civilian_female.lua'),e);e.AerosolAnimations.register(e.Animations)
  e.map={center=11,UpArm1=12,UpArm2=13,Head1=14,LowArm1=15,LowArm2=16,UpBody=17,UpLeg1=18,UpLeg2=19,LowLeg1=20,LowLeg2=21,Feet1=22,Feet2=23}
+ local bank
+ e.animationCacheKey="fixture"
+ e.GetSharedOneTimeResult=function() return bank end
+ e.SetSharedOneTimeResult=function(_,value) bank=value end
  e.constructSkeleton=function()local t={};for _,id in pairs(e.map)do t[id]={0,0,0}end;return t end
  chunk(section(source,'function setupAnimation()','\nlocal axisSign'),e);e.setupAnimation()
  e.PlayAnimation=function(name,exclude,speed)
@@ -130,6 +134,11 @@ for _,charge in ipairs({0,44850})do
 end
 do
  local e=setmetatable({gadget={},gaiaTeamID=0,GG={AerosolAffectedCivilians={[42]='wanderlost'},TollWutoxAfflicted={[42]=42}}},{__index=_G})
+ e.trafficActivities={Remove=function()end}
+ e.civilianLife={UnitDestroyed=function()end}
+ e.lastDangerReport={}
+ e.GG.CivilianTable={}
+ e.GG.UnitArrivedAtTarget={}
  local source=read('luarules/gadgets/game_civilians.lua')
  chunk(assert(source:match('(function gadget:UnitDestroyed%(.-\nend)')),e)
  e.gadget:UnitDestroyed(42,1,1)

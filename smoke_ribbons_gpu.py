@@ -196,3 +196,36 @@ deck_image=render()
 assert deck_image[...,3].sum()>10, 'deck-only fan is invisible'
 assert deck_image[:int(h*(1-.15)/2)-1,:,3].max()==0, 'deck-only billboard pierced the pad'
 print('PASS: separate launch fan stays anchored to the deck and renders above its surface')
+
+# Actual source opacity and premultiplied response of the orbital receiver.
+for name,value in dict(orbitalMode=1,landingMode=0,hairMode=0,electricMode=0,
+    origin=(0,-.9,0),direction=(0,1,0),cameraPosition=(0,0,5),strandCount=1,
+    strandOpacity=1.6,plumeLength=1.7,plumeWidth=.35,colorStart=(.91,.97,1,.052),
+    colorEnd=(.61,.84,1,0),effectTime=0).items():
+    p[name].value=value
+beam=render()
+assert .075 < beam[:,:,3].max() < .102
+assert beam[-55:,:,3].max()<.001 and beam[:,0,3].max()==0
+assert beam[60,w//2,3]>beam[60,w//2+34,3]*8
+p['effectTime'].value=1
+assert np.max(np.abs(render()-beam))>.0005
+# Resolve the brief glow at a range of clock phases and verify that it dissipates.
+peaks=[]
+for t in np.arange(0,8,.04):
+    p['effectTime'].value=float(t)
+    peaks.append(render()[:,:,0].max())
+# Measure the brief flash above the brighter steady shaft.
+assert max(peaks)>1.1 and sum(v>np.median(peaks)+.19 for v in peaks)<12
+assert np.median(peaks)<.11
+p['effectTime'].value=0
+p['orbitalSand'].value=1
+storm=render()
+assert storm[60,w//2,3]>2*beam[60,w//2,3]
+assert storm[60,w//2+20,3]>3*beam[60,w//2+20,3]
+assert np.allclose(storm[-115:],beam[-115:]), 'storm reaches the upper sky'
+p['orbitalSand'].value=.5
+assert np.allclose(render(), (beam+storm)/2, atol=1e-5), 'nonlinear storm fade'
+p['orbitalSand'].value=0
+assert np.array_equal(render(),beam), 'storm glow persists after clear weather'
+print('PASS: clear and storm peak opacity',beam[:,:,3].max(),storm[:,:,3].max())
+print('PASS: translucent collector, soft fringe, sky fade and moving illumination')

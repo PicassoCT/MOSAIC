@@ -32,3 +32,30 @@ for i,kind in ipairs({'pump','industrial','launch','slagheap','slagcrane'}) do
 end
 GG.SmokeRibbon=nil;assert(not create(1,'pump').Start(1))
 print('PASS: objective flame presets, launch streamers, directions, gradients, wind, replacement, extinction, reignition, death and missing gadget')
+
+local effects = {}
+Spring.ValidUnitID=function(id) return id==14 end
+Spring.GetUnitIsDead=function() return false end
+Spring.GetUnitPieceMap=function() return {Mirror1=7,ArtificialGlacier=8} end
+local config=dofile('luarules/gadgets/include/smoke_ribbon_config.lua')
+GG.SmokeRibbon={
+    Set=function(id,slot,part,options)
+        effects[slot]=config.Normalize(id,part,options)
+        return true
+    end,
+    Remove=function(id,slot) effects[slot]=nil end
+}
+local ray,ice=create(14,'orbital'),create(14,'frost')
+assert(ray.Start(7) and ice.Start(8))
+local beam=effects['objective-orbital']
+assert(beam.piece==7 and beam.mode=='orbital' and beam.direction[2]>.9)
+assert(beam.strands==1 and beam.colorStart[4]==.052 and beam.drawInIcon and not beam.distanceCulling and not beam.windAffected and beam.curl==0)
+for i=1,4 do
+    local r=effects['objective-frost'..i]
+    assert(r.piece==8 and r.directionSpace=='piece' and r.windAffected and r.direction[3]<0)
+    assert(r.rootOffset[1]*r.direction[1]+r.rootOffset[2]*r.direction[2]>6800)
+    assert(r.emission[1]==0 and r.emission[2]==0 and r.colorEnd[4]==0)
+end
+ray.Shutdown();ice.Shutdown()
+assert(not next(effects) and not ray.Start(7) and not ice.Start(8))
+print('PASS: collector beam and four cold downdrafts with real registration checks')

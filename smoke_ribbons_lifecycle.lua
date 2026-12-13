@@ -10,7 +10,7 @@ local wind,velocity,lastDrift={0,0,0},{0,0,0},{}
 local windCalls,velocityCalls=0,0
 local lastLength,lastPad,lastLanding,lastElectric,lastHair,lastSeed,capturedDraws
 local lastWidth,lastStrands,lastCurl,lastStiffness,lastGravity
-local activeRenderer
+local activeRenderer, lastSand
 GG={}; Game={gameSpeed=30}; gadget={}
 gadgetHandler={IsSyncedCode=function() return synced end,RemoveGadget=function() error('unexpected removal') end,
     AddChatAction=function() end,RemoveChatAction=function() end,
@@ -55,6 +55,7 @@ gl=setmetatable({CreateShader=function() return 1 end,GetUniformLocation=functio
     Uniform=function(n,...)
         if n=='origin' then lastOrigin={...} elseif n=='direction' then lastDirection={...}
         elseif n=='effectTime' then lastTime=(...)
+        elseif n=='orbitalSand' then lastSand=(...)
         elseif n=='strandOpacity' then lastOpacity=(...)
         elseif n=='plumeLength' then lastLength=(...)
         elseif n=='plumeWidth' then lastWidth=(...)
@@ -420,6 +421,24 @@ inlos=false;hidden('icon override bypassed LOS');inlos=true
 cloak=true;hidden('icon override bypassed cloak');cloak=false
 visible=false;hidden('distance override bypassed frustum');visible=true
 api.Remove(7,'launch')
+do
+    local reads, amount, available = 0, 0.8, true
+    local previousScript = Script
+    Script={LuaUI=setmetatable({GetHologramSandstormStrength=function()
+        reads=reads+1; return amount
+    end},{__call=function(_,name) return available and name=='GetHologramSandstormStrength' end})}
+    for _,slot in ipairs({'rayA','rayB'}) do
+        assert(api.Set(7,slot,2,{mode='orbital',length=1900,drawInIcon=true,distanceCulling=false}))
+    end
+    inlos=false;hidden('orbital beam through fog');inlos=true
+    assert(reads==0)
+    gadget:DrawWorld();assert(lastSand==0.8 and reads==1)
+    amount=0;gadget:DrawWorld();assert(lastSand==0 and reads==2)
+    amount=1;gadget:DrawWorld();assert(lastSand==1 and reads==3)
+    available=false;gadget:DrawWorld();assert(lastSand==0 and reads==3)
+    api.Remove(7,'rayA');api.Remove(7,'rayB')
+    Script=previousScript
+end
 -- Sample the actual raised pad bounds, including model scale and view offset.
 Spring.GetUnitPieceInfo=function() return {min={-20,-5,-30},max={20,15,30}} end
 Spring.GetUnitPiecePosDir=function(_,piece) return 10,100,30,0,1,0 end
