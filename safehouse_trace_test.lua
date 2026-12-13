@@ -6,9 +6,11 @@ local units, logs = {}, {}
 GG = {houseHasSafeHouseTable = {}}
 CMD = {RECLAIM = 90, SELFD = 65}
 UnitDefs = {[1]={name='antagonsafehouse'},[2]={name='antagonassembly'},
-    [3]={name='house_asian0'},[4]={name='operativeasset'}}
+    [3]={name='house_asian0'},[4]={name='operativeasset'},[5]={name='launcher'}}
+UnitDefNames={launcher={id=5}}
+WeaponDefs={[12]={name="test_damage"}}
 function getSafeHouseTypeTable() return {[1]=true} end
-function getAllSafeHouseUpgradeTypeTable() return {[2]=true} end
+function getAllSafeHouseUpgradeTypeTable() return {[2]=true,[5]=true} end
 VFS = {Include=function() end}
 gadgetHandler = {IsSyncedCode=function() return true end}
 local traceGadget, dependencies
@@ -102,5 +104,35 @@ GG.SafehouseTrace.Removal(newID,'raid_lost',{raider=60,raider_team=2})
 kill(newID)
 logged('event=removal_requested','reason="raid_lost"','raider="60"')
 logged('event=destroyed','reason="raid_lost"')
+-- The final attacker can differ from the last recorded hit.
+add(70,5,1);add(71,4,0)
+traceGadget:UnitDamaged(70,5,1,80,false,12,123,60,4,2)
+frame=65;kill(70,71)
+logged('event=destroyed','type=launcher','reason="combat"',' attacker="71"',' attacker_team="0"',
+    'last_attacker="60"','last_hit_age_frames="5"','last_projectile="123"','last_weapon_name="test_damage"')
+add(70,5,1)
+assert(traceGadget:AllowUnitBuildStep(60,2,70,5,-0.01))
+frame=90;kill(70)
+local unknown=logged('event=destroyed','type=launcher','frame=90','reason="unattributed_engine_destruction"')
+assert(not unknown:find('reclaim_builder') and not unknown:find('last_weapon'))
+add(70,5,1);GG.houseHasSafeHouseTable[50]=70
+GG.SafehouseTrace.Removal(70,'launch_consumed',{missile=75})
+kill(50,60)
+logged('event=destroyed','type=launcher','reason="launch_consumed"','missile="75"',
+    'host_destroyed="true"','host_attacker="60"')
+add(70,5,1)
+assert(traceGadget:AllowUnitBuildStep(60,2,70,5,-0.1))
+kill(70)
+logged('event=destroyed','type=launcher','reclaim_builder="60"','reclaim_team="2"')
+-- A safehouse destroyed before the upgrade completes still has its original type.
+add(72,1,1)
+_G.upgradeUnits = {[72]={def={into=5},progress=0.5}}
+traceGadget:UnitDamaged(72,1,1,1600,false,12,124)
+kill(72)
+logged('event=destroyed','unit=72','type=antagonsafehouse','upgrade_target="launcher"',
+    'upgrade_progress="0.5"','last_weapon_name="test_damage"','last_hit_age_frames="0"',
+    'reason="unattributed_engine_destruction"')
+_G.upgradeUnits = nil
+print('PASS: launcher attacker, previous hit, ID reuse, launch cleanup and same-frame reclaim evidence')
 traceGadget:Shutdown();assert(GG.SafehouseTrace==nil)
 print('PASS: safehouse lifecycle, transfers, host death, damage context, ID reuse, replacement success/failure and removal reasons')
