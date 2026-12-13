@@ -21,7 +21,6 @@ local weaponDef = {
     paralyzeTime = 5,
     sprayAngle = 100,
     tolerance = 8000,
-    lineOfSight = true,
     turret = true,
     craterMult = 0,
     burst = 1,

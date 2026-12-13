@@ -20,7 +20,6 @@ local weaponDef = {
     range = 650,
     sprayAngle = 400,
     tolerance = 2000,
-    lineOfSight = true,
     turret = false,
     craterMult = 0,
     burst = 128,

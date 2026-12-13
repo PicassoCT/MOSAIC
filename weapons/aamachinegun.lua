@@ -20,7 +20,6 @@ local weaponDef = {
     range = 1800,
     sprayAngle = 300,
     tolerance = 8000,
-    lineOfSight = true,
     turret = true,
     canAttackGround = false,
    --interceptor = 1,

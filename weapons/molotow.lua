@@ -47,7 +47,6 @@ local weaponDef = {
 	impulseFactor = 3.0,
 
     --?FIXME***
-    lineOfSight = true,
 
 	soundStart = "sounds/weapons/molotow/throw.ogg",
     soundHit = "sounds/weapons/molotow/impact.ogg",

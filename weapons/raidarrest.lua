@@ -53,7 +53,6 @@ local weaponDef = {
     areaOfEffect = math.floor(weaponRange * 0.85),
     craterMult = 0,
 
-    lineOfSight = true,
 
     soundStart = "plane/drone2.ogg", 
     

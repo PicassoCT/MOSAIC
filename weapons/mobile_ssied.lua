@@ -2,7 +2,6 @@ local weaponName = "mobile_ssied"
 local weaponDef = {
     name = "Standardized Smart Improvised Explosive Device",
       --weaponType=[[Cannon]],
-    rendertype = 4,
 	canAttackGround  = true	,
 	proximityPriority  = 2.0,
     reloadtime = 19,
@@ -21,10 +20,8 @@ local weaponDef = {
     },
     areaOfEffect = 250,
     craterMult = 0,
-    lineOfSight = true,
     soundHit = "weapons/ssied/explode.ogg",
     --
-    ballistic = true,
     turret = true,
     range = 35,
     weaponvelocity = 250,

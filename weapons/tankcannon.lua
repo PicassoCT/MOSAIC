@@ -15,7 +15,6 @@ local weaponDef = {
     range = 650,
     sprayAngle = 300,
     tolerance = 8000,
-    lineOfSight = true,
     turret = true,
     craterMult = 1,
     explosionGenerator = "custom:tankbigbulletimpact",

@@ -2,7 +2,6 @@ local weaponName = "antiairkamikaze"
 local weaponDef = {
     name = "Standardized Smart Improvised Explosive Device",
       --weaponType=[[Cannon]],
-    rendertype = 4,
 	proximityPriority  = 2.0,
     reloadtime = 19,
     CameraShake = 6,
@@ -20,10 +19,8 @@ local weaponDef = {
     },
     areaOfEffect = 5,
     craterMult = 0,
-    lineOfSight = true,
     soundHit = "weapons/ssied/explode.ogg",
     --
-    ballistic = true,
     turret = true,
     range = 50,
     weaponvelocity = 9999,

@@ -22,7 +22,6 @@ local weaponDef = {
     range = 350,
     sprayAngle = 300,
     tolerance = 8000,
-    lineOfSight = true,
     turret = true,
 	-- noFirebaseCollide  = false,
 
