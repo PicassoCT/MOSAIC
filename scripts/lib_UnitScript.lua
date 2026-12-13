@@ -691,10 +691,26 @@ end
 
 -- > returns a table of all unitnames a unit can build
 
--- >Stuns a Unit
-function stunUnit(k, seconds)
-    hp = Spring.GetUnitHealth(k)
-    if hp then Spring.SetUnitHealth(k, {paralyze = hp * seconds}) end
+do
+    local spGetUnitHealth = Spring.GetUnitHealth
+    local spSetUnitHealth = Spring.SetUnitHealth
+    local useMaxHealth = Game.paralyzeOnMaxHealth ~= false
+    local declineSeconds = Game.paralyzeDeclineRate or 40
+
+    function stunUnit(unitID, seconds)
+        if not seconds or seconds <= 0 or declineSeconds <= 0 then return end
+        local health, maxHealth, paralysis = spGetUnitHealth(unitID)
+        if not health or health <= 0 then return end
+
+        -- Recoil removes one threshold's worth of paralysis per decline period.
+        -- Only the excess above that threshold counts toward stunned time.
+        local threshold = useMaxHealth and maxHealth or health
+        local target = threshold * (1 + seconds / declineSeconds)
+        -- A shorter follow-up hit must not truncate an existing stun.
+        if target > (paralysis or 0) then
+            spSetUnitHealth(unitID, {paralyze = target})
+        end
+    end
 end
 
 function transferStates(orgID, targID)
