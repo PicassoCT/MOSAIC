@@ -458,6 +458,88 @@ do
     assert(table.concat(w.logs,'\n'):find('waiting: morph menu'),'missing morph diagnosed')
     assert(not w.has(-names.propagandaserver.id),'cannot build an upgrade as an ordinary unit')
 end
+-- Paid fines still trigger caution, with a longer pause after a repeat.
+do
+    local w=world('antagon')
+    w.add(20,'antagonsafehouse',1,500,500)
+    w.add(30,'ground_walker_mg',1,700,500)
+    w.add(41,'truck_western0',0,710,500)
+    w.add(100,'objective_powerplant',0,900,500)
+    w.units[100].rules={objective_protagon=1,objective_destroyed=0}
+    w.tick(2)
+    eq(assert(w.has(45,30)).params[1],0,'no automatic fire')
+    eq(assert(w.has(20,30)).params[1],100,'only the public objective')
+    w.orders={};w.units[30].rules.collateral_fines=26;w.tick(92)
+    assert(w.has(0,30) and w.has(10,30) and not w.has(20,30),'withdraw when fined')
+    w.orders={};w.tick(452);assert(not w.has(20,30))
+    w.tick(542);assert(w.has(20,30),'recover after pause')
+    w.orders={};w.units[30].rules.collateral_fines=52;w.tick(632);w.tick(1172)
+    assert(not w.has(20,30),'repeat incident extends pause')
+    assert(table.concat(w.logs,' '):find('walker_fines=52 last_offender=30 last_fine=26 withdrawals=2 resting=1',1,true))
+    w.server.gadget:UnitDestroyed(30,names.ground_walker_mg.id,1)
+    w.add(30,'ground_walker_mg',1,700,500);w.orders={};w.tick(1262)
+    assert(w.has(20,30),'new unit ID must not inherit pause')
+end
+do
+    local w=world('antagon')
+    w.add(20,'antagonsafehouse',1,500,500)
+    w.add(30,'ground_walker_mg',1,700,500)
+    w.add(100,'objective_powerplant',0,900,500)
+    w.units[100].rules={objective_protagon=1,objective_destroyed=0}
+    for frame=2,1802,90 do
+        if frame==812 then w.units[100].hp=70 end
+        if frame==1712 then w.add(31,'ground_walker_drone',1,701,500) end
+        w.orders={};w.tick(frame)
+        if frame<1712 then assert(not w.has(0,30),'recent progress must renew window') end
+        if frame==1712 then assert(w.has(0,30),'break off a stalled job') end
+        if frame>=1712 then assert(not w.has(20),'the next walker respects the cooldown') end
+    end
+    w.units[100].rules.objective_destroyed=1;w.tick(1892)
+    assert(w.has(10,30) and not w.has(20),'restoration is independent')
+end
+for _,side in ipairs({'protagon','antagon'}) do
+    local w=world(side);w.metal=359;w.energy=18500;w.rules.collateral_debt=6559
+    for id=10,12 do w.add(id,side..'safehouse',1,500+(id-10)*3500,500) end
+    w.add(20,'propagandaserver',1)
+    if side=='antagon' then w.add(21,'propagandaserver',1) end
+    w.add(22,side..'assembly',1);w.tick(6002);w.tick(6092)
+    local trades=0
+    for _,order in ipairs(w.orders) do
+        if order.cmd==-names.icon_sell_material.id then trades=trades+1
+        else assert(order.cmd>=0 and order.cmd<1000,'no discretionary build or morph in debt') end
+    end
+    eq(trades,1,'one normal safehouse sale at a time')
+    assert(table.concat(w.logs,' '):find('debt=6559 sales_ordered=1',1,true))
+    w.metal=20000;w.orders={};w.tick(6182)
+    for _,order in ipairs(w.orders) do assert(order.cmd<1000,'outstanding debt blocks morph') end
+    w.rules.collateral_debt=0;w.tick(6272)
+    local resumed=false
+    for _,order in ipairs(w.orders) do if order.cmd>=1000 then resumed=true end end
+    assert(resumed,'production resumes after settlement')
+    local poor=world(side);poor.metal=359;poor.energy=1000
+    poor.add(10,side..'safehouse',1);poor.tick(2)
+    assert(not poor.has(-names.icon_sell_material.id),'preserve rebuilding material')
+end
+do
+    local w=world('antagon')
+    w.add(20,'warheadfactory',1,2048,2048)
+    w.add(30,'ground_walker_mg',1,2048,2048)
+    w.add(41,'security_truck',0,2100,2048)
+    w.units[41].rules.objective_security_site=100
+    w.tick(2)
+    assert(not w.has(20,30),'guard must not attack passing Gaia units')
+    for _,order in ipairs(w.orders) do
+        if order.id==30 and order.cmd==45 then assert(order.params[1]==0,'guard must preserve hold fire') end
+    end
+    w.units[41].team=2;w.tick(92)
+    assert(w.has(20,30),'a visible opposing unit is a separate case')
+    for f=182,1082,90 do
+        w.orders={};w.tick(f)
+        if f==992 then assert(w.has(0,30),'guard must stop a stalled job') end
+        if f>=992 then assert(not w.has(20,30),'guard must respect the shared pause') end
+    end
+end
+print('PASS: walker restraint, per-unit penalties, objective cooldown, emergency sales and debt recovery')
 -- Public objective semantics: ownership flips on destruction; attack opposing
 -- beneficiaries in both live and destroyed states. No parsing localized tooltips.
 do

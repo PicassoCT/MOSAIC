@@ -70,6 +70,7 @@ assert(notice.text==explanation and notice.size==10,
 -- Collector accounting is spied at its Charge boundary; the formatter must
 -- not round the damage passed there, bank credits, or per-second aggregation.
 local charges,credits,events={},{},{}
+local fines=0
 local synced={
     GG={},UnitDefs={},UnitDefNames={},
     gadgetHandler={IsSyncedCode=function() return true end},
@@ -78,6 +79,7 @@ local synced={
             collateral={houseDestructionMoney=500}}}
     end,
     getExemptFromRefundTypes=function() return {} end,
+    getMilitaryDebtCollectableBuildingTypes=function() return {} end,
     getCultureUnitModelNames_Dict_DefIDName=function() return {} end,
     getChemTrailInfluencedTypes=function() return {} end,
     getChemTrailTypes=function() return {} end,
@@ -99,6 +101,12 @@ local synced={
     end},
     Spring={
         GetGameFrame=function() return frame end,
+        GetUnitTeam=function(id) if id==88 then return 1 end end,
+        GetUnitRulesParam=function(id,key) assert(id==88 and key=='collateral_fines');return fines end,
+        SetUnitRulesParam=function(id,key,total,visibility)
+            assert(id==88 and key=='collateral_fines' and visibility.allied and not visibility.public)
+            fines=total
+        end,
         GetGaiaTeamID=function() return 0 end,
         GetTeamList=function() return {0,1,2} end,
         AreTeamsAllied=function(a,b) return a==b end,
@@ -114,6 +122,7 @@ local bank=loadGadget(synced)
 bank:Initialize()
 bank:UnitDamaged(17,13,0,270.001005,false,1,nil,88,20,1)
 bank:UnitDamaged(17,13,0,270.001005,false,1,nil,88,20,1)
+assert(math.abs(fines-540.00201)<0.00001)
 synced.GG.Bank:TransferToTeam(12.987,1,22)
 synced.GG.Bank:TransferToTeam(-12.987,1,23)
 bank:GameFrame(frame)

@@ -47,6 +47,7 @@ cases['collateral-locations']=function()
     local env={gadget={},GG={},UnitDefs={},UnitDefNames={},
         gadgetHandler={IsSyncedCode=function() return true end},
         getGameConfig=function() return {economy={propaganda={serverMultiplier=.1},collateral={houseDestructionMoney=500}}} end,
+        getMilitaryDebtCollectableBuildingTypes=function() return {} end,
         getExemptFromRefundTypes=function() return {} end,getCultureUnitModelNames_Dict_DefIDName=function() return {} end,
         getChemTrailInfluencedTypes=function() return {} end,getChemTrailTypes=function() return {} end,
         assertNum=function(n) assert(type(n)=='number') end,

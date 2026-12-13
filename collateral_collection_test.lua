@@ -11,10 +11,13 @@ local function near(actual, expected, message)
 end
 local function noop() end
 local cfg = dofile('luarules/configs/collateral.lua')
+local mosaic = loadEnv('scripts/lib_mosaic.lua',setmetatable({MOSAIC_CONFIG_ONLY=true},{__index=_G}))
 local D = {civilian=1,house_asian1=2,objective_airport=3,propagandaserver=4,
-    protagonsafehouse=5,ground_tank_day=6,hivemind=7,transportedassembly=8}
--- Unique IDs without relying on dictionary iteration order.
-for i, name in ipairs(cfg.militaryBuildings) do D[name] = 100 + i end
+    protagonsafehouse=5,ground_tank_day=6,hivemind=7,transportedassembly=8,
+    memorial=9,biohazardmemorial=10,innercitydeco_inter4=11,trashbin=12,vehiclecorpse=13,
+    paradehologram=14,innercitydeco_inter1=15,house_asian_hologram_buisness=16,truck_western0=17,
+    launcher=18,armybase=101,protagonassembly=102,antagonassembly=103,
+    warheadfactory=104,blacksite=105,nimrod=106}
 
 local function world()
     local w = {frame=0, units={}, money={[0]=0,[1]=0,[2]=0,[3]=0,[4]=0},
@@ -23,6 +26,9 @@ local function world()
     local defs, byName = {}, {}
     for name, id in pairs(D) do defs[id]={name=name,id=id,health=1000};byName[name]={id=id} end
     local env = setmetatable({GG=w.gg,UnitDefs=defs,UnitDefNames=byName}, {__index=_G})
+    env.getMilitaryDebtCollectableBuildingTypes=mosaic.getMilitaryDebtCollectableBuildingTypes
+    local collectable=env.getMilitaryDebtCollectableBuildingTypes(byName)
+    for name,id in pairs(D) do assert((collectable[id]==true)==(id>=101),name) end
     env.Spring = {
         GetGaiaTeamID=function() return 0 end,
         GetGameFrame=function() return w.frame end,
@@ -71,7 +77,14 @@ local function world()
     end}
     env.gadgetHandler={IsSyncedCode=function() return true end}
     env.getGameConfig=function() return {game={culture='western'},economy={propaganda={serverMultiplier=0.1},collateral={houseDestructionMoney=5000}}} end
-    env.getExemptFromRefundTypes=function() return {[D.objective_airport]=true} end
+    env.getObjectiveTypes=function() return {[D.objective_airport]=true} end
+    env.getInternationalCityDecorationTypes=function()return {[D.innercitydeco_inter1]=true}end
+    env.getHologramTypes=function()return {[D.house_asian_hologram_buisness]=true}end
+    local file=assert(io.open('scripts/lib_mosaic.lua'))
+    local text=assert(file:read('*a'):match('(function getExemptFromRefundTypes%b().-\n        end)'))
+    file:close()
+    if setfenv then setfenv(assert(loadstring(text)),env)()
+    else assert(load(text,'exemptions','t',env))() end
     env.getCultureUnitModelNames_Dict_DefIDName=function(culture)
         assert(culture=='international', 'arcologies in other cultures must count as houses')
         return {[D.house_asian1]='house_asian1'}
@@ -99,6 +112,42 @@ local function world()
     function w:debt(team) return self.rules[team or 1].collateral_debt end
     w:reload()
     return w
+end
+
+do
+    local w=world()
+    for def=9,16 do w:damage(500,1,def) end
+    w:tick()
+    near(w:debt(),0);near(w.money[2],0)
+    w:damage(50,1,D.truck_western0);w:tick()
+    near(w:debt(),50);near(w.money[2],60)
+    print('PASS: scenery generates neither fines nor awards, civilian traffic still counts')
+end
+
+-- Foreclosure must log before DestroyUnit, with the original offender even
+-- when it has already disappeared. Partial collections are not removals.
+do
+    local w=world()
+    w:add(6701,'antagonassembly',1,100)
+    w:add(5043,'launcher',1,2000)
+    local calls=0
+    w.gg.SafehouseTrace={Removal=function(id,reason,fields)
+        calls=calls+1
+        assert(id==6701 and not w.units[id].dead and reason=='collateral_foreclosure')
+        assert(fields.debtor_team==1 and fields.last_offender==99)
+        assert(fields.last_offender_type=='ground_tank_day' and fields.last_penalty_source==10)
+        assert(fields.last_penalty=='civilian_damage' and fields.last_penalty_frame==10)
+        near(fields.hp_collected,5.94);near(fields.outstanding_money,10)
+    end}
+    w:damage(94.06,1,D.civilian,98);w:tick()
+    assert(calls==0)
+    w:damage(10,1,D.civilian,99);w:tick()
+    assert(calls==1 and w.units[6701].dead)
+    near(w:debt(),4.06)
+    w:reload();w:tick()
+    assert(not w.units[5043].dead)
+    near(w.units[5043].hp,2000);near(w:debt(),4.06)
+    print('PASS: assembly foreclosure traced, launcher remains exempt and unpaid debt survives reload')
 end
 
 -- Rich offender pays once; allied teams neither pay nor receive propaganda.

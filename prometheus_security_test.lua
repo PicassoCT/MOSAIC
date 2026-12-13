@@ -1,6 +1,7 @@
 -- Real security manager, real wall/checkpoint dimensions, deterministic engine.
 local function loadIn(path,e) return setfenv(assert(loadfile(path)),e)() end
-local unitEnv={}
+local unitEnv=setmetatable({}, {__index=_G})
+unitEnv.VFS={Include=function(path) return loadIn(path,unitEnv) end}
 unitEnv.lowerkeys=function(t) local r={} for k,v in pairs(t) do r[k:lower()]=v end return r end
 unitEnv.Building={}
 function unitEnv.Building:New(t)
