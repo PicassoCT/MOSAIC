@@ -9,7 +9,7 @@ return function()
     local loc, meshes, hairHistory = {}, {}, {}
     for _, name in ipairs({'origin','direction','cameraPosition','effectTime','plumeLength',
         'plumeWidth','curl','seed','colorStart','colorEnd','emission','sourceGlow','ambient','strandOpacity','strandCount','directionalDrift','hairMode','electricMode','stiffness','gravity',
-        'landingMode','landingPad','terrainBandNear','terrainBandFar','terrainPad'}) do
+        'orbitalMode','orbitalSand','landingMode','landingPad','terrainBandNear','terrainBandFar','terrainPad'}) do
         loc[name] = gl.GetUniformLocation(shader, name)
     end
     local function strip(segments, strand)
@@ -358,10 +358,23 @@ return function()
         gl.UseShader(shader)
         gl.Uniform(loc.cameraPosition,cx,cy,cz)
         gl.Uniform(loc.ambient,ar or 0.5,ag or 0.5,ab or 0.5)
+        local orbital, sandStrength = false, nil
         for i=visibleCount,1,-1 do
             local d=draw[i]; local r=d.r
             local canopy = r.mode == 'canopy' or r.mode == 'canopy_arc'
             local hair = r.mode == 'hair' or canopy
+            if (r.mode == 'orbital') ~= orbital then
+                orbital = r.mode == 'orbital'
+                gl.Uniform(loc.orbitalMode,orbital and 1 or 0)
+                -- Only query map weather when submitting the first visible collector.
+                if orbital and sandStrength == nil then
+                    sandStrength = 0
+                    if Script.LuaUI('GetHologramSandstormStrength') then
+                        sandStrength = Script.LuaUI.GetHologramSandstormStrength() or 0
+                    end
+                    gl.Uniform(loc.orbitalSand,sandStrength)
+                end
+            end
             gl.Uniform(loc.origin,d.x,d.y,d.z); gl.Uniform(loc.direction,d.dx,d.dy,d.dz)
             gl.Uniform(loc.directionalDrift,d.driftX,d.driftY,d.driftZ)
             gl.Uniform(loc.hairMode,canopy and 2 or (hair and 1 or 0))
@@ -391,6 +404,7 @@ return function()
             local segments = d.d2 > (d.length*20)^2 and 24 or 48
             gl.CallList(meshes[segments][r.strands])
         end
+        if orbital then gl.Uniform(loc.orbitalMode,0) end
         gl.UseShader(0); gl.PopAttrib()
     end
     return self

@@ -1,4 +1,5 @@
 #version 150 compatibility
+uniform float orbitalMode;
 uniform vec3 origin, direction, cameraPosition;
 uniform vec3 directionalDrift;
 uniform float effectTime, plumeLength, plumeWidth, curl, seed;
@@ -9,6 +10,7 @@ uniform vec4 terrainBandNear, terrainBandFar; // maximum sampled surface height 
 uniform float terrainPad; // nonzero only for ground-guarded combat flames
 out vec2 ribbonUV;
 out float ribbonSeed;
+flat out vec4 insectPass;
 
 // The cloud and its attached charge use one material curve, clock and seed.
 // Narrow roots rise above the passenger, then open into a diffuse, rolling crown.
@@ -152,6 +154,25 @@ void main() {
     float side = gl_Vertex.y;
     float strand = gl_Vertex.z;
     vec3 helper = abs(direction.y) < 0.9 ? vec3(0,1,0) : vec3(1,0,0);
+    insectPass = vec4(0.0);
+    if (orbitalMode > 0.5) {
+        // One encounter per 8-second window. Derive it once per strip vertex,
+        // without particle lists or additional draw calls. Units are game seconds.
+        float clockTime = effectTime + seed*3.1;
+        float window = floor(clockTime/8.0);
+        vec3 pattern = fract(sin(window*vec3(3.1,7.7,21.7)+seed+vec3(4,8,2))*4375.3);
+        float elapsed = mod(clockTime,8.0) - (2.0 + 4.0*pattern.x);
+        insectPass = vec4(elapsed, 0.035+0.116*pattern.y,
+                          pattern.z < 0.5 ? -1.0 : 1.0, plumeLength/plumeWidth);
+        vec3 across = cross(direction, cameraPosition - origin);
+        if (dot(across,across) < 1e-8) across = cross(direction,helper);
+        vec3 point = origin + direction * (plumeLength * t);
+        point += normalize(across) * side * plumeWidth * mix(1.0,1.35,t);
+        ribbonUV = vec2(side,t);
+        ribbonSeed = seed;
+        gl_Position = gl_ModelViewProjectionMatrix * vec4(point,1.0);
+        return;
+    }
     vec3 u = normalize(cross(direction, helper));
     vec3 v = cross(direction, u);
     vec3 p = centre(t, strand, u, v);

@@ -1,5 +1,18 @@
 -- Independent named ribbon emitters per objective, driven by existing animation events.
 local presets = {
+    orbital = {
+        -- One soft column inside the 132-unit receiver. Its base follows the active mirror.
+        mode='orbital', direction={0.18,1,-0.09}, length=1900, width=44,
+        strands=1, curl=0, speed=1, windAffected=false, drawInIcon=true, distanceCulling=false,
+        colorStart={0.91,0.97,1,0.052}, colorEnd={0.61,0.84,1,0}, emission={0,0},
+    },
+    frost = {
+        -- The local XY plane of the ice cylinder is horizontal, Z is up.
+        directionSpace='piece', length=96, width=39, curl=0.49, speed=0.68,
+        colorStart={0.75,0.92,1,0.54}, colorEnd={0.94,0.98,1,0},
+        emission={0,0}, strands=3, windAffected=true, windInfluence=0.42,
+        trailTime=2.1, distanceFactor=28,
+    },
     sulfur = {
         -- A long, narrow sulfur-coloured aerosol trail, not a luminous flame.
         direction={0,1,0}, length=1100, width=7, curl=0.28, speed=0.55,
@@ -45,6 +58,22 @@ return function(unitID, kind)
         if dead or not GG.SmokeRibbon then return false end
         local options={directionSpace='world',strands=3,motionAffected=false}
         for name,value in pairs(preset) do options[name]=value end
+        if kind == 'frost' then
+            -- 0.0126 world units per model unit. Start just inside the plinth
+            -- at 18 units above ground. Curl outward and settle toward the road.
+            local active = true
+            for i,angle in ipairs({0.36,1.88,3.54,5.02}) do
+                local x,y=math.cos(angle),math.sin(angle)
+                local mist={}
+                for name,value in pairs(options) do mist[name]=value end
+                mist.rootOffset={7850*x-720,7850*y,4740}
+                mist.direction={x,y,-0.16}
+                mist.seed=(unitID*0.73+i*19.7)%100
+                local ok,err=GG.SmokeRibbon.Set(unitID,slot..i,piece,mist)
+                if not ok then active=false;Spring.Echo('Glacier ribbon '..i..' '..tostring(err)) end
+            end
+            return active
+        end
         if kind == 'sulfur' then
             -- The blimp pivot is inside its hull. Emit just beyond its long-axis
             -- tip, using the piece basis so the outlet follows the wind animation.
@@ -78,9 +107,14 @@ return function(unitID, kind)
         return ok
     end
     function self.Stop()
+        if kind == 'frost' and GG.SmokeRibbon then
+            for i=1,4 do GG.SmokeRibbon.Remove(unitID,slot..i) end
+            return
+        end
         if GG.SmokeRibbon then GG.SmokeRibbon.Remove(unitID,slot) end
         if kind == 'launch' and GG.SmokeRibbon then GG.SmokeRibbon.Remove(unitID,slot..'-pad') end
     end
     function self.Shutdown() dead=true;self.Stop() end
-    return self
+    -- The collector script uses the same dimensions even without a renderer.
+    return self, preset
 end

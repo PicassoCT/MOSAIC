@@ -6,6 +6,7 @@ include "lib_radiance_emitters.lua"
 --include "lib_Build.lua"
 include "lib_mosaic.lua"
 
+local frost = include('lib_objective_ribbon_flames.lua')(unitID,'frost')
 local TablesOfPiecesGroups = {}
 BasePlate = piece "BasePlate"
 Irrigation1 = piece "Irrigation1"
@@ -35,6 +36,7 @@ function script.Create()
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
 
     resetAll(unitID)
+    frost.Start(piece("ArtificialGlacier"))
     Spin(logo, z_axis, math.rad(42), 0)
     StartThread(flickerScript, {logo}, function() return math.random(1,100) > 25; end, 0.5, 30, 2)
     hideT(TablesOfPiecesGroups["HyperLoop"])
@@ -126,7 +128,10 @@ function flickerScript(pieces,  NoErrorFunction, errorDrift, timeoutMs, maxInter
     end
 end
 
-function script.Killed(recentDamage, _) return 1 end
+function script.Killed(recentDamage, _)
+    frost.Shutdown()
+    return 1
+end
 
 function outsideMap(pieces)
     assert(pieces)

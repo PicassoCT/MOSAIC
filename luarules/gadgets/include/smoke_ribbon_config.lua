@@ -1,7 +1,7 @@
 -- Shared by the synced registration API and local preview. No rendering state.
 local M = {}
 local ribbonModes = {
-    smoke = {hair = false}, electric = {hair = false},
+    smoke = {hair = false}, orbital = {hair = false}, electric = {hair = false},
     hair = {hair = true}, canopy = {hair = true}, canopy_arc = {hair = true},
     landing = {hair = false, needsPad = true}, pad = {hair = false, needsPad = true},
 }

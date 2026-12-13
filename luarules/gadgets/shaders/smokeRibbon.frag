@@ -1,4 +1,5 @@
 #version 150 compatibility
+uniform float orbitalMode, orbitalSand;
 uniform float effectTime, strandOpacity, hairMode, electricMode;
 uniform vec4 colorStart, colorEnd;
 uniform vec4 sourceGlow;
@@ -6,6 +7,7 @@ uniform vec2 emission;
 uniform vec3 ambient;
 in vec2 ribbonUV;
 in float ribbonSeed;
+flat in vec4 insectPass;
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q,q.yzx + 33.33);
@@ -19,6 +21,50 @@ float noise(vec2 p) {
 }
 void main() {
     float x=ribbonUV.x, age=ribbonUV.y;
+    if (orbitalMode > 0.5) {
+        // Phase travels from the high end of the shaft into the collector.
+        float wave = 0.91 + 0.09*cos(age*48.0 + effectTime*1.6 + ribbonSeed);
+        float veil = exp(-4.8*x*x) + 0.18*exp(-100.0*x*x);
+        vec4 tint = mix(colorStart,colorEnd,age);
+        float alpha = veil*wave*tint.a*strandOpacity*(1.0-smoothstep(0.65,1.0,age));
+        vec3 light = tint.rgb*alpha;
+        if (orbitalSand > 0.0) {
+            // Moving sheets of illuminated sand cross the fixed shaft. Dust is
+            // densest by the receiver and thins rapidly above the city.
+            vec2 flow = vec2(x*1.6-effectTime*1.9,age*65.0+effectTime*0.72);
+            float dust = 0.52 + 0.75*noise(flow) + 0.32*noise(flow*3.1);
+            float scatter = orbitalSand*dust*(1.0-smoothstep(0.06,0.66,age));
+            float halo = exp(-2.8*x*x)*(1.0-smoothstep(0.68,1.0,abs(x)));
+            float glow = scatter*halo*strandOpacity*0.105;
+            light += vec3(1.0,0.86,0.58)*glow;
+            alpha += glow;
+        }
+        float t = insectPass.x;
+        float dy = (age-insectPass.y)*insectPass.w;
+        if (t > -0.65 && t < 0.88 && abs(dy) < 0.9) {
+            // A speck flutters in from the fringe. It stops at the beam,
+            // flashes, then leaves only a widening, rising trace.
+            float side = insectPass.z;
+            float approach = min(t,0.0);
+            float wing = sin(approach*31.0);
+            vec2 q = vec2(x-side*(0.21-approach*1.08),dy-approach*(0.24+0.095*wing));
+            float ageAfter = max(t,0.0);
+            float start = smoothstep(-0.65,-0.48,t);
+            float flare = smoothstep(-0.036,0.0,t)*exp(-ageAfter*7.5);
+            float bug = exp(-dot(q,q)*1800.0)*start*(1.0-smoothstep(-0.025,0.0,t));
+            float core = exp(-dot(q,q)*285.0);
+            float halo = exp(-dot(q,q)*25.0);
+            q -= vec2(0.11*side+0.048*sin(22.0*dy+t*8.0),0.44)*ageAfter;
+            float haze = exp(-dot(q,q)/(0.007+0.076*ageAfter))
+                *smoothstep(0.0,0.09,t)*(1.0-smoothstep(0.1,0.88,t));
+            float gain = min(1.0,strandOpacity/1.6);
+            light += gain*(vec3(1.0,0.91,0.63)*(2.6*core+0.57*halo)*flare
+                        +vec3(0.56,0.69,0.77)*0.22*haze);
+            alpha = min(1.0,alpha+gain*(bug*0.68+flare*(core+0.23*halo)+0.13*haze));
+        }
+        gl_FragColor = vec4(light,alpha);
+        return;
+    }
     if (hairMode > 1.5 && electricMode > 1.5) {
         // Sparse cyan/violet branches are embedded in the moving cloud curve.
         // Each bundle has a different smooth pulse; long upward tips are occasional.
