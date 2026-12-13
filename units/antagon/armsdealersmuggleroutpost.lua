@@ -10,13 +10,13 @@ return lowerkeys({armsdealersmuggleroutpost=Building:New{
     builder=true, canMove=true, canAssist=false, canBeAssisted=false, canReclaim=false,
     workerTime=1, buildDistance=1, terraformSpeed=0,
     buildoptions={cfg.product}, fullHealthFactory=true, showNanoSpray=false,
-    footprintX=16, footprintZ=14, yardMap=string.rep(string.rep('o',16)..' ',14),
+    footprintX=10, footprintZ=10, yardMap=string.rep('oooooooooo ',10),
     maxSlope=30, levelGround=false, blocking=true,
     canCloak=true, initCloaked=true, cloakCost=0, cloakCostMoving=0,
     minCloakDistance=-1, decloakOnFire=false, stealth=true,
     onoffable=true, activateWhenBuilt=true, canAttack=true, fireState=2, sightDistance=500,
     usepiececollisionvolumes=false, collisionVolumeType='box',
-    collisionVolumeScales='118 30 100', collisionVolumeOffsets='0 15 0',
+    collisionVolumeScales='160 28 144', collisionVolumeOffsets='0 14 0',
     customparams={normaltex='unittextures/CheckPoint_normal.dds',
         helptext='Build within '..cfg.borderDistance..' of a map border. Each '..cfg.batchTime..
             '-second batch costs '..cfg.batchMoney..' money and yields '..cfg.batchMaterial..

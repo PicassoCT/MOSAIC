@@ -11,6 +11,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local assembly=side.."assembly"
     local gaia=Spring.GetGaiaTeamID()
     local spGetUnitCommands=Spring.GetUnitCommands
+    local spGetUnitPosition=Spring.GetUnitPosition
     local spGetUnitTeam=Spring.GetUnitTeam
     local spGetUnitRulesParam=Spring.GetUnitRulesParam
     local spGetTeamRulesParam=Spring.GetTeamRulesParam
@@ -70,10 +71,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function definition(id) return UnitDefs[Spring.GetUnitDefID(id) or -1] end
     local function alive(id) return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) end
     local function position(id)
-        local x,y,z=Spring.GetUnitPosition(id)
+        local x,y,z=spGetUnitPosition(id)
         if x then return {x=x,y=y,z=z} end
     end
     local function distance(a,b) return (a.x-b.x)^2+(a.z-b.z)^2 end
+    local function siteDistance(id,site)
+        local x,_,z=spGetUnitPosition(id)
+        if x then return math.sqrt((x-site.x)^2+(z-site.z)^2) end
+    end
     local function mobile(def) return (def.speed or 0)>0 and not (def.customParams or {}).isupgrade end
     local function house(def)
         local n=def.name
@@ -164,12 +169,18 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
         for id,p in pairs(pending) do
-            if ((p.house and p.target==safe) or p.smuggler) and alive(id) then
-                local current=position(id)
-                if current and p.progressPos and distance(current,p.progressPos)>=64^2 then
-                    -- Crossing half a map can exceed the old one-minute order
-                    -- timeout. Renew only on real travel, keeping stuck-site retries.
-                    p.progressPos=current;p.expires=frame+1800
+            if p.progressDistance and alive(id) then
+                -- A long crossing can take minutes. Walking the same stretch
+                -- twice must never renew the construction deadline.
+                local remaining=siteDistance(id,p.pos)
+                p.remaining=remaining
+                if remaining and remaining<=p.progressDistance-64 then
+                    p.progressDistance=remaining
+                    p.expires=frame+1800
+                end
+                if p.smuggler and remaining and remaining<=256 then
+                    -- UnitCreated clears this job as soon as construction starts.
+                    p.expires=math.min(p.expires,frame+450)
                 end
             end
             if not alive(id) or spGetUnitTeam(id)~=teamID then
@@ -177,14 +188,19 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             elseif frame>p.expires then
                 -- No creation/progress before deadline: release the job and choose
                 -- another building, rather than leaving the producer idle forever.
-                if p.house then
-                    local failure=blockedSites[p.house] or {failures=0}
+                local siteKey=p.house or p.smuggler
+                if siteKey then
+                    local failure=blockedSites[siteKey] or {failures=0}
                     failure.failures=failure.failures+1
                     failure.retryFrame=frame+math.min(siteRetryPolicy.maxDelay,
                         siteRetryPolicy.baseDelay*2^math.min(4,failure.failures-1))
-                    blockedSites[p.house]=failure
-                    Spring.Echo('Prometheus team '..teamID..': expansion site '..p.house
-                        ..' stalled; attempts='..failure.failures..'; retry_after='..failure.retryFrame)
+                    blockedSites[siteKey]=failure
+                    local queue=spGetUnitCommands(id,1)
+                    local head=type(queue)=="table" and queue[1]
+                    Spring.Echo('Prometheus team '..teamID..': expansion site '..siteKey
+                        ..' stalled; attempts='..failure.failures..'; retry_after='..failure.retryFrame
+                        ..' builder='..id..' distance='..math.floor(p.remaining or -1)
+                        ..' command='..tostring(head and head.id or 'idle'))
                 end
                 send(id,CMD.STOP,{},"cancel stalled production",true)
                 pending[id]=nil
@@ -317,7 +333,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         if send(id,-def.id,params,"produce "..name) then
             pending[id]={target=name,source=definition(id).id,house=h and h.id,pos=h and h.pos,
-                progressPos=h and position(id),
+                progressDistance=h and (h.smuggler or (h.id and name==safe)) and siteDistance(id,h.pos),
                 containment=h and h.containment,security=h and h.security,smuggler=h and h.smuggler,expires=frame+1800}
             counts[name]=count(name)+1
             reserve(def.metalCost,materialCost(def))
@@ -378,36 +394,103 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             productionBusy=productionBusy,build=build,send=send,move=move,risk=risk,funded=afford,
             walkers=caution.walkers,busy=busy,job=function(id) return orders[id] and orders[id].job end}
     end
-    local function smuggle()
-        if side~='antagon' then return end
-        local cfg=materialPolicy.smuggler
-        if not UnitDefNames[cfg.name] or not UnitDefNames[cfg.product] then return end
-        local factor=spGetTeamRulesParam(teamID,'material_income_factor') or 1
-        if factor==1 then return end
-        if count(cfg.name)==0 then
-            -- Border sites use only terrain, owned builders and visible threats.
-            local best,builder,score
-            local inset=math.min(192,cfg.borderDistance)
-            for _,id in ipairs(owned) do
-                if available(id) and canBuild(id,UnitDefNames[cfg.name].id) and not productionBusy(id) then
-                    local pos=position(id)
-                    for i=1,15 do
-                        for _,p in ipairs({{x=inset,z=Game.mapSizeZ*i/16},{x=Game.mapSizeX-inset,z=Game.mapSizeZ*i/16},
-                            {x=Game.mapSizeX*i/16,z=inset},{x=Game.mapSizeX*i/16,z=Game.mapSizeZ-inset}}) do
-                            local y=Spring.GetGroundHeight(p.x,p.z)
-                            if y>=0 and risk(p,650)<2 and Spring.TestBuildOrder(UnitDefNames[cfg.name].id,p.x,y,p.z,0)>0 then
-                                local d=distance(pos,p)
-                                if not score or d<score then best,builder,score={pos=p,facing=0,smuggler=true},id,d end
-                            end
-                        end
-                    end
+    local function borderSite(defID,builders,limit)
+        local best,builder,score,bestFailures
+        local groundHeight,buildPosition,testBuild = Spring.GetGroundHeight,Spring.Pos2BuildPos,Spring.TestBuildOrder
+        local post=UnitDefs[defID]
+        local halfWidth,halfDepth=post.xsize*4,post.zsize*4
+        local function consider(x,z,adjacent)
+            if x<halfWidth or z<halfDepth or x>Game.mapSizeX-halfWidth or z>Game.mapSizeZ-halfDepth then return end
+            local y=groundHeight(x,z)
+            if y<0 then return end
+            x,y,z=buildPosition(defID,x,y,z,0)
+            if not x or groundHeight(x,z)<0 or math.min(x,z,Game.mapSizeX-x,Game.mapSizeZ-z)>limit then return end
+            local key='border '..x..','..z
+            local failed=blockedSites[key]
+            if failed and frame<failed.retryFrame then return end
+            local failures=failed and failed.failures or 0
+            if bestFailures and failures>bestFailures then return end
+            local pos={x=x,z=z}
+            local nearest,dist
+            if adjacent then
+                nearest,dist=adjacent.id,distance(adjacent.pos,pos)
+            else
+                for _,candidate in ipairs(builders) do
+                    local d=distance(candidate.pos,pos)
+                    if not dist or d<dist then nearest,dist=candidate.id,d end
                 end
             end
-            if best then build(builder,cfg.name,best) end
+            if not nearest or (failures==bestFailures and dist>=score) or risk(pos,650)>=2 then return end
+            local result,feature=testBuild(defID,x,y,z,0)
+            if not result or result<=1 or feature then return end
+            best,builder,score,bestFailures={pos=pos,facing=0,smuggler=key},nearest,dist,failures
         end
+        -- Already near the border? Start from here, including after a failed
+        -- approach. Allow 64 units beyond the yard for the builder and
+        -- disguise, within the propagator's 90 + 112 reach after snapping.
+        local offset=math.max(halfWidth,halfDepth)+64
+        for _,candidate in ipairs(builders) do
+            local x,z=candidate.pos.x,candidate.pos.z
+            if math.min(x,z,Game.mapSizeX-x,Game.mapSizeZ-z)<=limit+offset+8 then
+                consider(x-offset,z,candidate);consider(x+offset,z,candidate)
+                consider(x,z-offset,candidate);consider(x,z+offset,candidate)
+            end
+        end
+        if bestFailures==0 then return best,builder end
+        -- Try the usual line first. Search further inland or towards the
+        -- edge only if that whole line is blocked, unsafe or under water.
+        for _,inset in ipairs({192,320,112}) do
+            if inset<=limit then
+                for i=1,15 do
+                    local x,z=Game.mapSizeX*i/16,Game.mapSizeZ*i/16
+                    consider(inset,z);consider(Game.mapSizeX-inset,z)
+                    consider(x,inset);consider(x,Game.mapSizeZ-inset)
+                end
+                if bestFailures==0 then return best,builder end
+            end
+        end
+        return best,builder
+    end
+    local function smuggle()
+        local cfg=materialPolicy.smuggler
+        local post=UnitDefNames[cfg.name]
+        if not post or not UnitDefNames[cfg.product] then return 'missing definitions' end
+        local factor=spGetTeamRulesParam(teamID,'material_income_factor')
+        if not factor then return 'waiting: income data' end
+        if factor==1 then return 'normal supply' end
+        if count(cfg.name)==0 then
+            if not afford(post.metalCost,materialCost(post)) then return 'waiting: outpost funds' end
+            local builders={}
+            for _,id in ipairs(owned) do
+                if available(id) and canBuild(id,post.id) and not productionBusy(id) then
+                    local pos=position(id)
+                    if pos then builders[#builders+1]={id=id,pos=pos} end
+                end
+            end
+            if #builders==0 then return 'waiting: free propagator' end
+            local site,builder=borderSite(post.id,builders,cfg.borderDistance)
+            if not site then return 'waiting: safe buildable border' end
+            if build(builder,cfg.name,site) then return 'ordered '..site.smuggler end
+            return 'outpost order rejected'
+        end
+        for id,job in pairs(pending) do
+            if job.smuggler then
+                return 'travelling to '..job.smuggler..' builder='..id..' distance='..math.floor(job.remaining or -1)
+            end
+        end
+        local status='outpost unfinished or unavailable'
+        local batches=0
         for _,id in ipairs(owned) do
-            if available(id) and definition(id).name==cfg.name and budgetE<2500 then build(id,cfg.product) end
+            if available(id) and definition(id).name==cfg.name then
+                if budgetE>=2500 then return 'stock sufficient' end
+                if productionBusy(id) then status='outpost busy'
+                elseif budgetM<cfg.batchMoney then status='waiting: batch funds'
+                elseif build(id,cfg.product) then batches=batches+1
+                else status='batch order rejected' end
+            end
         end
+        if batches>0 then return 'batches ordered '..batches end
+        return status
     end
     local function wantsAirspaceDefense()
         return side=='protagon' and UnitDefNames[helionPolicy.name]
@@ -449,9 +532,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         diagnostics.economyBlocker=nil
         emergencySale()
         if debt<=0 then
-            smuggle()
+            if side=="antagon" then diagnostics.smuggling=smuggle() end
             airspaceDefense()
         else
+            if side=="antagon" then diagnostics.smuggling="waiting: collateral debt" end
             diagnostics.economyBlocker="waiting: collateral debt"
         end
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,adaptation.tier))
@@ -888,6 +972,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .." revealed_leads="..(diagnostics.revealedLeads or 0)
                 .." servers="..count('propagandaserver').." assemblies="..count(assembly)
                 .."; containment="..(diagnostics.containment or containment.status)
+                ..(diagnostics.smuggling and "; smuggling="..diagnostics.smuggling or "")
                 .."; security="..security.status
                 .."; response_tier="..adaptation.tier.." opponent_victories="..adaptation.opponentVictories
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
@@ -904,7 +989,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     function S.UnitCreated(id,defID,t,builder)
         local p=pending[builder]
         if p and UnitDefs[defID] and UnitDefs[defID].name==p.target then
-            if p.house then blockedSites[p.house]=nil end
+            if p.house or p.smuggler then blockedSites[p.house or p.smuggler]=nil end
             pending[builder]=nil
         end
     end
