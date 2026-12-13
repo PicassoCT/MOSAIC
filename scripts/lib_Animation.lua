@@ -1509,6 +1509,23 @@ function resetAll(unitID)
     end
 end
 
+-- Sign glyphs are optional on some models. Their numeric suffixes are
+-- slots, not piece IDs (for example Exclam001 and Exclam004).
+local function clearSignGlyphs(group)
+    if not group then return end
+    for _, pieceID in pairs(group) do
+        reset(pieceID, 0)
+        Hide(pieceID)
+    end
+end
+
+function clearProtestSign(groups, sign)
+    for i = 65, 90 do clearSignGlyphs(groups[string.char(i)]) end
+    clearSignGlyphs(groups.Quest)
+    clearSignGlyphs(groups.Exclam)
+    if sign then Hide(sign) end
+end
+
 -- >Reset a Table of Pieces at speed
 function resetT(tableName, speed, boolShowAll, boolWait, boolIstantUpdate,
                 interValStart, interValEnd)

@@ -11,9 +11,11 @@ local gaiaTeamID = Spring.GetGaiaTeamID()
 local GameConfig = getGameConfig()
 local transit = include('lib_civilian_crisis.lua')(unitID)
 local withdrawing = false
+local holoID
 local function removeHologram()
-    if holoID and doesUnitExistAlive(holoID) then Spring.DestroyUnit(holoID,false,true) end
+    local id = holoID
     holoID = nil
+    if id and doesUnitExistAlive(id) then Spring.DestroyUnit(id, false, true) end
 end
 local advertisingFilePath = "sounds/advertising/"
 local civilianWalkingTypeTable = getCultureUnitModelTypes(  GameConfig.game.culture,
@@ -140,12 +142,13 @@ function limitToMapLimits()
     while true do
         Sleep(1000)
         if withdrawing or not transit.Safe() then return end
-        x,y,z = Spring.GetUnitPosition(unitID)
-        cx = clamp(1,x, Game.mapSizeX-1)
-        cz = clamp(1,z, Game.mapSizeZ-1)
-        if y and cx and cx ~= x or cz ~= z then
+        local x, y, z = Spring.GetUnitPosition(unitID)
+        if not x then return end
+        local cx = clamp(x, 1, Game.mapSizeX-1)
+        local cz = clamp(z, 1, Game.mapSizeZ-1)
+        if cx ~= x or cz ~= z then
             Spring.MoveCtrl.Enable(unitID)
-            Spring.MoveCtrl.SetPosition(cx, y, cz)
+            Spring.MoveCtrl.SetPosition(unitID, cx, y, cz)
             Spring.MoveCtrl.Disable(unitID) 
             Spring.AddUnitImpulse(unitID, 0.0, 1.0, 0.0)
             Spring.SetUnitMoveGoal(unitID, math.random(1,Game.mapSizeX), y, math.random(1,Game.mapSizeZ))                 
@@ -176,10 +179,22 @@ function attachHologram()
     blockHeightChanges = false
     Spring.SetUnitBlocking(unitID, isblocking, isSolidObjectCollidable, isProjectileCollidable, isRaySegmentCollidable, crushable, blockEnemyPushing, blockHeightChanges ) 
     
+    -- Creation can fail, and withdrawal can remove the display during Sleep.
+    local display = holoID
+    if not display then return end
     while true do
         Sleep(45)
-        px,py,pz = Spring.GetUnitPosition(unitID)
-        Spring.MoveCtrl.SetPosition(holoID, px+1,py-1,pz+1)
+        if holoID ~= display then return end
+        if not doesUnitExistAlive(display) then
+            holoID = nil
+            return
+        end
+        local px, py, pz = Spring.GetUnitPosition(unitID)
+        if not px then
+            removeHologram()
+            return
+        end
+        Spring.MoveCtrl.SetPosition(display, px+1, py-1, pz+1)
     end
 end
 

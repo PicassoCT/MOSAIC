@@ -1276,7 +1276,6 @@ function anarchyBehaviour()
     -- capture interrupts it; its spawned jobs inherit the same signal mask.
     SetSignalMask(SIG_BEHAVIOUR_STATE_MACHINE)
     oldBehaviourState = GameConfig.game.states.normal
-    newState = GG.GlobalGameState
 
     if not GG.AnarchySexCoupleSpawnFrame  then GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1 end
 
@@ -1286,25 +1285,25 @@ function anarchyBehaviour()
     end
 
     while GG.GlobalGameState ~= GameConfig.game.states.normal do
-        normalBehavourStateMachine[newState](oldBehaviourState, GG.GlobalGameState, unitID)
-        oldBehaviourState = GG.GlobalGameState
+        -- A phase can change during a yielding animation or movement job.
+        -- Remember the phase actually handled so the next one gets its entry action.
+        local currentState = GG.GlobalGameState
+        local behaviour = normalBehavourStateMachine[currentState]
+        if behaviour then
+            behaviour(oldBehaviourState, currentState, unitID)
+            oldBehaviourState = currentState
+        end
         Sleep(250)
     end
+    oldBehaviourState = GameConfig.game.states.normal
 
     setCivilianUnitInternalStateMode(unitID, GameConfig.civilians.activityStates.ended, "anarchy")
 end
 
 function haveSexTimeDelayed()
-    GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1
-    id ,pos = randDict(GG.BuildingTable)
-    while distanceUnitToUnit(unitID, id ) > 200 do
-        Command(unitID, "go", { x=pos.x, y= 0, z= pos.z})
-        Command(unitID, "go", { x=pos.x, y= 0, z= pos.z}, "shift")
-        Sleep(500)
+    if not spawnCivilianPairAtBuilding(unitID, gaiaTeamID) and doesUnitExistAlive(unitID) then
+        setCivilianUnitInternalStateMode(unitID, GameConfig.civilians.activityStates.ended, "anarchy")
     end
-    GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1
-    createUnitAtUnit(unitID, "civilian_orgy_pair", unitID, 0, 0, 0)
-    Spring.DestroyUnit(unitID, true, false)
 end
 
 boolStartAerosolBehaviour = false
@@ -1707,30 +1706,24 @@ function attachToTruckNearby()
 
 function tacticalAnarchy()
 
-    currentPositionClusters = sharedComputationResult(
-                                  "civilianAnarchyPositionClusters",
-                                  computateClusterNodes, orgHousePosTable, 15,
-                                  GameConfig)
+    local clusters = sharedComputationResult("civilianAnarchyPositionClusters",
+        computateClusterNodes, orgHousePosTable, 15, GameConfig)
+    local x, y, z = spGetUnitPosition(unitID)
+    if not x then return end
+    local here = {x=x, y=y, z=z}
+    local nearest, bestDistance = nil, math.huge
+    for _, cluster in pairs(clusters) do
+        local d = distance(here, cluster)
+        if d < bestDistance then nearest, bestDistance = cluster, d end
+    end
 
-    myPos = {}
-    myPos.x, myPos.y, myPos.z = spGetUnitPosition(unitID)
-    nearestClusterNode = {}
-    smallestDistance = math.huge
-    foreach(currentPositionClusters, -- get nearest cluster
-    function(cluster)
-        if distance(myPos, cluster) < smallestDistance then
-            smallestDistance = distance(myPos, cluster)
-            nearestClusterNode = cluster
-        end
-    end)
-    nearestClusterNode.x, nearestClusterNode.z =
-        nearestClusterNode.x +
-            math.random(-1 * GameConfig.civilians.demonstrations.marchRadius,
-                        GameConfig.civilians.demonstrations.marchRadius),
-        nearestClusterNode.z +
-            math.random(-1 * GameConfig.civilians.demonstrations.marchRadius,
-                        GameConfig.civilians.demonstrations.marchRadius)
-    Command(unitID, "go", nearestClusterNode, {})
+    -- The cached destinations are shared by all pedestrians. Only offset
+    -- this person's goal. On steep maps the cluster filter can leave no sites.
+    local target = nearest or here
+    local radius = GameConfig.civilians.demonstrations.marchRadius
+    local goalX = math.max(0, math.min(Game.mapSizeX, target.x + math.random(-radius, radius)))
+    local goalZ = math.max(0, math.min(Game.mapSizeZ, target.z + math.random(-radius, radius)))
+    Command(unitID, "go", {x=goalX, y=target.y or y, z=goalZ}, {})
 
     Sleep(1000)
 
@@ -2451,25 +2444,14 @@ function script.Deactivate() return 0 end
 function script.QueryBuildInfo() return center end
 
 function hideProtestSign()
-    for i = 1, 26 do
-        charOn = string.char(64 + i)
-        if TablesOfPiecesGroups[charOn] then
-            resetT(TablesOfPiecesGroups[charOn])
-            hideT(TablesOfPiecesGroups[charOn])
-        end
-    end
-    hideT(TablesOfPiecesGroups["Quest"])
-    resetT(TablesOfPiecesGroups["Quest"])
-    hideT(TablesOfPiecesGroups["Exclam"])
-    resetT(TablesOfPiecesGroups["Exclam"])
-    Hide(ProtestSign)
+    clearProtestSign(TablesOfPiecesGroups, ProtestSign)
 end
 
 function makeProtestSign(xIndexMax, zIndexMax, sizeLetterX, sizeLetterZ,
                          sentence, personification)
     sizeLetterX = sizeLetterX * idleCalibration.letterScale
     sizeLetterZ = sizeLetterZ * idleCalibration.letterScale
-	hideProtestSign()
+    hideProtestSign()
     index = 0
     Show(ProtestSign)
     alreadyUsedLetter = {}

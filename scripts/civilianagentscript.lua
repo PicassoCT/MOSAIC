@@ -1028,16 +1028,9 @@ function anarchyBehaviour()
 end
 
 function haveSexTimeDelayed()
-    GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1
-    id ,pos = randDict(GG.BuildingTable)
-    while distanceUnitToUnit(unitID, id ) > 200 do
-        Command(unitID, "go", { x=pos.x, y= 0, z= pos.z})
-        Command(unitID, "go", { x=pos.x, y= 0, z= pos.z}, "shift")
-        Sleep(500)
+    if not spawnCivilianPairAtBuilding(unitID, gaiaTeamID) and doesUnitExistAlive(unitID) then
+        setCivilianUnitInternalStateMode(unitID, GameConfig.civilians.activityStates.ended, "anarchy")
     end
-    GG.AnarchySexCoupleSpawnFrame = Spring.GetGameFrame() - 1
-    createUnitAtUnit(unitID, "civilian_orgy_pair", unitID, 0, 0, 0)
-    Spring.DestroyUnit(unitID, true, false)
 end
 
 boolStartAerosolBehaviour = false
@@ -2109,18 +2102,7 @@ function script.Deactivate() return 0 end
 function script.QueryBuildInfo() return center end
 
 function hideProtestSign()
-    for i = 1, 26 do
-        charOn = string.char(64 + i)
-        if TablesOfPiecesGroups[charOn] then
-            resetT(TablesOfPiecesGroups[charOn])
-            hideT(TablesOfPiecesGroups[charOn])
-        end
-    end
-    hideT(TablesOfPiecesGroups["Quest"])
-    resetT(TablesOfPiecesGroups["Quest"])
-    hideT(TablesOfPiecesGroups["Exclam"])
-    resetT(TablesOfPiecesGroups["Exclam"])
-    Hide(ProtestSign)
+    clearProtestSign(TablesOfPiecesGroups, ProtestSign)
 end
 
 function makeProtestSign(xIndexMax, zIndexMax, sizeLetterX, sizeLetterZ,
@@ -2128,18 +2110,6 @@ function makeProtestSign(xIndexMax, zIndexMax, sizeLetterX, sizeLetterZ,
     sizeLetterX = sizeLetterX * idleCalibration.letterScale
     sizeLetterZ = sizeLetterZ * idleCalibration.letterScale
     hideProtestSign()
-    for i = 1, 26 do
-        charOn = string.char(64 + i)
-        if TablesOfPiecesGroups[charOn] then
-            resetT(TablesOfPiecesGroups[charOn])
-            hideT(TablesOfPiecesGroups[charOn])
-        end
-    end
-    hideT(TablesOfPiecesGroups["Quest"])
-    resetT(TablesOfPiecesGroups["Quest"])
-    hideT(TablesOfPiecesGroups["Exclam"])
-    resetT(TablesOfPiecesGroups["Exclam"])
-
     index = 0
     Show(ProtestSign)
     alreadyUsedLetter = {}
@@ -2356,30 +2326,15 @@ local civilianID
 function spawnDecoyCivilian()
     -- spawnDecoyCivilian
     Sleep(10)
-    if boolBomberCharging then return end
+    if boolBomberCharging or ownsCivilianDisguise(unitID, civilianID) then return end
     x, y, z = Spring.GetUnitPosition(unitID)
-
     civilianID = Spring.CreateUnit(randT(civilianWalkingTypeTable),
                                    x + randSign() * 5, y, z + randSign() * 5, 1,
                                    Spring.GetGaiaTeamID())
+    if not civilianID then return end
     transferUnitStatusToUnit(unitID, civilianID)
-   -- Spring.SetUnitNoSelect(civilianID, true)
     Spring.SetUnitAlwaysVisible(civilianID, true)
-
-    persPack = {
-        myID = civilianID,
-        syncedID = unitID,
-        startFrame = Spring.GetGameFrame() + 1
-    }
-
-    GG.DisguiseCivilianFor[civilianID] = unitID
-    GG.DiedPeacefully[civilianID] = false
-
-    if civilianID then
-        GG.EventStream:CreateEvent(syncDecoyToAgent, persPack,
-                                   Spring.GetGameFrame() + 1)
-    end
-
+    startDisguiseSync(unitID, civilianID)
     return 0
 end
 
@@ -2435,7 +2390,7 @@ function cloakLoop()
             Show(ak47)
             Spring.GiveOrderToUnit(unitID, CMD.FIRE_STATE, {1}, {})
 
-            if civilianID and doesUnitExistAlive(civilianID) == true then
+            if ownsCivilianDisguise(unitID, civilianID) then
                 GG.DiedPeacefully[civilianID] = true
                 Spring.DestroyUnit(civilianID, true, true)
             end
