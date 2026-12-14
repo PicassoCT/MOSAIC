@@ -1,0 +1,80 @@
+-- Inspect the generated tracks, not only the stage's cue labels. These checks
+-- catch mirrored lower bodies and recoil that anticipates a heavy impact.
+local function include(name)return dofile('scripts/'..name)end
+local function retarget(_,upper,lower)
+    local function degrees(v)return {v[1]*90,v[2]*90,v[3]*90}end
+    return degrees(upper),degrees(lower)
+end
+local bank={}
+include('animations_melee_ground_story.lua').register(bank,retarget,{1,2,3})
+include('animations_melee_heavy_impacts.lua').register(bank,retarget,{1,2,3})
+local function angle(frame,piece,axis)
+    for _,command in ipairs(frame.commands)do
+        if command.p==piece and command.a==axis then return math.deg(command.t)end
+    end
+    error('missing pose channel: '..piece)
+end
+local attack,defend=bank.MELEE_GROUND_ATTACK,bank.MELEE_GROUND_DEFEND
+local unequalLegs,unequalArms=0,0
+for beat=1,#attack-1 do
+    assert(attack[beat].time==defend[beat].time,'partners lost their shared timeline')
+    if math.abs(angle(attack[beat],'UpLeg1',1)-angle(defend[beat],'UpLeg1',1))>25 then unequalLegs=unequalLegs+1 end
+    if math.abs(angle(attack[beat],'LowArm1',2)-angle(defend[beat],'LowArm1',2))>20 then unequalArms=unequalArms+1 end
+end
+assert(unequalLegs>=4,'ground lower bodies became mirrored again')
+assert(unequalArms>=3,'ground partners no longer have distinct arm actions')
+-- Empty-hand, retained-knife and evasive tracks may swap at any key after a
+-- disarm. The new track must retain both role and exact key times.
+for _,name in ipairs({'GROUND_KNIFE','GROUND_EVADE'})do
+    for _,role in ipairs({'ATTACK','DEFEND'})do
+        local clip=bank['MELEE_'..name..'_'..role]
+        assert(#clip==#attack)
+        for beat=1,#clip do assert(clip[beat].time==attack[beat].time)end
+    end
+end
+local contacts={HEAVY_HOOK=15,DRIVING_KICK=18}
+for name,contact in pairs(contacts)do
+    local clip=bank['MELEE_'..name..'_DEFEND']
+    local reacted=false
+    for i,frame in ipairs(clip)do
+        if clip[i+1] then
+            local recoil=angle(frame,'Head',1)
+            if frame.time<contact then assert(recoil==0,'defender flinched before contact')
+            elseif recoil>25 then reacted=true end
+        end
+    end
+    assert(reacted,'heavy impact lacks a readable head/body reaction')
+end
+local kick=bank.MELEE_DRIVING_KICK_ATTACK
+assert(angle(kick[2],'LowLeg1',1)-angle(kick[3],'LowLeg1',1)>90,'kick never extends from its chamber')
+local exhausted=bank.MELEE_EXHAUSTED_ATTACK
+local defended=bank.MELEE_EXHAUSTED_DEFEND
+assert(exhausted[#exhausted].time>=90,'exhausted clinch is too brief to read')
+assert(math.abs(angle(exhausted[1],'Torso',1)-angle(defended[1],'Torso',1))>3,'breathing became synchronized')
+local styles=include('lib_melee_fighting_styles.lua')
+assert(styles.forName('operativepropagator')=='survivor')
+assert(styles.forName('operativeinvestigator')=='military')
+assert(styles.forName('operativeasset')=='asset')
+assert(styles.profiles.asset.tempo>styles.profiles.military.tempo)
+assert(styles.profiles.military.tempo>styles.profiles.survivor.tempo)
+for key in pairs(styles.profiles)do
+    for previous=0,8 do
+        local choices={}
+        -- Enumerate weighted RNG outcomes: preferences must not remove any
+        -- legacy move, nor reintroduce immediate repetitions.
+        local count
+        styles.choose(key,previous,function(_,last)count=last;return 1 end)
+        for i=1,count do
+            local chosen=styles.choose(key,previous,function()return i end)
+            assert(chosen~=previous,'identity repeated its previous move')
+            choices[chosen]=true
+        end
+        for move=1,8 do if move~=previous then assert(choices[move],'style removed a legacy exchange')end end
+    end
+    local styled={}
+    include('animations_melee_ground_story.lua').register(styled,styles.retarget(retarget,key),{1,2,3})
+    styles.apply(styled,key,{1,2,3})
+    local defended=styled.MELEE_GROUND_DEFEND
+    assert(angle(defended[1],'Head',1)>25,'trained identity lost its desperate reaction')
+end
+print('PASS: asymmetric ground tracks, adaptive knife roles, impact-first recoil, kick extension, contested breathing lull')
