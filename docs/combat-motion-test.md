@@ -1,0 +1,122 @@
+# Combat motion preview
+
+In a new developer game, use `/cheat` and `/give combat_motion_test`.
+The invisible, stationary arena creates its own actors and repeats:
+
+1. Civilian cover-running: unarmed, rifle-carrying, then Molotow-carrying;
+   each takes four short strides out at 1x and back at 1.6x.
+2. Three civilian Molotow throws: wind-up, forward stroke, release and recovery.
+3. Paired civilian struggle: the seven shared exchanges plus elbow checks,
+   resisting chokeholds, body throws, heavy hooks and driving kicks, both roles.
+4. Paired operative-asset struggle: the same exchanges plus the original
+   authored `FIGHTING` animation, both roles.
+5. Paired propagator survivor struggle, including a rough head check.
+6. Paired investigator military struggle, including a close knee check.
+
+Propagators hunch into a wider, ragged guard, favour shoves and clinging
+exchanges, and show larger loss-of-balance reactions. Investigators retain a
+more stable guard and favour direct combinations, checks and off-balancing.
+Assets use tighter turns and quicker exchanges. All three still recoil,
+scramble and cling when under pressure; training does not remove desperation.
+The ordered preview sequences retain all seven ordinary exchanges and each
+operative's original fight variation. In live arenas, identity weights the
+choice of existing exchanges without removing any move or allowing immediate
+repeats. Both partners share the attacker's tempo so reactions stay in phase.
+The live operative banks also receive the character-specific posture and
+arm-direction treatment. The extended ground/heavy-impact demonstration is
+still preview-only; these changes do not replace the live arena controller.
+
+Each pair starts with its actual firearm props visible: a gun/rifle and a
+pistol where present. Both rush together; the contact sequence knocks the
+props out as native falling model pieces. Loss persists through all animations
+and recoveries within that encounter. On resolution the winner keeps a held
+weapon, or regains its starting firearm if it was disarmed. An interrupted
+encounter uses the same explicit resolution; late drop callbacks cannot disarm
+the winner afterwards. The preview shows the armed winner before its next group.
+The live operative controllers also restore the surviving unit's firearm when
+the arena disappears after a win or external intervention. The asset's delayed
+pistol drop is tied to that encounter rather than unit creation.
+
+Knife exchanges depend on an actual knife piece in the model. A retained
+knife can be drawn after the firearm is lost. Both armed and mixed pairs use
+blade pressure/evasion clips and changes of distance, then weapon-loss beats.
+The remaining blade can be lost during the ground struggle; the next ground
+key changes to unarmed animation without resetting the exchange. A model
+without a knife does not receive an invisible knife or perform blade attacks.
+The currently installed `civilian0_western.dae` and `operative_asset.dae`
+expose no named knife piece. The source investigator pack contains a knife
+asset, but its installed DAE also needs a separately addressable knife piece
+before it can demonstrate these branches. Both-knife and mixed inventories
+are exercised with explicit knife pieces in the external regression fixtures.
+
+Console messages and the stage's public `combat_motion_phase` rule identify
+each case. Major groups have five-second holds. Within a fight, exchanges chain
+without standing resets: the free hand stays engaged, the other fighter
+resists and counters, and the pair circles and rocks together. A contested
+exhausted clinch after the ground exchanges gives an uneven breathing lull;
+neither actor releases its guard. A denied separation restarts the exchange.
+The attacker closes to contact before recoil starts. Chokeholds alternate
+resistance; throws lead into sustained dirt fighting and a separate recovery.
+Ground choreography has unequal roles: pressure, retreat, a failed rise,
+reversal, and a staggered recovery under continued attack. Its shared cue
+timeline drives both actor tracks and the carrier. The center rotates the
+whole pair about their coupled grip; individual rotators layer different
+body angles onto that tumble. A shared contact height keeps the grip connected
+while the lower fighter supports the pair. One hand stays engaged while the
+other guards, checks or posts, rather than locking both wrist centroids.
+Heavy hooks and kicks use larger anticipation and recoil for the overhead
+camera. The defender recoils at contact and the attacker follows after the
+initial displacement; these are stylized animations, not rigid-body dynamics.
+Each preview exchange shares an absolute game-frame clock across both actors
+and the arena. Short waits cannot accumulate frame-rounding error and move
+the defender's reaction ahead of the contact beat at faster tempos.
+During ground contact and recovery, transformed body-piece bounds are checked
+against terrain; props and hidden accessories do not set the support height.
+Melee uses the existing arena model and opposing attachment points, without
+health drain. Separation comes from arm reach and the current exchange, rather
+than model height (which includes unrelated props). The stage does not wander
+or run city behaviour. These are animation previews, not changes to combat AI.
+
+Transport capacity accounts for both actors' footprint usage. The script
+checks each attachment: an unattached actor otherwise stays at its spawn point
+and faces away while the first fighter follows the arena normally.
+
+The civilian cover preview uses `animations_civilian_cover_run.lua`: a lowered
+pelvis, deeply bent knees, forward-hunched torso and tucked head. Only unarmed
+actors draw a protective forearm near the head and the other toward the chest.
+Armed actors retain the existing loaded-arm pose and visible weapon; the armed
+gait does not issue any arm commands. The foot's planted
+phase matches stage travel; short, quicker recovery steps stay low. Consecutive
+strides never reset to the standing pose. The existing `WALKCYCLE_COVERWALK`
+bank remains intact. The production civilian cover state still chooses the
+wounded lower-body clip; this preview does not change that dispatch. Civilian melee is
+the shared paired choreography retargeted to `UpBody`/`Head1` and the civilian
+arm binds. It does not add a new civilian combat AI.
+
+The throw uses `animations_civilian_throw.lua`, retargeted to the actual right
+arm: raised rear wind-up, forward stroke, release, follow-through and recovery.
+At frame 27, after the forward stroke, the held bottle disappears and
+the real `molotow` weapon projectile is spawned at the bottle's world position.
+Its native model, flight, impact, damage and fire effects remain active: place
+the preview in an empty area, away from gameplay units and buildings. This
+does not replace the ordinary civilian weapon callback, which is still a stub.
+The arena and preview actors explicitly disable projectile collision as well
+as path blocking. Hiding the arena and disabling path blocking alone leaves
+its collision volume active, causing bottles released inside it to explode
+at the thrower. Ground and ordinary world collisions remain active.
+
+Delete the stage to remove its actors. Actor watchdogs also clean up after
+reclaim/removal paths that bypass `script.Killed`. Already released projectiles
+finish their normal flight. The helper actor definitions are not build options
+and do not belong to civilian or operative gameplay type sets.
+
+Playback advances on the clip's timeline rather than waiting indefinitely for
+every asynchronous piece turn. The original cover clip contains slow head
+turns which can outlast the entire preview request. The new throw includes a
+finite recovery and empty terminal key. The regression scheduler models timed
+piece movement and checks the full cycle, uninterrupted exchanges and throws.
+An external isolated engine probe checks actual transport facing, firearm
+loss, ground support and distant projectile impacts; geometry probes inspect
+the installed civilian arm rig. The visual reference is the Bourne/Desh fight
+in Tangier, especially its changing disadvantage and tight physical contact:
+[DGA scene stills and director commentary](https://www.dga.org/craft/dgaq/issues/1501-winter-2015/shot-to-remember-the-bourne-ultimatum).

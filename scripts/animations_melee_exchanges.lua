@@ -1,7 +1,28 @@
 -- Short paired exchanges for the existing arena and keyframe players.
 -- Source axes, as in the operative animation banks; setupAnimation converts once.
 local M={}
+local fightingStyles
+local function getFightingStyles()
+ if not fightingStyles then fightingStyles=include('lib_melee_fighting_styles.lua') end
+ return fightingStyles
+end
+local struggleProfiles={
+ [9]={name='CHOKEHOLD',frames=54},
+ [10]={name='THROW',frames=60},
+ [11]={name='ELBOW_CHECK',frames=21},
+ [12]={name='FIREARM_RUSH',frames=24},
+ [13]={name='KNIFE',frames=30},
+ [14]={name='KNIFE_DISARM',frames=24},
+ [15]={name='GROUND',frames=99},
+ [16]={name='RECOVER',frames=39},
+ [17]={name='EXHAUSTED',frames=99},
+ [18]={name='HEAVY_HOOK',frames=39},
+ [19]={name='DRIVING_KICK',frames=42},
+ [20]={name='HEAD_CHECK',frames=24},
+ [21]={name='KNEE_CHECK',frames=30},
+}
 local pairedFootwork={MELEE_STEP_ADVANCE=true,MELEE_STEP_RETREAT=true,MELEE_BRACE=true}
+local bracedStyles={[7]=true,[9]=true,[10]=true}
 local axes={x_axis,y_axis,z_axis}
 local parts={'center','Torso','Head','UpArm1','UpArm2','LowArm1','LowArm2'}
 local profiles={
@@ -26,7 +47,7 @@ local strikeDirections={
 local function blendDirection(a,b,w,side)
  return {side*(a[1]+(b[1]-a[1])*w),a[2]+(b[2]-a[2])*w,a[3]+(b[3]-a[3])*w}
 end
-local function pose(p,defend,weight,retarget)
+local function pose(p,defend,weight,retarget,pressure)
  local value={}
  for _,part in ipairs(parts) do value[part]={guard[part][1],guard[part][2],guard[part][3]} end
  local sign=p.lead==1 and 1 or -1
@@ -45,6 +66,7 @@ local function pose(p,defend,weight,retarget)
   for arm=1,2 do
    local side=arm==1 and -1 or 1
    local upper,lower={.35,-.40,-.84},{-.12,-.45,.89}
+   if pressure then upper,lower={.30,-.55,-.78},{-.22,-.72,.66} end
    local targetUpper,targetLower,w=upper,lower,0
    if defend then targetUpper,targetLower,w={.40,-.50,-.72},{-.10,-.32,.94},weight
    elseif arm==p.lead or p.both then targetUpper,targetLower,w=strikeDirections[p.name][1],strikeDirections[p.name][2],weight end
@@ -54,11 +76,17 @@ local function pose(p,defend,weight,retarget)
  end
  return value
 end
-local function clip(p,defend,retarget)
- local result={};local last=pose(p,defend,0,retarget)
+local function clip(p,defend,retarget,contactReactions)
+ local result={};local last=pose(p,defend,0,retarget,contactReactions)
  local beats={{0,0},{3,.16},{6,1},{9,.88},{p.frames-3,0}}
+ -- The preview pairs a visible wind-up with a reaction AFTER contact at
+ -- frame 12. Production clips retain their original timing and variations.
+ if contactReactions then
+  if defend then beats={{0,0},{6,0},{9,1},{p.frames-3,0}}
+  else beats={{0,0},{3,-.25},{6,1},{9,.88},{p.frames-3,0}} end
+ end
  for i,beat in ipairs(beats) do
-  local target=pose(p,defend,beat[2],retarget);local commands={}
+  local target=pose(p,defend,beat[2],retarget,contactReactions);local commands={}
   local seconds=(i==1 and 3 or beat[1]-beats[i-1][1])/30
   for _,part in ipairs(parts) do for axis=1,3 do
    local delta=(math.rad(target[part][axis]-last[part][axis])+math.pi)%(2*math.pi)-math.pi
@@ -73,8 +101,32 @@ local function clip(p,defend,retarget)
  result[#result+1]={time=p.frames+6,commands={}}
  return result
 end
-local function footwork(direction)
+local function footwork(direction,contactReactions)
  local result={};local previous
+ if contactReactions then
+  -- The advancing foot plants at contact; the retreat starts afterwards.
+  local beats=direction==1 and {{0,0},{3,1},{9,.35},{21,0},{24,0}}
+      or direction==-1 and {{0,0},{12,0},{18,-1},{24,0},{27,0}}
+      or {{0,0},{27,0}}
+  for i,beat in ipairs(beats) do
+   local stride=beat[2]*18
+   local values={UpLeg1={-8+stride,0,4},UpLeg2={-8-stride,0,-4},
+    LowLeg1={16+math.max(0,-stride),0,0},LowLeg2={16+math.max(0,stride),0,0}}
+   local commands={}
+   for _,part in ipairs({'UpLeg1','UpLeg2','LowLeg1','LowLeg2'})do
+    for axis=1,3 do
+     local value=math.rad(values[part][axis])
+     local prior=previous and math.rad(previous[part][axis]) or 0
+     local seconds=i==1 and .1 or (beat[1]-beats[i-1][1])*.033
+     commands[#commands+1]={c='turn',p=part,a=axes[axis],t=value,s=math.max(.01,math.abs(value-prior)/seconds)}
+    end
+   end
+   result[#result+1]={time=i==1 and 0 or beats[i-1][1]+3,commands=commands}
+   previous=values
+  end
+  result[#result+1]={time=30,commands={}}
+  return result
+ end
  for frame=0,24,3 do
   local stride=direction*14*math.sin(frame*math.pi/12)
   local target={UpLeg1={-8+stride,0,4},UpLeg2={-8-stride,0,-4},
@@ -90,28 +142,57 @@ local function footwork(direction)
  result[#result+1]={time=27,commands={}}
  return result
 end
-function M.register(bank,id)
- local retarget=id and include('lib_animation_arm_retarget.lua').new(id)
- bank.MELEE_STEP_ADVANCE=footwork(1)
- bank.MELEE_STEP_RETREAT=footwork(-1)
- bank.MELEE_BRACE=footwork(0)
+function M.register(bank,id,rigOptions)
+ local retarget=id and include('lib_animation_arm_retarget.lua').new(id,rigOptions)
+ local style=rigOptions and rigOptions.fightingStyle
+ local FightingStyles=style and getFightingStyles()
+ if style and retarget then retarget=FightingStyles.retarget(retarget,style) end
+ bank.MELEE_STEP_ADVANCE=footwork(1,rigOptions and rigOptions.contactReactions)
+ bank.MELEE_STEP_RETREAT=footwork(-1,rigOptions and rigOptions.contactReactions)
+ bank.MELEE_BRACE=footwork(0,rigOptions and rigOptions.contactReactions)
  for _,p in ipairs(profiles) do
-  bank['MELEE_'..p.name..'_ATTACK']=clip(p,false,retarget)
-  bank['MELEE_'..p.name..'_DEFEND']=clip(p,true,retarget)
+  bank['MELEE_'..p.name..'_ATTACK']=clip(p,false,retarget,rigOptions and rigOptions.contactReactions)
+  bank['MELEE_'..p.name..'_DEFEND']=clip(p,true,retarget,rigOptions and rigOptions.contactReactions)
  end
+ if rigOptions and rigOptions.contactReactions then
+  include('animations_melee_struggle.lua').register(bank,retarget,axes)
+  include('animations_melee_armed_ground.lua').register(bank,retarget,axes)
+  include('animations_melee_heavy_impacts.lua').register(bank,retarget,axes)
+ end
+ if style then FightingStyles.apply(bank,style,axes) end
+end
+function M.identity(id)
+ if not Spring.GetUnitDefID or not UnitDefs then return end
+ local def=UnitDefs[Spring.GetUnitDefID(id)]
+ if not def then return end
+ return getFightingStyles().forName(def.name)
+end
+function M.chooseStyle(id,previous)
+ local key=M.identity(id)
+ if key then return getFightingStyles().choose(key,previous,math.random) end
+ local style=math.random(1,previous and 7 or 8)
+ if previous and style>=previous then style=style+1 end
+ return style
+end
+function M.tempo(id)
+ local key=M.identity(id)
+ return key and getFightingStyles().profiles[key].tempo or 1
+end
+function M.speed(arena,speed)
+ return (speed or 1)*(Spring.GetUnitRulesParam(arena,'melee_speed') or 1)
 end
 function M.select(name,arena,id)
  if (name~='FIGHTING' and not pairedFootwork[name]) or not arena or not Spring.ValidUnitID(arena) or Spring.GetUnitIsDead(arena) then return name end
  local epoch=Spring.GetUnitRulesParam(arena,'melee_exchange')
  if pairedFootwork[name] then return name,epoch end
  local index=Spring.GetUnitRulesParam(arena,'melee_style')
- local profile=profiles[index]
+ local profile=profiles[index] or struggleProfiles[index]
  if not profile then return name,epoch end -- retain the original authored fight as a variation
  local attacker=Spring.GetUnitRulesParam(arena,'melee_attacker')
  return 'MELEE_'..profile.name..(attacker==id and '_ATTACK' or '_DEFEND'),epoch
 end
 function M.duration(style)
- local profile=profiles[style]
+ local profile=profiles[style] or struggleProfiles[style]
  -- Original FIGHTING banks end at frame 50. Preserve that complete variation.
  return profile and (profile.frames+6)*1000/30 or 1800
 end
@@ -119,7 +200,7 @@ function M.footwork(arena,id,legacy,standing)
  if standing then return 'MELEE_BRACE' end
  local style=arena and Spring.GetUnitRulesParam(arena,'melee_style')
  if not style or style==8 then return legacy end
- if style==7 then return 'MELEE_BRACE' end
+ if bracedStyles[style] then return 'MELEE_BRACE' end
  return Spring.GetUnitRulesParam(arena,'melee_attacker')==id and 'MELEE_STEP_ADVANCE' or 'MELEE_STEP_RETREAT'
 end
 function M.stale(arena,epoch)

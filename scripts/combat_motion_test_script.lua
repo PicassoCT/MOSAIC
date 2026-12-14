@@ -1,0 +1,466 @@
+-- Native S3O arena axes: the usual actor header swaps Y/Z for Z-up DAEs.
+local X,Y,Z = 1,2,3
+local CoverRun = include 'animations_civilian_cover_run.lua'
+local GroundStory = include 'animations_melee_ground_story.lua'
+local FightingStyles = include 'lib_melee_fighting_styles.lua'
+local spCreateUnit, spDestroyUnit = Spring.CreateUnit, Spring.DestroyUnit
+local spValidUnitID, spGetUnitIsDead = Spring.ValidUnitID, Spring.GetUnitIsDead
+local spSetUnitRulesParam, spGetUnitRulesParam = Spring.SetUnitRulesParam, Spring.GetUnitRulesParam
+local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitPosition = Spring.GetUnitPosition
+local spCallAsUnit = Spring.UnitScript.CallAsUnit
+local spGetScriptEnv = Spring.UnitScript.GetScriptEnv
+local spGetPieceTranslation = Spring.UnitScript.GetPieceTranslation
+local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
+local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+local spGetUnitVectors = Spring.GetUnitVectors
+local map = Spring.GetUnitPieceMap(unitID)
+local slots = {
+    {move=map.move1, turn=map.rot1, attach=map.attach1},
+    {move=map.move2, turn=map.rot2, attach=map.attach2},
+}
+local actors, request, exchange = {}, 0, 0
+local exchangeStart=0
+local groundAnchor=0
+local sharedAngles={0,0,0}
+local encounterActive=false
+local encounterSpeed=1
+local engineSleep=Sleep
+local function Sleep(milliseconds)
+    engineSleep(milliseconds/(encounterActive and encounterSpeed or 1))
+end
+local styles = {'jab','cross','hook','elbow','shove','body','clinch','original fight',
+    'chokehold','throw','elbow check',[18]='heavy hook',[19]='driving kick',
+    [20]='head check',[21]='knee check'}
+local exchanges = {
+    {reach=1.35,push=.9,rock=7}, {reach=1.35,push=1.2,rock=10},
+    {reach=.95,push=1.1,rock=12}, {reach=.82,push=.8,rock=13},
+    {reach=1.14,push=2.8,rock=18}, {reach=1.04,push=1.1,rock=10},
+    {reach=1.02,push=1.8,rock=17}, {reach=1.25,push=1.8,rock=12},
+    {reach=.92,push=.7,rock=10}, {reach=.84,push=2,rock=16},
+    {reach=.88,push=.7,rock=9},
+    [18]={reach=.60,push=4.8,rock=28,contactFrame=15,catchFrames=6},
+    [19]={reach=1.38,push=8,rock=34,contactFrame=18,catchFrames=9},
+    [20]={reach=.55,push=2.8,rock=24,contactFrame=12,catchFrames=6},
+    [21]={reach=.70,push=3.5,rock=26,contactFrame=15,catchFrames=6},
+}
+local SIG_CYCLE,SIG_GROUND = 1,2
+local function alive(id) return id and spValidUnitID(id) and not spGetUnitIsDead(id) end
+local function cleanup()
+    encounterActive=false
+    Signal(SIG_GROUND)
+    for _,slot in ipairs(slots)do slot.grounded=false;slot.contactLock=false;slot.contact=nil end
+    for _,id in ipairs(actors) do if alive(id) then spDestroyUnit(id,false,true) end end
+    actors = {}
+end
+local function finishEncounter(winner,reason)
+    if not encounterActive or not alive(winner) then return false end
+    if winner~=actors[1] and winner~=actors[2] then return false end
+    encounterActive=false
+    for _,id in ipairs(actors)do
+        if alive(id) then
+            local env=spGetScriptEnv(id)
+            spCallAsUnit(id,env.previewResolve,id==winner,reason)
+        end
+    end
+    spSetUnitRulesParam(unitID,'combat_motion_winner',winner,{public=true})
+    return true
+end
+function previewResolveEncounter(winner,reason)
+    if not encounterActive or not alive(winner) or (winner~=actors[1] and winner~=actors[2]) then return false end
+    Signal(SIG_CYCLE+SIG_GROUND)
+    return finishEncounter(winner,reason or 'interrupted')
+end
+local function announce(label)
+    spSetUnitRulesParam(unitID,'combat_motion_phase',label,{public=true})
+    Spring.Echo(string.format('[Combat motion test %d] %s',unitID,label))
+end
+local function position(slot, x, z, degrees, seconds, pitch, roll, height)
+    if seconds and encounterActive then seconds=seconds/encounterSpeed end
+    local offset = {0,0,0}
+    for _,id in ipairs({slot.move,slot.turn,slot.attach}) do
+        local info = spGetUnitPieceInfo(unitID,id)
+        for axis=1,3 do offset[axis] = offset[axis]+info.offset[axis] end
+    end
+    local targets={x-offset[X],(height or 0)-offset[Y],z-offset[Z]}
+    slot.targets=slot.targets or targets
+    for axis=1,3 do
+        if not slot.contactLock and (axis~=Y or not slot.grounded) then
+            local speed=seconds and math.max(.01,math.abs(targets[axis]-slot.targets[axis])/seconds) or 0
+            if not seconds then Move(slot.move,axis,targets[axis],1) end
+            Move(slot.move,axis,targets[axis],speed)
+        else targets[axis]=slot.targets[axis] end
+    end
+    slot.targets=targets
+    slot.angles=slot.angles or {0,0,0}
+    for axis,angle in ipairs({pitch or 0,degrees,roll or 0}) do
+        if not seconds then Turn(slot.turn,axis,math.rad(angle),1) end
+        local delta=math.rad(angle-slot.angles[axis])
+        delta=(delta+math.pi)%(2*math.pi)-math.pi
+        Turn(slot.turn,axis,math.rad(angle),seconds and math.max(.01,math.abs(delta)/seconds) or 0)
+        slot.angles[axis]=angle
+    end
+end
+local function spawn(kind,count)
+    announce('Changing preview actors')
+    cleanup()
+    local x,y,z = spGetUnitPosition(unitID)
+    for index=1,count do
+        local id = spCreateUnit(kind,x,y,z,0,Spring.GetUnitTeam(unitID))
+        if not id then cleanup(); error('Could not create combat preview actor: '..kind) end
+        actors[index] = id
+        spSetUnitRulesParam(id,'combat_motion_parent',unitID,{public=true})
+        Spring.SetUnitBlocking(id,false,false,false)
+        Spring.SetUnitNeutral(id,true)
+        Spring.UnitAttach(unitID,id,slots[index].attach)
+        assert(Spring.GetUnitTransporter(id)==unitID,'Combat preview actor failed to attach')
+    end
+    local deadline = spGetGameFrame()+150
+    for _,id in ipairs(actors) do
+        while alive(id) and spGetUnitRulesParam(id,'combat_motion_ready')~=1 and spGetGameFrame()<deadline do Sleep(33) end
+        assert(alive(id) and spGetUnitRulesParam(id,'combat_motion_ready')==1,'Combat preview actor did not initialize')
+    end
+end
+local function startMotion(id,mode,speed,target,loadout)
+    request = request+1
+    local env = spGetScriptEnv(id)
+    assert(env and env.previewMotion,'Combat preview actor has no animation interface')
+    spCallAsUnit(id,env.previewMotion,mode,unitID,speed,target,request,loadout)
+    return request
+end
+local function waitMotion(id,token)
+    local deadline = spGetGameFrame()+600
+    while alive(id) and spGetUnitRulesParam(id,'combat_motion_done')~=token and spGetGameFrame()<deadline do Sleep(33) end
+    assert(alive(id) and spGetUnitRulesParam(id,'combat_motion_done')==token,'Combat preview animation timed out')
+end
+local function weapon(index)
+    return spGetUnitRulesParam(actors[index],'combat_motion_weapon') or 'unarmed'
+end
+local function dropWeapon(index)
+    local env=spGetScriptEnv(actors[index])
+    spCallAsUnit(actors[index],env.previewDropWeapon)
+    spSetUnitRulesParam(unitID,'melee_knife_present',(weapon(1)=='knife' or weapon(2)=='knife') and 1 or 0,{public=true})
+end
+local function beginExchange(style,attacker,label)
+    exchange=exchange+1
+    exchangeStart=spGetGameFrame()
+    spSetUnitRulesParam(unitID,'melee_start_frame',exchangeStart,{public=true})
+    spSetUnitRulesParam(unitID,'melee_style',style,{public=true})
+    spSetUnitRulesParam(unitID,'melee_attacker',actors[attacker],{public=true})
+    spSetUnitRulesParam(unitID,'melee_exchange',exchange,{public=true})
+    spSetUnitRulesParam(unitID,'melee_knife_present',(weapon(1)=='knife' or weapon(2)=='knife') and 1 or 0,{public=true})
+    announce(label)
+    return startMotion(actors[1],'melee'),startMotion(actors[2],'melee')
+end
+local function waitBeat(frame)
+    local remaining=exchangeStart+math.ceil(frame/encounterSpeed)-spGetGameFrame()
+    if remaining>0 then engineSleep(remaining*34) end
+end
+local function finishExchange(one,two)
+    waitMotion(actors[1],one);waitMotion(actors[2],two)
+end
+local function keepOnGround()
+    SetSignalMask(SIG_GROUND)
+    while true do
+        local parent={spGetUnitPieceMatrix(unitID,map.arena)}
+        local front,up,right=spGetUnitVectors(unitID)
+        local parentColumns={{},{},{}}
+        for col=1,3 do for axis=1,3 do
+            parentColumns[col][axis]=-right[axis]*parent[(col-1)*4+1]+up[axis]*parent[(col-1)*4+2]+front[axis]*parent[(col-1)*4+3]
+        end end
+        local anchorX,_,anchorZ=spGetUnitPiecePosDir(unitID,map.arena)
+        if not slots[1].contactLock and alive(actors[1]) and alive(actors[2]) then
+            local x1,_,z1=spGetUnitPiecePosDir(unitID,slots[1].attach)
+            local x2,_,z2=spGetUnitPiecePosDir(unitID,slots[2].attach)
+            local dx,dz=x2-x1,z2-z1
+            local localX=parentColumns[1][1]*dx+parentColumns[1][3]*dz
+            local localZ=parentColumns[3][1]*dx+parentColumns[3][3]*dz
+            for i,slot in ipairs(slots)do
+                local sign=i==1 and 1 or -1
+                local angle=math.atan2(sign*localX,sign*localZ)
+                Turn(slot.turn,Y,angle,12)
+                slot.angles[Y]=math.deg(angle)
+            end
+        end
+        local supported={}
+        local contactHeight=-math.huge
+        for i,id in ipairs(actors)do
+            if alive(id) and slots[i].grounded then
+                local env=spGetScriptEnv(id)
+                -- Predict the attached orientation from today's arena matrix;
+                -- the passenger's unit vectors can still be one tick behind.
+                local m={spGetUnitPieceMatrix(unitID,slots[i].attach)}
+                local columns={{},{},{}}
+                for col=1,3 do for axis=1,3 do
+                    columns[col][axis]=-right[axis]*m[(col-1)*4+1]+up[axis]*m[(col-1)*4+2]+front[axis]*m[(col-1)*4+3]
+                end end
+                local basis={columns[3],columns[2],{-columns[1][1],-columns[1][2],-columns[1][3]}}
+                local x,currentHeight,z=spGetUnitPiecePosDir(unitID,slots[i].attach)
+                local ax,az
+                if slots[i].contactLock then
+                    local c=slots[i].contact or {0,0,2}
+                    local shift,side=groundAnchor+c[1],c[2]
+                    ax=anchorX+parentColumns[1][1]*shift+parentColumns[3][1]*side
+                    az=anchorZ+parentColumns[1][3]*shift+parentColumns[3][3]*side
+                end
+                local desired,nx,nz,handHeight=spCallAsUnit(id,env.previewGroundHeight,basis,x,z,ax,az,
+                    slots[i].contact and slots[i].contact[3])
+                supported[i]={height=desired,x=nx-x,z=nz-z,currentHeight=currentHeight,handHeight=handHeight}
+                if slots[i].contactLock then contactHeight=math.max(contactHeight,desired+handHeight) end
+            end
+        end
+        for i,support in pairs(supported)do
+                -- One shared grip height: only the lower fighter needs to
+                -- support the pair. Independent floor lifts break the hold.
+                local desired=slots[i].contactLock and contactHeight-support.handHeight or support.height
+                local delta={support.x,desired-support.currentHeight,support.z}
+                local distance=math.sqrt(delta[X]^2+delta[Z]^2)
+                if distance>2.5 then delta[X]=delta[X]*2.5/distance;delta[Z]=delta[Z]*2.5/distance end
+                local offset={spGetPieceTranslation(slots[i].move)}
+                for axis=1,3 do
+                    if axis==Y or slots[i].contactLock then
+                        local c=parentColumns[axis]
+                        local target=offset[axis]+c[1]*delta[1]+c[2]*delta[2]+c[3]*delta[3]
+                        Move(slots[i].move,axis,target,1);Move(slots[i].move,axis,target,0)
+                        slots[i].targets[axis]=target
+                    end
+                end
+        end
+        Sleep(33)
+    end
+end
+local function sharedTurn(angles,seconds)
+    seconds=seconds/encounterSpeed
+    for axis,angle in ipairs(angles)do
+        local delta=(math.rad(angle-sharedAngles[axis])+math.pi)%(2*math.pi)-math.pi
+        Turn(map.center,axis,math.rad(angle),math.max(.01,math.abs(delta)/seconds))
+        sharedAngles[axis]=angle
+    end
+end
+local sharedGroundRoll={0,8,12,24,16,42,76,46,24,10}
+local sharedRecoveryRoll={10,8,5,-4,2,0}
+local sharedClinchRoll={0,3,-4,7,-6,3,-8,0}
+local function storyTrack(timeline,rolls,attacker,reach,loseKnife)
+    local direction=attacker==1 and 1 or -1
+    for beat=1,#timeline-1 do
+        local cue=timeline[beat+1]
+        local frames=cue.time-timeline[beat].time
+        local seconds=frames*.033
+        spSetUnitRulesParam(unitID,'combat_motion_beat',cue.cue,{public=true})
+        for _,role in ipairs({'ar','dr'})do
+            local index=role=='ar' and attacker or 3-attacker
+            local angles=cue[role]
+            slots[index].contact={direction*angles[3]*reach,direction*angles[4]*reach,angles[5]}
+            position(slots[index],0,0,index==1 and 90 or -90,seconds,angles[1],direction*angles[2])
+        end
+        -- This is a shared tumble around the coupled grip, not two mirrored
+        -- spins about the actors' feet. The support job keeps that grip joined.
+        sharedTurn({direction*rolls[beat+1]*.2,0,direction*rolls[beat+1]},seconds)
+        if loseKnife and cue.cue=='turn under pressure' then dropWeapon(loseKnife) end
+        waitBeat(cue.time)
+    end
+end
+local function couplePair(drift)
+    groundAnchor=drift
+    for _,slot in ipairs(slots)do slot.contactLock=true end
+    for _,id in ipairs(actors)do spSetUnitRulesParam(id,'combat_motion_ground_phase',1,{public=true}) end
+    if not slots[1].grounded then
+        for i,slot in ipairs(slots)do
+            slot.grounded=true
+            spSetUnitRulesParam(actors[i],'combat_motion_grounded',1,{public=true})
+        end
+        StartThread(keepOnGround)
+    end
+end
+local function releasePair()
+    for _,slot in ipairs(slots)do
+        slot.contactLock=false;slot.contact=nil
+    end
+    for _,id in ipairs(actors)do spSetUnitRulesParam(id,'combat_motion_ground_phase',0,{public=true}) end
+end
+local function groundStruggle(label,attacker,reach,drift,loseKnife)
+    couplePair(drift)
+    local one,two=beginExchange(15,attacker,label..' — ground struggle — attacker '..attacker)
+    storyTrack(GroundStory.ground,sharedGroundRoll,attacker,reach,loseKnife)
+    finishExchange(one,two)
+    -- Keep original track identities: their poses have already reversed the
+    -- advantage. Swapping the tracks here would undo the dramatic reversal.
+    one,two=beginExchange(16,attacker,label..' — ground recovery — attacker '..(3-attacker))
+    storyTrack(GroundStory.recover,sharedRecoveryRoll,attacker,reach)
+    finishExchange(one,two)
+    releasePair()
+end
+local function exhaustedClinch(label,attacker,reach,drift)
+    couplePair(drift)
+    local one,two=beginExchange(17,attacker,label..' — exhausted clinch')
+    storyTrack(GroundStory.exhausted,sharedClinchRoll,attacker,reach)
+    finishExchange(one,two)
+    releasePair()
+end
+local function armedOpening(label,reach)
+    for i,id in ipairs(actors)do
+        local env=spGetScriptEnv(id)
+        spCallAsUnit(id,env.previewEquip,i)
+    end
+    position(slots[1],-reach*1.8,0,90)
+    position(slots[2],reach*1.8,0,-90)
+    local one,two=beginExchange(12,1,label..' — firearm rush and disarm')
+    position(slots[1],-reach*.58,0,90,12*.033)
+    position(slots[2],reach*.58,0,-90,12*.033)
+    waitBeat(18);dropWeapon(2)
+    waitBeat(24);dropWeapon(1)
+    finishExchange(one,two)
+    local hasKnife=spGetUnitRulesParam(actors[1],'combat_motion_has_knife')==1 or spGetUnitRulesParam(actors[2],'combat_motion_has_knife')==1
+    if not hasKnife then return end
+    announce(label..' — retained knife draw')
+    spSetUnitRulesParam(unitID,'melee_start_frame',spGetGameFrame(),{public=true})
+    one,two=startMotion(actors[1],'draw'),startMotion(actors[2],'draw')
+    finishExchange(one,two)
+    for round=1,5 do
+        if weapon(1)~='knife' and weapon(2)~='knife' then break end
+        local attacker=round%2==1 and 1 or 2
+        local disarm=round==3 or round==5
+        if disarm and weapon(3-attacker)~='knife' then attacker=3-attacker end
+        if round==4 then
+            local armed=weapon(1)=='knife' and 1 or 2
+            groundStruggle(label,armed,reach,0,armed)
+        else
+            local defender=3-attacker
+            one,two=beginExchange(disarm and 14 or 13,attacker,
+                label..(disarm and ' — knife loss' or ' — knife pressure and evasion')..' — attacker '..attacker)
+            local sign=attacker==1 and 1 or -1
+            position(slots[attacker],-sign*reach*.66,0,90*sign,.2,6)
+            position(slots[defender],sign*reach*.83,sign*reach*.18,-90*sign,.2,-8)
+            waitBeat(18)
+            if disarm then dropWeapon(defender) end
+            position(slots[attacker],-sign*reach*.8,0,90*sign,.25,-4)
+            position(slots[defender],sign*reach*.7,0,-90*sign,.25,4)
+            finishExchange(one,two)
+        end
+    end
+end
+local function paired(kind,label)
+    spawn(kind,2)
+    local identity=FightingStyles.forName(kind)
+    local fightingStyle=identity and FightingStyles.profiles[identity]
+    encounterSpeed=fightingStyle and fightingStyle.tempo or 1
+    encounterActive=true
+    spSetUnitRulesParam(unitID,'melee_speed',encounterSpeed,{public=true})
+    local reach=(spGetUnitRulesParam(actors[1],'combat_motion_reach')+spGetUnitRulesParam(actors[2],'combat_motion_reach'))*.5
+    announce(label..' — setup')
+    armedOpening(label,reach)
+    local orbit,drift=0,0
+    local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
+    for _,style in ipairs(sequence) do
+        for attacker=1,2 do
+            local profile=exchanges[style]
+            local contact=reach*profile.reach
+            local direction=attacker==1 and 1 or -1
+            local defender=3-attacker
+            local attackerHome=direction*(-contact/2-1)+drift
+            local defenderHome=direction*contact/2+drift
+            position(slots[attacker],attackerHome,0,90*direction,.18)
+            position(slots[defender],defenderHome,0,-90*direction,.18)
+            local one,two=beginExchange(style,attacker,label..' — '..styles[style]..' — attacker '..attacker)
+            -- Close the gap during the step/strike. Both bodies then move
+            -- together on impact; the defender never recoils before contact.
+            local contactFrame=profile.contactFrame or 12
+            position(slots[attacker],attackerHome+direction,0,90*direction,contactFrame*.033)
+            orbit=orbit+direction*(style==7 and 16 or 7)
+            Turn(map.arena,Y,math.rad(orbit),.4)
+            waitBeat(contactFrame)
+            local shift=direction*profile.push
+            position(slots[defender],defenderHome+shift,0,-90*direction,.18,-profile.rock,direction*5)
+            local follow=profile.catchFrames and .25 or 1
+            position(slots[attacker],attackerHome+direction+shift*follow,0,90*direction,.18,4,-direction*4)
+            -- Restore the old arena's shared rocking/tumbling without
+            -- independently spinning partners away from their contact line.
+            Turn(map.center,Z,math.rad(direction*(style==7 and 8 or 4)),.8)
+            if profile.catchFrames then
+                waitBeat(contactFrame+profile.catchFrames)
+                position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,12,-direction*9)
+                position(slots[defender],defenderHome+shift,0,-90*direction,.3,-8,direction*10)
+            elseif style==9 then
+                -- Sustained resistance and grip changes, not a held tableau.
+                waitBeat(24)
+                position(slots[defender],defenderHome-shift,0,-90*direction,.3,8,-direction*7)
+                position(slots[attacker],attackerHome+direction-shift,0,90*direction,.3,-5,direction*7)
+                Turn(map.arena,Y,math.rad(orbit+direction*18),.8)
+                waitBeat(36)
+                position(slots[defender],defenderHome+shift,0,-90*direction,.3,-7,direction*6)
+                position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,6,-direction*6)
+            elseif style==10 then
+                -- Lift, tumble, ground contact, then a resisted scramble up.
+                position(slots[defender],defenderHome+shift,0,-90*direction,.3,-30,direction*12,4)
+                waitBeat(21)
+                position(slots[defender],defenderHome+shift*2,0,-90*direction,.3,-78,direction*25,1)
+                position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,18,-direction*10)
+                waitBeat(30)
+            end
+            finishExchange(one,two)
+            drift=math.max(-6,math.min(6,drift+shift))
+            Turn(map.center,Z,0,.8)
+            if style==10 then groundStruggle(label,attacker,reach,drift) end
+            if style==10 and attacker==2 then exhaustedClinch(label,1,reach,drift) end
+        end
+    end
+    finishEncounter(actors[1],'win')
+    announce(label..' — resolved — winner retains weapon')
+    Sleep(5000)
+    Signal(SIG_GROUND)
+    Turn(map.arena,Y,0,1); Turn(map.arena,Y,0,0)
+    Turn(map.center,Z,0,1); Turn(map.center,Z,0,0)
+end
+local function cycle()
+    SetSignalMask(SIG_CYCLE)
+    while true do
+        spawn('combat_motion_civilian',1)
+        for _,loadout in ipairs({'unarmed','rifle','molotow'}) do
+            position(slots[1],-2*CoverRun.distance,0,90)
+            for directionIndex,speed in ipairs({1,1.6}) do
+                local label = loadout=='unarmed' and 'Civilian cover run' or 'Civilian cover run ('..loadout..')'
+                announce(label..' — '..speed..'x')
+                local direction = directionIndex==1 and 1 or -1
+                Turn(slots[1].turn,Y,math.rad(90*direction),0)
+                for lap=1,4 do
+                    local distance = direction*(-2+lap)*CoverRun.distance
+                    local token = startMotion(actors[1],'cover',speed,nil,loadout)
+                    -- Travel matches the planted foot's stride, rather than
+                    -- sliding a mostly upright actor 70 units in one step cycle.
+                    local info = spGetUnitPieceInfo(unitID,slots[1].move)
+                    Move(slots[1].move,X,distance-info.offset[X],CoverRun.distance/(CoverRun.frames*.033/speed))
+                    waitMotion(actors[1],token)
+                    WaitForMove(slots[1].move,X)
+                end
+            end
+            Sleep(5000)
+        end
+        position(slots[1],0,0,0)
+        for repetition=1,3 do
+            announce('Civilian Molotow throw — live projectile '..repetition)
+            local x,_,z = spGetUnitPosition(unitID)
+            local front = spGetUnitVectors(unitID)
+            local tx = math.max(1,math.min(Game.mapSizeX-1,x+front[1]*120))
+            local tz = math.max(1,math.min(Game.mapSizeZ-1,z+front[3]*120))
+            local target = {tx,Spring.GetGroundHeight(tx,tz),tz}
+            local token = startMotion(actors[1],'throw',1,target)
+            waitMotion(actors[1],token); Sleep(3000)
+        end
+        Sleep(5000)
+        paired('combat_motion_civilian','Civilian close combat')
+        paired('combat_motion_asset','Operative asset close combat')
+        paired('combat_motion_propagator','Propagator close combat')
+        paired('combat_motion_investigator','Investigator close combat')
+    end
+end
+function script.Create()
+    for _,id in pairs(map) do Hide(id) end
+    -- Hidden arena geometry must not intercept a bottle released inside it.
+    -- Path blocking and projectile collision are separate engine flags.
+    Spring.SetUnitBlocking(unitID,false,false,false)
+    Spring.SetUnitNeutral(unitID,true)
+    StartThread(cycle)
+end
+function script.HitByWeapon() return 0 end
+function script.Killed() Signal(SIG_CYCLE); cleanup(); return 0 end
