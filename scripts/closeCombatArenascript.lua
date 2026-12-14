@@ -8,6 +8,7 @@ include "lib_Animation.lua"
 -- uses engine-native Y-up coordinates, including its transport matrices.
 local x_axis, y_axis, z_axis = 1, 2, 3
 local MeleeExchanges = include("animations_melee_exchanges.lua")
+local Environment = include('lib_melee_environment.lua')
 
 local TablesOfPiecesGroups = {}
 TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
@@ -20,7 +21,11 @@ boolStartFight = false
 local fighterOne 
 local fighterTwo 
 local GameConfig = getGameConfig()
-local houseTypeTable = getCultureUnitModelTypes(GameConfig.game.culture, "house", UnitDefs)
+local vehicleTypes = getTruckTypeTable(UnitDefs)
+local environment
+local environmentRunning=false
+local spGetGameFrame=Spring.GetGameFrame
+local spSetUnitRulesParam=Spring.SetUnitRulesParam
 
 attach1 = piece"attach1"
 attach2 = piece"attach2"
@@ -61,29 +66,22 @@ function script.Create()
     
     --Spring.MoveCtrl.Enable(unitID, true)
     StartThread(combatHealthOS)
-    StartThread(randomMove)
 end
 
 function randomMove()
-    while true do
-        x,y,z =Spring.GetUnitPosition(unitID)
-        x,z = x + math.random(0,GameConfig.city.buildings.sizeX*2)*randSign(), z+ math.random(0,GameConfig.city.buildings.sizeX*2)*randSign()
-
-        houses = foreach(
-                    getAllInCircle(x,z, GameConfig.city.buildings.sizeX),
-                    function(id)
-                        if houseTypeTable[Spring.GetUnitDefID(id)] then return id end
-                    end
-                    )
-
-        if #houses == 0 then
-            Command(unitID, "go", {x,y,z}, {})
-        end
-        Sleep(4000)
+    while not environmentRunning do Sleep(100) end
+    local nextGoal=0
+    while environmentRunning do
+        local frame=spGetGameFrame()
+        if frame>=nextGoal then environment:Seek(frame);nextGoal=frame+120 end
+        environment:Step(frame)
+        Sleep(33)
     end
 end
 
 function script.Killed(recentDamage, _)
+    environmentRunning=false
+    if environment then environment:Stop() end
  -- echo("Close Combat Arena ended")
     -- createCorpseCUnitGeneric(recentDamage)
     return 1
@@ -91,6 +89,54 @@ end
 
 
 center = piece"center"
+
+local function environmentalImpact(contact,attacker,epoch,tempo,separation)
+    if not environment:Valid(contact) then environment:Release();return false end
+    environment:Hold(contact)
+    StopSpin(arena,y_axis,0)
+    for axis=1,3 do Turn(center,axis,0,4) end
+    local front,_,right=Spring.GetUnitVectors(unitID)
+    local defender=attacker==fighterOne and fighterTwo or fighterOne
+    -- fighterOne is carried by attach2; fighterTwo by attach1.
+    local sign=defender==fighterOne and 1 or -1
+    local dx,dz=-contact.nx*sign,-contact.nz*sign
+    local lx,lz=-right[1]*dx-right[3]*dz,front[1]*dx+front[3]*dz
+    Turn(arena,y_axis,math.atan2(-lz,lx),6)
+    local function place(move,rot,attach,side)
+        local offset={0,0,0}
+        for _,p in ipairs({move,rot,attach})do
+            local info=Spring.GetUnitPieceInfo(unitID,p)
+            for axis=1,3 do offset[axis]=offset[axis]+info.offset[axis] end
+        end
+        Move(move,x_axis,side*separation*.38-offset[1],60)
+        Move(move,y_axis,-offset[2],60)
+        Move(move,z_axis,-offset[3],60)
+        Turn(rot,x_axis,0,4);Turn(rot,y_axis,math.rad(-side*90),6);Turn(rot,z_axis,0,4)
+    end
+    place(move1,turn1,attach1,-1);place(move2,turn2,attach2,1)
+    local style=contact.kind=='car' and 23 or 22
+    local started=spGetGameFrame()
+    spSetUnitRulesParam(unitID,'melee_start_frame',started)
+    spSetUnitRulesParam(unitID,'melee_style',style)
+    spSetUnitRulesParam(unitID,'melee_attacker',attacker)
+    spSetUnitRulesParam(unitID,'melee_speed',tempo)
+    spSetUnitRulesParam(unitID,'melee_exchange',epoch)
+    spSetUnitRulesParam(unitID,'melee_environment_target',contact.id,{public=true})
+    spSetUnitRulesParam(unitID,'melee_environment_kind',contact.kind,{public=true})
+    local impact=false
+    while spGetGameFrame()-started<math.ceil(54/tempo) do
+        if not currentFighter(attacker) or not currentFighter(defender) or not environment:Valid(contact) then break end
+        if not impact and spGetGameFrame()-started>=math.ceil(18/tempo) then
+            impact=true
+            spSetUnitRulesParam(unitID,'melee_environment_impact',spGetGameFrame(),{public=true})
+            spawnCegAtPieceGround(unitID,defender==fighterOne and move2 or move1,'melee_footstep',0)
+        end
+        Sleep(33)
+    end
+    environment:Release()
+    spSetUnitRulesParam(unitID,'melee_environment_target',-1,{public=true})
+    return true
+end
 
 function fightAnimation()
     local intensity = 0
@@ -136,18 +182,24 @@ function fightAnimation()
             math.max(1, 1 + math.abs(math.cos(intensity * math.pi / 4)) + (math.sin(time / 60000) * 0.5))
         restInterval = math.random(160, 340) + ((intensity % 5) == 4 and 180 or 0)
         for i = 1, attackPulses do
+            local contact=environment and environment:Contact()
+            if contact then
+                local attacker=initivativeSign == -1 and fighterOne or fighterTwo
+                exchange=exchange+1
+                environmentalImpact(contact,attacker,exchange,MeleeExchanges.tempo(attacker),separation)
+            end
             -- Both participants observe the same beat/role; shared synced RNG
             -- gives varied but replayable exchanges, with no immediate repeat.
             local attacker = initivativeSign == -1 and fighterOne or fighterTwo
             local style = MeleeExchanges.chooseStyle(attacker, previousStyle)
             local tempo = MeleeExchanges.tempo(attacker)
-            local beatStarted = Spring.GetGameFrame()
+            local beatStarted = spGetGameFrame()
             previousStyle = style
             exchange = exchange + 1
-            Spring.SetUnitRulesParam(unitID, "melee_style", style)
-            Spring.SetUnitRulesParam(unitID, "melee_speed", tempo)
-            Spring.SetUnitRulesParam(unitID, "melee_attacker", initivativeSign == -1 and fighterOne or fighterTwo)
-            Spring.SetUnitRulesParam(unitID, "melee_exchange", exchange)
+            spSetUnitRulesParam(unitID, "melee_style", style)
+            spSetUnitRulesParam(unitID, "melee_speed", tempo)
+            spSetUnitRulesParam(unitID, "melee_attacker", initivativeSign == -1 and fighterOne or fighterTwo)
+            spSetUnitRulesParam(unitID, "melee_exchange", exchange)
             Spin(arena, y_axis, math.rad(4.2 * randSign()), 0.2)
             if initivativeSign == -1 then
                 Move(move2, 
@@ -195,7 +247,7 @@ function fightAnimation()
             Sleep(restInterval)
             if i==1 then  spawnCegAtPieceGround(unitID, move2, "melee_footstep", 0); spawnCegAtPieceGround(unitID, move1, "melee_footstep", 0)  end
            if math.random(1,10) > 9  then spawnCegAtPiece(unitID, move1, "bloodslay") end
-           local remaining = MeleeExchanges.duration(style)/tempo - (Spring.GetGameFrame()-beatStarted)*1000/30
+           local remaining = MeleeExchanges.duration(style)/tempo - (spGetGameFrame()-beatStarted)*1000/30
            if remaining>0 then Sleep(remaining) end
         end
         Spin(arena, y_axis, math.rad(42 * randSign()), 4.2)
@@ -244,6 +296,11 @@ function combatHealthOS()
     Sleep(1)
 
     if currentFighter(fighterOne) and currentFighter(fighterTwo) then
+        environment=Environment.new(Spring,GG,UnitDefs,unitID,vehicleTypes,{Game.mapSizeX,Game.mapSizeZ})
+        environment:Start(fighterOne,fighterTwo,{[fighterOne]=attach2,[fighterTwo]=attach1})
+        environmentRunning=true
+        environment:Step(spGetGameFrame())
+        StartThread(randomMove)
         StartThread(fightAnimation)
         repeat
             sapHealth(fighterOne, amount)
@@ -251,6 +308,8 @@ function combatHealthOS()
             Sleep(500)
         until not currentFighter(fighterOne) or not currentFighter(fighterTwo)
     end
+    environmentRunning=false
+    if environment then environment:Stop() end
     local function releaseFighter(id)
         if not currentFighter(id) then return end
         Spring.UnitDetach(id)

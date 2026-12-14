@@ -25,6 +25,7 @@ repeats. Both partners share the attacker's tempo so reactions stay in phase.
 The live operative banks also receive the character-specific posture and
 arm-direction treatment. The extended ground/heavy-impact demonstration is
 still preview-only; these changes do not replace the live arena controller.
+Live arenas additionally support [wall and vehicle contacts](combat-environment.md).
 
 Each pair starts with its actual firearm props visible: a gun/rifle and a
 pistol where present. Both rush together; the contact sequence knocks the

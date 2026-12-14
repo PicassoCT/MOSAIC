@@ -684,7 +684,7 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
         end
         if (i < #anim) then
             local t = anim[i + 1]['time'] - anim[i]['time'];
-            if not MeleeExchanges.wait(meleeArena, meleeEpoch, t * 33 * math.abs(1 / speedFactor)) then return 0 end
+            if not MeleeExchanges.waitKey(meleeArena, meleeEpoch, anim[i+1].time, t, speedFactor) then return 0 end
         end
     end
 end

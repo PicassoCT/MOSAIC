@@ -20,9 +20,11 @@ local struggleProfiles={
  [19]={name='DRIVING_KICK',frames=42},
  [20]={name='HEAD_CHECK',frames=24},
  [21]={name='KNEE_CHECK',frames=30},
+ [22]={name='WALL_IMPACT',frames=48},
+ [23]={name='CAR_IMPACT',frames=48},
 }
 local pairedFootwork={MELEE_STEP_ADVANCE=true,MELEE_STEP_RETREAT=true,MELEE_BRACE=true}
-local bracedStyles={[7]=true,[9]=true,[10]=true}
+local bracedStyles={[7]=true,[9]=true,[10]=true,[22]=true,[23]=true}
 local axes={x_axis,y_axis,z_axis}
 local parts={'center','Torso','Head','UpArm1','UpArm2','LowArm1','LowArm2'}
 local profiles={
@@ -154,6 +156,7 @@ function M.register(bank,id,rigOptions)
   bank['MELEE_'..p.name..'_ATTACK']=clip(p,false,retarget,rigOptions and rigOptions.contactReactions)
   bank['MELEE_'..p.name..'_DEFEND']=clip(p,true,retarget,rigOptions and rigOptions.contactReactions)
  end
+ if retarget then include('animations_melee_environment.lua').register(bank,retarget,axes) end
  if rigOptions and rigOptions.contactReactions then
   include('animations_melee_struggle.lua').register(bank,retarget,axes)
   include('animations_melee_armed_ground.lua').register(bank,retarget,axes)
@@ -218,5 +221,20 @@ function M.wait(arena,epoch,milliseconds)
   milliseconds=milliseconds-step
  end
  return true
+end
+function M.waitKey(arena,epoch,nextTime,interval,speed)
+ local style=epoch and Spring.GetUnitRulesParam(arena,'melee_style')
+ if style==22 or style==23 then
+  local started=Spring.GetUnitRulesParam(arena,'melee_start_frame')
+  if started then
+   local target=started+math.ceil(nextTime/speed)
+   while Spring.GetGameFrame()<target do
+    Sleep(33)
+    if M.stale(arena,epoch) then return false end
+   end
+   return true
+  end
+ end
+ return M.wait(arena,epoch,interval*33*math.abs(1/speed))
 end
 return M
