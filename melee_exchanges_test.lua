@@ -64,7 +64,7 @@ local header=headerFile:read('*a');headerFile:close()
 -- The game's header uses Y=3, Z=2; a standalone 1,2,3 mock missed a real roll.
 local axes=assert(header:match('(local x_axis = 1.-local z_axis = 2)'))
 local arenaAxes=source:match('(local x_axis, y_axis, z_axis = [^\n]+)') or ''
-fn=axes..'\n'..arenaAxes..'\n'..fn
+fn=axes..'\n'..arenaAxes..'\nlocal spGetGameFrame=Spring.GetGameFrame\nlocal spSetUnitRulesParam=Spring.SetUnitRulesParam\n'..fn
 local styles,roles={},{}
 local lastStyle,lastEpoch,beats
 local milliseconds=0
