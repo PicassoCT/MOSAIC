@@ -138,12 +138,14 @@ function fightAnimation()
         for i = 1, attackPulses do
             -- Both participants observe the same beat/role; shared synced RNG
             -- gives varied but replayable exchanges, with no immediate repeat.
-            local style = math.random(1, previousStyle and 7 or 8)
-            if previousStyle and style >= previousStyle then style = style + 1 end
+            local attacker = initivativeSign == -1 and fighterOne or fighterTwo
+            local style = MeleeExchanges.chooseStyle(attacker, previousStyle)
+            local tempo = MeleeExchanges.tempo(attacker)
             local beatStarted = Spring.GetGameFrame()
             previousStyle = style
             exchange = exchange + 1
             Spring.SetUnitRulesParam(unitID, "melee_style", style)
+            Spring.SetUnitRulesParam(unitID, "melee_speed", tempo)
             Spring.SetUnitRulesParam(unitID, "melee_attacker", initivativeSign == -1 and fighterOne or fighterTwo)
             Spring.SetUnitRulesParam(unitID, "melee_exchange", exchange)
             Spin(arena, y_axis, math.rad(4.2 * randSign()), 0.2)
@@ -193,7 +195,7 @@ function fightAnimation()
             Sleep(restInterval)
             if i==1 then  spawnCegAtPieceGround(unitID, move2, "melee_footstep", 0); spawnCegAtPieceGround(unitID, move1, "melee_footstep", 0)  end
            if math.random(1,10) > 9  then spawnCegAtPiece(unitID, move1, "bloodslay") end
-           local remaining = MeleeExchanges.duration(style) - (Spring.GetGameFrame()-beatStarted)*1000/30
+           local remaining = MeleeExchanges.duration(style)/tempo - (Spring.GetGameFrame()-beatStarted)*1000/30
            if remaining>0 then Sleep(remaining) end
         end
         Spin(arena, y_axis, math.rad(42 * randSign()), 4.2)

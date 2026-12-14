@@ -44,7 +44,7 @@ SIG_SNIPER_LASER=1024
 SIG_ANIM = 4096 -- independent of the 2048 rooftop animation channel
 local Animations = include('animation_assasin_male.lua')
 local MeleeExchanges = include("animations_melee_exchanges.lua")
-MeleeExchanges.register(Animations, unitID)
+MeleeExchanges.register(Animations, unitID, {fightingStyle='asset'})
 local center = piece('center');
 -- The torso pivot and rope segments both moved in the original document units.
 local translationScale = normalizedMoveScale(center, 0.0254)
@@ -238,11 +238,12 @@ end
 
 function closeCombatOS()
     Sleep(5)
-    Hide(Gun)
-    StartThread(delayedPieceDrop, Pistol, math.random(3,12)*1000)
     oldState = 1
     while true do
         if boolInClosedCombat then
+            local encounter=closeCombat
+            Hide(Gun)
+            StartThread(delayedPieceDrop, Pistol, math.random(3,12)*1000,encounter)
             setOverrideAnimationState(eAnimState.fighting, eAnimState.walking, true, function() return boolInClosedCombat end,    false)
             --Spring.Echo("Operativeasset: Is now in close combat")
             while(boolInClosedCombat and doesUnitExistAlive(closeCombat.arenaID))do
@@ -259,6 +260,7 @@ function closeCombatOS()
             end
             --Spring.Echo("Operativeasset: Is leaving close combat")
             boolInClosedCombat = false
+            showFireArm()
             -- Combat chose its own lower state; native StopMoving need not fire
             -- when a stationary passenger detaches from the arena.
             setOverrideAnimationState(nil, boolWalking and eAnimState.walking or eAnimState.standing, true, nil, false)
@@ -268,8 +270,11 @@ function closeCombatOS()
     end
 end
 
-function delayedPieceDrop (pieces, times)
+function delayedPieceDrop (pieces, times, encounter)
     Sleep(times)
+    -- A sniper/arena removal can end this fight before the delayed drop.
+    -- Never let that old timer disarm the survivor or a later encounter.
+    if not boolInClosedCombat or closeCombat~=encounter or not doesUnitExistAlive(encounter.arenaID) then return end
     Explode(pieces, SFX.FALL)
     Hide(pieces)
 end
@@ -646,6 +651,7 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
     local meleeArena = closeCombat and closeCombat.arenaID
     local meleeEpoch
     animname, meleeEpoch = MeleeExchanges.select(animname, meleeArena, unitID)
+    if meleeEpoch then speedFactor=MeleeExchanges.speed(meleeArena,speedFactor) end
     local anim = Animations[animname];
     local randoffset
     for i = 1, #anim do

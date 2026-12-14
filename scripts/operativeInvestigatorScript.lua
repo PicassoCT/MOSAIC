@@ -50,7 +50,7 @@ local axisSign ={
 
 Animations = include('animation_operativeinvestigator_female.lua')
 local MeleeExchanges = include("animations_melee_exchanges.lua")
-MeleeExchanges.register(Animations, unitID)
+MeleeExchanges.register(Animations, unitID, {fightingStyle='military',hands=true})
 
 local center = piece('center');
 local Torso = piece('Torso');
@@ -212,6 +212,7 @@ function closeCombatOS()
             end
             setViewRadius(unitID, FAR_SIGHTED)
             boolInClosedCombat = false
+            showFireArm()
             -- Combat chose its own lower state; native StopMoving need not fire
             -- when a stationary passenger detaches from the arena.
             setOverrideAnimationState(nil, boolWalking and eAnimState.walking or eAnimState.standing, true, nil, false)
@@ -629,6 +630,7 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
     local meleeArena = closeCombat and closeCombat.arenaID
     local meleeEpoch
     animname, meleeEpoch = MeleeExchanges.select(animname, meleeArena, unitID)
+    if meleeEpoch then speedFactor=MeleeExchanges.speed(meleeArena,speedFactor) end
     local anim = Animations[animname];
 	local randoffset 
     for i = 1, #anim do
