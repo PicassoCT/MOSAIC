@@ -31,10 +31,14 @@ function M.create(id)
             offUpper={-.3,.2,-.93},offLower={.1,-.5,.86},feet={3.8,-1},shift=1.6,height=.94},
         {time=44,upper={-.2,-.72,-.66},lower={-.3,-.72,-.62},torso={30,0,38},
             offUpper={-.35,.4,-.84},offLower={.1,-.4,.91},feet={3.8,-1},shift=2,height=.91},
-        {time=58,upper={.20,-.55,-.81},lower={-.1,-.8,.57},torso={12,0,14},
-            offUpper={-.3,.1,-.95},offLower={.1,-.65,.75},feet={3.8,1.8},shift=2,height=.95,liftBack=.7},
-        {time=72,upper={.30,-.25,-.92},lower={-.10,-.38,.92},torso={0,0,0},
-            offUpper={-.3,-.25,-.92},offLower={.1,-.65,.75},feet={3.8,1.8},shift=2,height=.97},
+        -- Let the empty throwing arm swing past the hip, then settle with
+        -- soft elbows. Returning both forearms upward held a mantis-like pose.
+        {time=58,upper={.12,.18,-.98},lower={-.06,.06,-.99},torso={12,0,14},
+            offUpper={-.15,.08,-.98},offLower={.06,-.22,-.97},feet={3.8,1.8},shift=2,height=.95,liftBack=.7},
+        {time=72,upper={.12,-.06,-.99},lower={-.06,-.23,-.97},torso={3,0,3},
+            offUpper={-.14,-.10,-.98},offLower={.06,-.28,-.96},feet={3.8,1.8},shift=2,height=.97},
+        {time=82,upper={.12,-.08,-.99},lower={-.06,-.20,-.98},torso={0,0,0},
+            offUpper={-.14,-.08,-.99},offLower={.06,-.24,-.97},feet={3.8,1.8},shift=2,height=.97},
     }
     local function pose(p)
         local upper,lower=retarget(2,p.upper,p.lower)
