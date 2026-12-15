@@ -108,8 +108,13 @@ and faces away while the first fighter follows the arena normally.
 The civilian cover preview uses `animations_civilian_cover_run.lua`: a lowered
 pelvis, deeply bent knees, forward-hunched torso and tucked head. Only unarmed
 actors draw a protective forearm near the head and the other toward the chest.
-Armed actors retain the existing loaded-arm pose and visible weapon; the armed
-gait does not issue any arm commands. The foot's planted
+Armed actors use separate native grip poses from
+`animations_civilian_cover_carry.lua`: a two-handed rifle hold with palms at the
+trigger grip and handguard, or a tucked bottle hold with the free arm low.
+Wrist rotations and small weapon translations fit the civilian0_western mesh;
+the armed gait leaves these channels alone so both hands follow the torso
+together. Leaving cover resets those offsets before the throw or melee pose.
+These fixed profiles apply to the preview's civilian rig. The foot's planted
 phase matches stage travel; short, quicker recovery steps stay low. Consecutive
 strides never reset to the standing pose. The existing `WALKCYCLE_COVERWALK`
 bank remains intact. The production civilian cover state still chooses the

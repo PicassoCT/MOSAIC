@@ -5,6 +5,7 @@ local Melee = include 'animations_melee_exchanges.lua'
 local Idle = include 'lib_civilian_idle_pose.lua'
 local Gathering = include 'animations_civilian_gatherings.lua'
 local CoverRun = include 'animations_civilian_cover_run.lua'
+local CoverCarry = include 'animations_civilian_cover_carry.lua'
 local Throw = include 'animations_civilian_throw.lua'
 local Inventory = include 'lib_combat_preview_inventory.lua'
 local Ground = include 'lib_combat_preview_ground.lua'
@@ -109,12 +110,13 @@ local coverLoadouts = {
     rifle={clip='WALKCYCLE_COVER_RUN_ARMED',piece='ak47'},
     molotow={clip='WALKCYCLE_COVER_RUN_ARMED',piece='molotow'},
 }
-local carryArmPieces = {[pieces.UpArm1]=true,[pieces.UpArm2]=true,
-    [pieces.LowArm1]=true,[pieces.LowArm2]=true}
 if profile.civilian then
     bank.WALKCYCLE_COVER_RUN,coverInitial.unarmed = CoverRun.create(unitID,false)
     bank.WALKCYCLE_COVER_RUN_ARMED,coverInitial.armed = CoverRun.create(unitID,true)
     bank.PREVIEW_MOLOTOW_THROW,throwInitial = Throw.create(unitID)
+    for loadout,cover in pairs(coverLoadouts) do
+        if cover.piece then cover.carry = CoverCarry.create(pieces,loadout) end
+    end
 end
 
 local bodyNames = {
@@ -277,13 +279,11 @@ function previewMotion(mode, arena, speed, target, request, loadout)
         end
         if mode=='cover' then
             if cover.piece then
-                -- Use the existing loaded-arm pose; the armed gait only
-                -- owns the crouched body and legs, including on later laps.
-                for _,cmd in ipairs(bank.UPBODY_LOADED[1].commands) do
-                    if carryArmPieces[cmd.p] then
-                        commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,1)
-                        commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,0)
-                    end
+                -- Loadout-specific palms stay on the grips while the armed
+                -- gait owns the torso and legs, including on later laps.
+                for _,cmd in ipairs(cover.carry) do
+                    commands[cmd.c](cmd.p,cmd.a,cmd.t,1)
+                    commands[cmd.c](cmd.p,cmd.a,cmd.t,0)
                 end
                 Show(assert(pieces[cover.piece],'Missing preview weapon'))
             end
