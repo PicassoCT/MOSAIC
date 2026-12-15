@@ -218,6 +218,10 @@ local function environment(id,defID)
                 assert(actor.rules.combat_motion_encounter_active==0,'winner restored before encounter ended')
                 assert(actor.rules.combat_motion_weapon~='unarmed','winner lost its firearm permanently')
                 winnerRestorations=winnerRestorations+1
+                if actor.rules.combat_motion_resolution=='finisher' then
+                    assert(units[actor.parent].rules.combat_motion_finish_completed==1,
+                        'winner restored its weapon before the finisher ended')
+                end
             end
             if key=='combat_motion_clip' and value:find('GROUND_KNIFE',1,true) then
                 assert(actor.rules.combat_motion_weapon=='knife','lost knife still drove ground attack animation')
@@ -349,6 +353,8 @@ assert(#projectiles==3,'expected one real projectile for each of three throws')
 local cases={}
 for _,entry in ipairs(announcements)do cases[entry.text:match('%] (.*)')]=true end
 for _,kind in ipairs({'Civilian','Operative asset','Propagator','Investigator'}) do
+    local finish=(kind=='Operative asset' or kind=='Investigator') and 'neck-twist finish' or 'strangling finish'
+    assert(cases[kind..' close combat — '..finish..' — attacker 1'],'missing terminal duet')
     for _,name in ipairs({'slipping straight','raking body hook','driving palm','body-check assault','grounded body kick','elbow drop'}) do
         for role=1,2 do assert(cases[kind..' close combat — '..name..' — attacker '..role],'missing parametric duet: '..name) end
     end
@@ -466,4 +472,45 @@ assert(not units[focused].moveControlled,'interrupted clinch retained MoveCtrl')
 destroy(focused)
 assert(next(units)==nil and next(threads)==nil,'focused preview leaked after interrupted clinch')
 assert(previewDefinitions.combat_motion_test_parametric.customParams.combat_motion_focus=='parametric')
+assert(previewDefinitions.combat_motion_test_finishers.customParams.combat_motion_focus=='finishers')
+-- Two focused cycles cover both finishes and both winning slots on every rig.
+unitDefs[1].customParams={combat_motion_focus='finishers'}
+local finishStage=create('combat_motion_test')
+unitDefs[1].customParams=nil
+local restoredBefore=winnerRestorations
+local finishCases={}
+runUntil(function()
+    local stageState=units[finishStage]
+    local style=stageState.rules.melee_style
+    if style==30 or style==31 then
+        local actor=units[stageState.rules.melee_attacker]
+        finishCases[actor.defID..':'..style]=true
+    end
+    return winnerRestorations==restoredBefore+8
+end)
+for defID=2,5 do for _,style in ipairs({30,31}) do
+    assert(finishCases[defID..':'..style],'focused preview skipped a finisher/rig combination')
+end end
+units[finishStage].env.script.Killed();destroy(finishStage)
+assert(next(units)==nil and next(threads)==nil,'finisher preview leaked after cleanup')
+-- External intervention must cancel either finisher, including removal of
+-- the apparent winner. No delayed terminal callback may resolve it again.
+for _,style in ipairs({30,31}) do
+    unitDefs[1].customParams={combat_motion_focus='finishers'}
+    local owner=create('combat_motion_test')
+    unitDefs[1].customParams=nil
+    runUntil(function()return units[owner].rules.melee_style==style end)
+    local victim=units[owner].rules.melee_attacker
+    local survivor=units[owner].rules.melee_defender
+    local before=winnerRestorations
+    destroy(victim)
+    assert(units[owner].env.previewResolveEncounter(survivor,'sniper'))
+    local settle=now+6000
+    runUntil(function()return now>=settle end)
+    assert(winnerRestorations==before+1,'interrupted finisher resolved more than once')
+    assert(units[survivor].rules.combat_motion_result=='winner')
+    assert(units[owner].rules.combat_motion_finish_completed==0,'cancelled finisher completed later')
+    units[owner].env.script.Killed();destroy(owner)
+    assert(next(units)==nil and next(threads)==nil,'interrupted finisher leaked')
+end
 print('PASS: full/focused cycles, mass-driven tackles, both/mixed knives, grounded assaults, travelling clinch, winner/sniper restoration, bottle flight, cleanup')

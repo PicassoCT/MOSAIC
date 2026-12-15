@@ -111,3 +111,28 @@ for key in pairs(styles.profiles)do
     assert(angle(defended[1],'Head',1)>25,'trained identity lost its desperate reaction')
 end
 print('PASS: asymmetric ground tracks, adaptive knife roles, impact-first recoil, kick extension, contested breathing lull')
+
+for style,name in pairs({[30]='FINISH_STRANGLE',[31]='FINISH_NECK_TWIST'}) do
+    local profile=story.finishers[style]
+    local a,d=bank['MELEE_'..name..'_ATTACK'],bank['MELEE_'..name..'_DEFEND']
+    assert(#a==#d and #a==#profile.track and #a==#profile.rolls)
+    for i=1,#a do
+        assert(a[i].time==d[i].time and a[i].time==profile.track[i].time,'finisher duet lost shared clock')
+        for _,clip in ipairs({a,d}) do for _,command in ipairs(clip[i].commands) do
+            assert(command.t==command.t and command.s>0 and command.s<100,'invalid finisher channel')
+        end end
+    end
+    assert(profile.track[#d].dr[1]==-90,'defeated fighter rose at end of finisher')
+    assert(profile.track[#d-1].release and profile.track[#d].release,'finisher never lets go')
+    for _,part in ipairs({'Torso','Head','UpArm1','UpArm2','LowArm1','LowArm2','UpLeg1','UpLeg2','LowLeg1','LowLeg2'}) do
+        for axis=1,3 do
+            assert(angle(d[#d-2],part,axis)==angle(d[#d-1],part,axis),'defeated body did not settle')
+        end
+    end
+end
+for _,frame in ipairs(bank.MELEE_FINISH_NECK_TWIST_DEFEND) do
+    if frame.time<36 then assert(angle(frame,'Head',2)==0,'neck reacted before the paired turn') end
+end
+assert(story.strangle[#story.strangle].time>story.neckTwist[#story.neckTwist].time,
+    'struggling finish lost its longer resistance phase')
+print('PASS: synchronized finishers, contact-first turn, release and terminal defeat poses')
