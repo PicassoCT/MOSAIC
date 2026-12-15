@@ -47,6 +47,11 @@ for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_par
 units.combat_motion_test_parametric.name='Parametric combat motion test'
 units.combat_motion_test_parametric.description='Variable strikes, body checks, ground attacks and stumbling clinches'
 units.combat_motion_test_parametric.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='parametric'}
+units.combat_motion_test_finishers={}
+for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_finishers[key]=value end
+units.combat_motion_test_finishers.name='Combat finisher motion test'
+units.combat_motion_test_finishers.description='Paired strangling and neck-twist finishes, all four rigs and alternating winners'
+units.combat_motion_test_finishers.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='finishers'}
 for _,def in pairs(units) do
     def.buildCostEnergy, def.buildCostMetal, def.buildTime = 0, 0, 1
     def.maxDamage, def.mass = 9000, 100

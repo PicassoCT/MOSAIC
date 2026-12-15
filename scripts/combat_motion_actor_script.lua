@@ -30,7 +30,8 @@ local pieces = spGetUnitPieceMap(unitID)
 local inventory = Inventory.new(unitID,pieces)
 previewGroundHeight = Ground.new(unitID,pieces)
 local combatModes={melee=true,draw=true}
-local fullBodyStyles={[9]=true,[10]=true,[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true}
+local fullBodyStyles={[9]=true,[10]=true,[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true,
+    [30]=true,[31]=true}
 local parametric=Parametric.new(unitID,{torso=profile.civilian and 'UpBody' or 'Torso',
     head=profile.civilian and 'Head1' or 'Head',hands=profile.civilian or profile.hands})
 -- Bind-space reach excludes hats, props and other model-height outliers.
@@ -356,13 +357,15 @@ function previewResolve(won,reason)
     -- Resetting all channels first queued a return to the bind/T-pose.
     activeMode='resolved'
     local clip=bank[won and 'MELEE_RESOLVE_ATTACK' or 'MELEE_RESOLVE_DEFEND']
-    for _,cmd in ipairs(clip[1].commands)do
-        commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,math.max(4,cmd.s))
+    if won or reason~='finisher' then
+        for _,cmd in ipairs(clip[1].commands)do
+            commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,math.max(4,cmd.s))
+        end
     end
     for axis=1,3 do Move(pieces.center,axis,0,12) end
     inventory.restoreVisibility()
-    spSetUnitRulesParam(unitID,'combat_motion_result',won and 'winner' or 'loser',{public=true})
     spSetUnitRulesParam(unitID,'combat_motion_resolution',reason,{public=true})
+    spSetUnitRulesParam(unitID,'combat_motion_result',won and 'winner' or 'loser',{public=true})
     return true
 end
 

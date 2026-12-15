@@ -7,7 +7,8 @@ local Carrier = include 'lib_combat_preview_carrier.lua'
 local Parametric = include 'animations_melee_parametric.lua'
 local Environment = include 'lib_melee_environment.lua'
 local previewVehicles=Environment.previewVehicles(UnitDefs)
-local focusedPreview=(UnitDefs[unitDefID].customParams or {}).combat_motion_focus=='parametric'
+local previewFocus=(UnitDefs[unitDefID].customParams or {}).combat_motion_focus
+local finisherUses={}
 local spCreateUnit, spDestroyUnit = Spring.CreateUnit, Spring.DestroyUnit
 local spValidUnitID, spGetUnitIsDead = Spring.ValidUnitID, Spring.GetUnitIsDead
 local spSetUnitRulesParam, spGetUnitRulesParam = Spring.SetUnitRulesParam, Spring.GetUnitRulesParam
@@ -76,7 +77,7 @@ local function finishEncounter(winner,reason)
             spCallAsUnit(id,env.previewResolve,id==winner,reason)
         end
     end
-    settleResult(winner)
+    settleResult(winner,reason=='finisher')
     spSetUnitRulesParam(unitID,'combat_motion_winner',winner,{public=true})
     return true
 end
@@ -294,7 +295,7 @@ local function storyTrack(timeline,rolls,attacker,reach,loseKnife,travel)
             local index=role=='ar' and attacker or 3-attacker
             local angles=cue[role]
             groundPosture(slots[index],angles[1],direction*angles[2],frames)
-          if timeline==GroundStory.recover then
+          if timeline==GroundStory.recover or cue.release then
             slots[index].contactLock=false;slots[index].contact=nil
             slots[index].clearance=angles[6] or 0
             spSetUnitRulesParam(actors[index],'combat_motion_ground_phase',role=='ar' and cue.time<81 and 1 or 0,{public=true})
@@ -303,7 +304,8 @@ local function storyTrack(timeline,rolls,attacker,reach,loseKnife,travel)
           else
             local reversed=timeline==GroundStory.ground and cue.time>=66
             local controlling=(role=='ar')~=reversed
-            local contact=controlling and 2 or (timeline==GroundStory.choke and 'head' or 'torso')
+            local headContact=timeline==GroundStory.choke or timeline==GroundStory.strangle or timeline==GroundStory.neckTwist
+            local contact=controlling and 2 or (headContact and 'head' or 'torso')
             slots[index].contact={direction*angles[3]*reach,direction*angles[4]*reach,contact}
             position(slots[index],0,0,index==1 and 90 or -90,seconds)
           end
@@ -333,7 +335,7 @@ local function releasePair()
     end
     for _,id in ipairs(actors)do if alive(id) then spSetUnitRulesParam(id,'combat_motion_ground_phase',0,{public=true}) end end
 end
-settleResult=function(winner)
+settleResult=function(winner,preserveDefeat)
     local previousPostures={slots[1].posture,slots[2].posture}
     releasePair()
     Signal(SIG_GROUND)
@@ -347,8 +349,12 @@ settleResult=function(winner)
         spSetUnitRulesParam(actors[i],'combat_motion_grounded',1,{public=true})
         spSetUnitRulesParam(actors[i],'combat_motion_ground_phase',won and 0 or 1,{public=true})
         slot.posture=previousPostures[i]
-        groundPosture(slot,won and 0 or -90,won and 0 or 24,18)
-        position(slot,(i==1 and -1 or 1)*reach*.85,0,i==1 and 90 or -90,.6)
+        if won or not preserveDefeat then groundPosture(slot,won and 0 or -90,won and 0 or 24,18) end
+        -- A completed finisher already placed the loser on the floor. Keep
+        -- that landing spot instead of dragging the body back to a home slot.
+        if won or not preserveDefeat then
+            position(slot,(i==1 and -1 or 1)*reach*.85,0,i==1 and 90 or -90,.6)
+        end
       else slot.grounded=false end
     end
     StartThread(keepOnGround)
@@ -551,6 +557,23 @@ local function bodyCheckAssault(label,attacker,reach,drift)
     groundStruggle(label,attacker,reach,drift)
     return drift
 end
+local function finishingExchange(kind,label,reach,drift)
+    local count=finisherUses[kind] or 0
+    finisherUses[kind]=count+1
+    local identity=FightingStyles.forName(kind)
+    local prefersTwist=identity=='asset' or identity=='military'
+    local style=30+((count+(prefersTwist and 1 or 0))%2)
+    local attacker=1+count%2
+    local profile=GroundStory.finishers[style]
+    couplePair(drift)
+    spSetUnitRulesParam(unitID,'combat_motion_finisher',style,{public=true})
+    spSetUnitRulesParam(unitID,'combat_motion_finish_completed',0,{public=true})
+    local one,two=beginExchange(style,attacker,label..' — '..profile.name..' — attacker '..attacker)
+    storyTrack(profile.track,profile.rolls,attacker,reach)
+    finishExchange(one,two)
+    spSetUnitRulesParam(unitID,'combat_motion_finish_completed',1,{public=true})
+    finishEncounter(actors[attacker],'finisher')
+end
 local function paired(kind,label,focused)
     spawn(kind,2)
     for _,id in ipairs(actors) do spSetUnitRulesParam(id,'combat_motion_kind',kind,{public=true}) end
@@ -564,65 +587,67 @@ local function paired(kind,label,focused)
     announce(label..' — setup')
     armedOpening(label,reach)
     local orbit,drift=0,0
-    local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
-    if focused then sequence={} end
-    for _,style in ipairs(sequence) do
-        for attacker=1,2 do
-          if style==9 or style==10 then
-            linkedGrapple(style,label,attacker,reach,drift)
-            if style==10 then groundStruggle(label,attacker,reach,drift) end
-            if style==10 and attacker==2 then exhaustedClinch(label,1,reach,drift) end
-          else
-            local profile=exchanges[style]
-            local contact=reach*profile.reach
-            local direction=attacker==1 and 1 or -1
-            local defender=3-attacker
-            local attackerHome=direction*(-contact/2-1)+drift
-            local defenderHome=direction*contact/2+drift
-            position(slots[attacker],attackerHome,0,90*direction,.18)
-            position(slots[defender],defenderHome,0,-90*direction,.18)
-            local one,two=beginExchange(style,attacker,label..' — '..styles[style]..' — attacker '..attacker)
-            -- Close the gap during the step/strike. Both bodies then move
-            -- together on impact; the defender never recoils before contact.
-            local contactFrame=profile.contactFrame or 12
-            position(slots[attacker],attackerHome+direction,0,90*direction,contactFrame*.033)
-            orbit=orbit+direction*(style==7 and 16 or 7)
-            Turn(map.arena,Y,math.rad(orbit),.4)
-            waitBeat(contactFrame)
-            local shift=direction*profile.push
-            position(slots[defender],defenderHome+shift,0,-90*direction,.18,-profile.rock,direction*5)
-            local follow=profile.catchFrames and .25 or 1
-            position(slots[attacker],attackerHome+direction+shift*follow,0,90*direction,.18,4,-direction*4)
-            -- Restore the old arena's shared rocking/tumbling without
-            -- independently spinning partners away from their contact line.
-            Turn(map.center,Z,math.rad(direction*(style==7 and 8 or 4)),.8)
-            if profile.catchFrames then
-                waitBeat(contactFrame+profile.catchFrames)
-                position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,12,-direction*9)
-                position(slots[defender],defenderHome+shift,0,-90*direction,.3,-8,direction*10)
+    if focused~='finishers' then
+        local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
+        if focused then sequence={} end
+        for _,style in ipairs(sequence) do
+            for attacker=1,2 do
+              if style==9 or style==10 then
+                linkedGrapple(style,label,attacker,reach,drift)
+                if style==10 then groundStruggle(label,attacker,reach,drift) end
+                if style==10 and attacker==2 then exhaustedClinch(label,1,reach,drift) end
+              else
+                local profile=exchanges[style]
+                local contact=reach*profile.reach
+                local direction=attacker==1 and 1 or -1
+                local defender=3-attacker
+                local attackerHome=direction*(-contact/2-1)+drift
+                local defenderHome=direction*contact/2+drift
+                position(slots[attacker],attackerHome,0,90*direction,.18)
+                position(slots[defender],defenderHome,0,-90*direction,.18)
+                local one,two=beginExchange(style,attacker,label..' — '..styles[style]..' — attacker '..attacker)
+                -- Close the gap during the step/strike. Both bodies then move
+                -- together on impact; the defender never recoils before contact.
+                local contactFrame=profile.contactFrame or 12
+                position(slots[attacker],attackerHome+direction,0,90*direction,contactFrame*.033)
+                orbit=orbit+direction*(style==7 and 16 or 7)
+                Turn(map.arena,Y,math.rad(orbit),.4)
+                waitBeat(contactFrame)
+                local shift=direction*profile.push
+                position(slots[defender],defenderHome+shift,0,-90*direction,.18,-profile.rock,direction*5)
+                local follow=profile.catchFrames and .25 or 1
+                position(slots[attacker],attackerHome+direction+shift*follow,0,90*direction,.18,4,-direction*4)
+                -- Restore the old arena's shared rocking/tumbling without
+                -- independently spinning partners away from their contact line.
+                Turn(map.center,Z,math.rad(direction*(style==7 and 8 or 4)),.8)
+                if profile.catchFrames then
+                    waitBeat(contactFrame+profile.catchFrames)
+                    position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,12,-direction*9)
+                    position(slots[defender],defenderHome+shift,0,-90*direction,.3,-8,direction*10)
+                end
+                finishExchange(one,two)
+                drift=math.max(-6,math.min(6,drift+shift))
+                Turn(map.center,Z,0,.8)
+              end
             end
-            finishExchange(one,two)
-            drift=math.max(-6,math.min(6,drift+shift))
-            Turn(map.center,Z,0,.8)
-          end
         end
-    end
-    local iteration=0
-    for _,style in ipairs({24,25,26}) do
-        for attacker=1,2 do
-            iteration=iteration+1
-            drift=parametricExchange(style,attacker,label,reach,drift,iteration)
+        local iteration=0
+        for _,style in ipairs({24,25,26}) do
+            for attacker=1,2 do
+                iteration=iteration+1
+                drift=parametricExchange(style,attacker,label,reach,drift,iteration)
+            end
         end
+        local mass1=spGetUnitRulesParam(actors[1],'combat_motion_mass') or 100
+        local mass2=spGetUnitRulesParam(actors[2],'combat_motion_mass') or 100
+        if mass1==mass2 then
+            for attacker=1,2 do drift=bodyCheckAssault(label,attacker,reach,drift) end
+        else
+            drift=bodyCheckAssault(label,mass1>mass2 and 1 or 2,reach,drift)
+        end
+        if focused then exhaustedClinch(label,1,reach,drift) end
     end
-    local mass1=spGetUnitRulesParam(actors[1],'combat_motion_mass') or 100
-    local mass2=spGetUnitRulesParam(actors[2],'combat_motion_mass') or 100
-    if mass1==mass2 then
-        for attacker=1,2 do drift=bodyCheckAssault(label,attacker,reach,drift) end
-    else
-        drift=bodyCheckAssault(label,mass1>mass2 and 1 or 2,reach,drift)
-    end
-    if focused then exhaustedClinch(label,1,reach,drift) end
-    finishEncounter(actors[1],'win')
+    finishingExchange(kind,label,reach,drift)
     announce(label..' — resolved — winner retains weapon')
     Sleep(5000)
     Signal(SIG_GROUND)
@@ -632,7 +657,7 @@ end
 local function cycle()
     SetSignalMask(SIG_CYCLE)
     while true do
-      if not focusedPreview then
+      if not previewFocus then
         spawn('combat_motion_civilian',1)
         for _,loadout in ipairs({'unarmed','rifle','molotow'}) do
             position(slots[1],-2*CoverRun.distance,0,90)
@@ -667,10 +692,10 @@ local function cycle()
         end
         Sleep(5000)
       end
-        paired('combat_motion_civilian','Civilian close combat',focusedPreview)
-        paired('combat_motion_asset','Operative asset close combat',focusedPreview)
-        paired('combat_motion_propagator','Propagator close combat',focusedPreview)
-        paired('combat_motion_investigator','Investigator close combat',focusedPreview)
+        paired('combat_motion_civilian','Civilian close combat',previewFocus)
+        paired('combat_motion_asset','Operative asset close combat',previewFocus)
+        paired('combat_motion_propagator','Propagator close combat',previewFocus)
+        paired('combat_motion_investigator','Investigator close combat',previewFocus)
     end
 end
 function script.Create()

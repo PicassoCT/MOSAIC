@@ -15,6 +15,9 @@ local grips={
     frame={{.48,-.62,-.42},{-.10,-.95,.18}},
     wrist={{.35,-.65,-.48},{-.24,-.92,.30}},
     rest={{.15,-.08,-.98},{-.12,-.12,-.98}},
+    headHold={{.22,-.72,.65},{-.20,-.94,.26}},
+    headTurn={{.42,-.65,.63},{-.48,-.83,.24}},
+    clutch={{.26,-.46,.85},{-.14,-.94,.30}},
 }
 -- Each silhouette has distinct arms and legs, including a supporting limb.
 -- Legs: upper-left, upper-right, lower-left, lower-right (pitch, yaw, roll).
@@ -75,6 +78,24 @@ local poses={
         legs={{-56,0,18},{8,0,-20},{82,0,0},{42,0,0}}},
     escapeStep={torso={12,0,14},head={-4,0,-8},arms={'cover','frame'},
         legs={{10,0,20},{-38,0,-18},{24,0,0},{58,0,0}}},
+    finishGrip={torso={12,0,-8},head={-5,0,6},arms={'headHold','headHold'},
+        legs={{-34,0,14},{-10,0,-18},{58,0,0},{24,0,0}}},
+    finishResist={torso={-8,0,16},head={8,0,-8},arms={'clutch','clutch'},
+        legs={{-24,0,18},{-48,0,-12},{42,0,0},{76,0,0}}},
+    finishPull={torso={24,0,16},head={-8,0,-8},arms={'headHold','headTurn'},
+        legs={{-56,0,18},{-16,0,-12},{90,0,0},{32,0,0}}},
+    finishFightBack={torso={4,0,-24},head={4,0,14},arms={'clutch','check'},
+        legs={{-52,0,10},{-18,0,-22},{86,0,0},{36,0,0}}},
+    finishSag={torso={12,0,12},head={22,0,-16},arms={'clutch','rest'},
+        legs={{-64,0,20},{-38,0,-16},{110,0,0},{74,0,0}}},
+    finishTurn={torso={18,0,32},head={-6,0,-14},arms={'headTurn','headHold'},
+        legs={{-44,0,18},{-18,0,-14},{72,0,0},{36,0,0}}},
+    finishTurned={torso={-8,0,-16},head={12,36,-32},arms={'clutch','rest'},
+        legs={{-58,0,14},{-24,0,-22},{98,0,0},{52,0,0}}},
+    finishRelease={torso={24,0,12},head={8,0,-8},arms={'reach','rest'},
+        legs={{-54,0,14},{-16,0,-12},{90,0,0},{32,0,0}}},
+    finishDown={torso={2,0,8},head={12,20,-18},arms={'rest','rest'},
+        legs={{-12,0,10},{-28,0,-16},{24,0,0},{48,0,0}}},
 }
 -- Carrier tuples: pitch, roll, contact X/Z in arm lengths, contact hand.
 -- Negative pitch lays the pressured fighter back while the pursuer stays low.
@@ -137,10 +158,38 @@ M.choke={
     {time=66,cue='break the hold',a='guard',d='guard',ar={0,0,.04,0,2},dr={0,0,.14,0,1}},
 }
 M.resolve={{time=0,a='guard',d='shell'},{time=24,a='guard',d='defeated'}}
+-- Cinematic terminal duets: contact, resisted motion, collapse, then release.
+-- Neither participant returns to a guard after the defeated track goes limp.
+M.strangle={
+    {time=0,cue='finisher approach',a='guard',d='guard',ar={0,0,0,0},dr={0,0,.12,0}},
+    {time=18,cue='finisher grip',a='finishGrip',d='finishResist',ar={8,-5,0,0},dr={-6,6,.12,0}},
+    {time=36,cue='finisher resistance',a='finishPull',d='finishFightBack',ar={16,8,-.08,.04},dr={-10,-12,.04,.04}},
+    {time=54,cue='finisher last struggle',a='finishGrip',d='finishResist',ar={8,-8,.04,-.04},dr={-8,10,.16,-.04}},
+    {time=72,cue='finisher grip holds',a='finishPull',d='finishFightBack',ar={18,6,-.04,0},dr={-12,-8,.08,0}},
+    {time=96,cue='finisher strength fades',a='finishPull',d='finishSag',ar={26,-6,.04,0},dr={-40,14,.18,.04}},
+    {time=114,cue='finisher collapse',a='finishRelease',d='finishDown',ar={24,-8,.08,0},dr={-78,20,.26,.08},release=true},
+    {time=132,cue='finisher release',a='guard',d='finishDown',ar={8,-4,-.32,0},dr={-90,24,.32,.08},release=true},
+    {time=150,cue='finisher settled',a='guard',d='finishDown',ar={0,0,-.55,0},dr={-90,24,.32,.08},release=true},
+}
+M.neckTwist={
+    {time=0,cue='finisher approach',a='guard',d='guard',ar={0,0,0,0},dr={0,0,.12,0}},
+    {time=18,cue='finisher grip',a='finishGrip',d='finishResist',ar={8,-5,0,0},dr={-6,6,.12,0}},
+    {time=30,cue='finisher resistance',a='finishPull',d='finishFightBack',ar={12,-10,.04,0},dr={-8,10,.16,0}},
+    {time=36,cue='finisher turn starts',a='finishPull',d='finishFightBack',ar={12,-10,.04,0},dr={-8,10,.16,0}},
+    {time=42,cue='finisher sharp turn',a='finishTurn',d='finishTurned',ar={18,20,-.04,.04},dr={-18,-20,.08,.04}},
+    {time=60,cue='finisher collapse',a='finishRelease',d='finishDown',ar={24,-8,.08,0},dr={-78,20,.26,.08},release=true},
+    {time=78,cue='finisher release',a='guard',d='finishDown',ar={8,-4,-.32,0},dr={-90,24,.32,.08},release=true},
+    {time=96,cue='finisher settled',a='guard',d='finishDown',ar={0,0,-.55,0},dr={-90,24,.32,.08},release=true},
+}
+M.finishers={
+    [30]={name='strangling finish',track=M.strangle,rolls={0,2,-4,4,-3,6,10,4,0}},
+    [31]={name='neck-twist finish',track=M.neckTwist,rolls={0,2,-4,-4,12,10,4,0}},
+}
 local variants={GROUND={track='ground'},GROUND_KNIFE={track='ground',knife=true},
     GROUND_EVADE={track='ground',evade=true},RECOVER={track='recover'},EXHAUSTED={track='exhausted'},
     THROW={track='throw'},CHOKEHOLD={track='choke',choke=true},RESOLVE={track='resolve'},
-    RECOVER_SWEEP={track='recover',sweep=true}}
+    RECOVER_SWEEP={track='recover',sweep=true},
+    FINISH_STRANGLE={track='strangle'},FINISH_NECK_TWIST={track='neckTwist'}}
 local function actorPose(name,retarget,variant)
     if variant.sweep and name=='floorKick' then name='floorSweep' end
     local source=poses[name]
