@@ -44,6 +44,12 @@ Only geometry that was already visible can remain as a remnant. Children
 inherit their parent's movement, independent decorations follow their owner,
 and authored rotation is preserved under the small collapse tilt.
 
+On Arab and Western houses, the first twelve columns to settle can each
+display a wreckage heap. The damage script places a hidden `Ruin_DecoN`
+piece on top of the highest visible remnant. Further damage to that column
+repositions its existing heap with the same rotation. The heaps are part of
+the house model and disappear when final collapse begins.
+
 Broken pieces cannot reappear through construction, night lighting or scripted
 animations; retained remnants cannot be moved or hidden by those later
 animations. Failed sections lose their window/radiance entries and rooftop
