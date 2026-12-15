@@ -68,26 +68,34 @@ resistance; throws lead into sustained dirt fighting and a separate recovery.
 Ground choreography has unequal roles: pressure, retreat, a failed rise,
 and reversal. Recovery breaks contact with an off-line roll and alternates a
 floor kick with a leg sweep. The pursuer reacts on the counter's contact beat;
-the grounded fighter rolls into space, plants, springs up and lands outside
-immediate reach. Its shared cue
+the grounded fighter stays low through the roll and floor counter, then plants
+a hand and foot, pushes up, and springs back outside immediate reach. Planting
+and pushing are separate beats before the short escape step. Its shared cue
 timeline drives both actor tracks and the carrier. The center rotates the
-whole pair about their coupled grip; individual rotators layer different
-small body angles onto that tumble. Throws and chokeholds now use this same
+whole pair about their coupled grip; individual rotators compensate for the
+carrier tilt to preserve the intended posture relative to the ground. During
+the reversal both partners pass through low poses, without a standing reset.
+Throws and chokeholds use this same
 paired cue system: resisted loading and turning precede the fall, while wrist
-peeling and elbow checks oppose the hold. A shared contact height keeps the grip connected
-while the lower fighter supports the pair. One hand stays engaged while the
+peeling and elbow checks oppose the hold. Contact anchors guide horizontal
+placement; each body's support height comes from terrain, so an unreachable
+grip cannot hoist the fighter off the ground. One hand stays engaged while the
 other guards, checks or posts. Wrist-to-torso and wrist-to-head contacts replace
 the hand-to-hand lock; contact changes blend over nine frames. The exhausted
 clinch retains its breathing lull with bracing and grip resistance rather than
-wide, matching side-to-side sway.
+wide, matching side-to-side sway. Wider split stances and forearm frames make
+the partners' opposing weight more readable.
 Heavy hooks and kicks use larger anticipation and recoil for the overhead
 camera. The defender recoils at contact and the attacker follows after the
 initial displacement; these are stylized animations, not rigid-body dynamics.
 Each preview exchange shares an absolute game-frame clock across both actors
 and the arena. Short waits cannot accumulate frame-rounding error and move
 the defender's reaction ahead of the contact beat at faster tempos.
-During ground contact and recovery, transformed body-piece bounds are checked
-against terrain; props and hidden accessories do not set the support height.
+Throughout paired combat, transformed body-piece bounds are checked against
+terrain; props and hidden accessories do not set the support height. The carrier
+uses attachment matrix origins, matching UnitAttach, rather than emitter vertices.
+The loser settles into a flatter side/back pose with a lowered arm and less
+tucked legs instead of holding a seated guard.
 Melee uses the existing arena model and opposing attachment points, without
 health drain. Separation comes from arm reach and the current exchange, rather
 than model height (which includes unrelated props). The stage does not wander

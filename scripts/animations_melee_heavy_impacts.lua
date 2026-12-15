@@ -23,7 +23,7 @@ local function makePose(profile,beat,defend,retarget)
     local pose={Torso={defend and -26*recoil or profile.lean*w,0,
         defend and -30*recoil or profile.twist*w},Head={defend and 34*recoil or -6,0,
         defend and 24*recoil or -12*w},
-        UpLeg1={-12,0,8},UpLeg2={-8,0,-8},LowLeg1={22,0,0},LowLeg2={18,0,0}}
+        UpLeg1={-26,0,16},UpLeg2={6,0,-14},LowLeg1={42,0,0},LowLeg2={22,0,0}}
     for arm=1,2 do
         local side=arm==1 and -1 or 1
         local upper,lower={.30,-.55,-.78},{-.22,-.72,.66}
@@ -43,10 +43,10 @@ local function makePose(profile,beat,defend,retarget)
             {side*upper[1],upper[2],upper[3]},{side*lower[1],lower[2],lower[3]})
     end
     if defend then
-        pose.UpLeg1={-12-34*recoil,0,8+14*recoil}
-        pose.UpLeg2={-8+22*recoil,0,-8}
-        pose.LowLeg1={22+56*recoil,0,0}
-        pose.LowLeg2={18+14*recoil,0,0}
+        pose.UpLeg1={-26-34*recoil,0,16+14*recoil}
+        pose.UpLeg2={6+22*recoil,0,-14}
+        pose.LowLeg1={42+42*recoil,0,0}
+        pose.LowLeg2={22+14*recoil,0,0}
     elseif profile.knee then
         pose.UpLeg1={-12-85*w,0,8}
         pose.LowLeg1={22+95*w,0,0}
@@ -58,9 +58,9 @@ local function makePose(profile,beat,defend,retarget)
         pose.UpLeg2={-8+10*w,0,-8}
         pose.LowLeg2={18+12*w,0,0}
     else
-        pose.UpLeg1={-12-12*w,0,8}
-        pose.UpLeg2={-8+14*w,0,-8}
-        pose.LowLeg1={22+12*math.abs(w),0,0}
+        pose.UpLeg1={-26-22*w,0,16}
+        pose.UpLeg2={6+20*w,0,-14}
+        pose.LowLeg1={42+22*math.abs(w),0,0}
     end
     if profile.head and not defend then pose.Head={-18*w,0,-8*w} end
     return pose

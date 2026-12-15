@@ -3,6 +3,7 @@ local X,Y,Z = 1,2,3
 local CoverRun = include 'animations_civilian_cover_run.lua'
 local GroundStory = include 'animations_melee_ground_story.lua'
 local FightingStyles = include 'lib_melee_fighting_styles.lua'
+local Carrier = include 'lib_combat_preview_carrier.lua'
 local spCreateUnit, spDestroyUnit = Spring.CreateUnit, Spring.DestroyUnit
 local spValidUnitID, spGetUnitIsDead = Spring.ValidUnitID, Spring.GetUnitIsDead
 local spSetUnitRulesParam, spGetUnitRulesParam = Spring.SetUnitRulesParam, Spring.GetUnitRulesParam
@@ -13,7 +14,6 @@ local spCallAsUnit = Spring.UnitScript.CallAsUnit
 local spGetScriptEnv = Spring.UnitScript.GetScriptEnv
 local spGetPieceTranslation = Spring.UnitScript.GetPieceTranslation
 local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
-local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
 local spGetUnitVectors = Spring.GetUnitVectors
 local map = Spring.GetUnitPieceMap(unitID)
 local slots = {
@@ -53,7 +53,9 @@ local function cleanup()
     encounterActive=false
     supportUntil=nil
     Signal(SIG_GROUND)
-    for _,slot in ipairs(slots)do slot.grounded=false;slot.contactLock=false;slot.contact=nil end
+    for _,slot in ipairs(slots)do
+        slot.grounded=false;slot.contactLock=false;slot.contact=nil;slot.posture=nil;slot.clearance=0
+    end
     for _,id in ipairs(actors) do if alive(id) then spDestroyUnit(id,false,true) end end
     actors = {}
 end
@@ -98,6 +100,7 @@ local function position(slot, x, z, degrees, seconds, pitch, roll, height)
     end
     slot.targets=targets
     slot.angles=slot.angles or {0,0,0}
+    if slot.posture then return end -- the support job converts the ground-relative pose
     for axis,angle in ipairs({pitch or 0,degrees,roll or 0}) do
         if not seconds then Turn(slot.turn,axis,math.rad(angle),1) end
         local delta=math.rad(angle-slot.angles[axis])
@@ -169,26 +172,39 @@ local function keepOnGround()
     while not supportUntil or spGetGameFrame()<supportUntil do
         local parent={spGetUnitPieceMatrix(unitID,map.arena)}
         local front,up,right=spGetUnitVectors(unitID)
+        local ux,uy,uz=spGetUnitPosition(unitID)
         local parentColumns={{},{},{}}
         for col=1,3 do for axis=1,3 do
             parentColumns[col][axis]=-right[axis]*parent[(col-1)*4+1]+up[axis]*parent[(col-1)*4+2]+front[axis]*parent[(col-1)*4+3]
         end end
-        local anchorX,_,anchorZ=spGetUnitPiecePosDir(unitID,map.arena)
-        if not slots[1].contactLock and alive(actors[1]) and alive(actors[2]) then
-            local x1,_,z1=spGetUnitPiecePosDir(unitID,slots[1].attach)
-            local x2,_,z2=spGetUnitPiecePosDir(unitID,slots[2].attach)
+        -- GetUnitPiecePosDir returns a mesh emitter vertex, not the origin
+        -- used by UnitAttach. Its offset rotated the support plane with the rig.
+        local anchorX,_,anchorZ=Carrier.origin(parent,ux,uy,uz,front,up,right)
+        if alive(actors[1]) or alive(actors[2]) then
+            local x1,_,z1=Carrier.origin({spGetUnitPieceMatrix(unitID,slots[1].attach)},ux,uy,uz,front,up,right)
+            local x2,_,z2=Carrier.origin({spGetUnitPieceMatrix(unitID,slots[2].attach)},ux,uy,uz,front,up,right)
             local dx,dz=x2-x1,z2-z1
             local localX=parentColumns[1][1]*dx+parentColumns[1][3]*dz
             local localZ=parentColumns[3][1]*dx+parentColumns[3][3]*dz
             for i,slot in ipairs(slots)do
                 local sign=i==1 and 1 or -1
-                local angle=math.atan2(sign*localX,sign*localZ)
-                Turn(slot.turn,Y,angle,12)
-                slot.angles[Y]=math.deg(angle)
+                if slot.posture then
+                    local pitch,roll=Carrier.sample(slot.posture,spGetGameFrame())
+                    local fx,fz=sign*dx,sign*dz
+                    if slot.contactLock then fx,fz=sign*parentColumns[1][1],sign*parentColumns[1][3] end
+                    local angles={Carrier.angles(parentColumns,fx,fz,math.rad(pitch),math.rad(roll))}
+                    for axis=1,3 do
+                        Turn(slot.turn,axis,angles[axis],1);Turn(slot.turn,axis,angles[axis],0)
+                        slot.angles[axis]=math.deg(angles[axis])
+                    end
+                elseif not slot.contactLock then
+                    local angle=math.atan2(sign*localX,sign*localZ)
+                    Turn(slot.turn,Y,angle,12)
+                    slot.angles[Y]=math.deg(angle)
+                end
             end
         end
         local supported={}
-        local contactHeight=-math.huge
         for i,id in ipairs(actors)do
             if alive(id) and slots[i].grounded then
                 local env=spGetScriptEnv(id)
@@ -200,7 +216,7 @@ local function keepOnGround()
                     columns[col][axis]=-right[axis]*m[(col-1)*4+1]+up[axis]*m[(col-1)*4+2]+front[axis]*m[(col-1)*4+3]
                 end end
                 local basis={columns[3],columns[2],{-columns[1][1],-columns[1][2],-columns[1][3]}}
-                local x,currentHeight,z=spGetUnitPiecePosDir(unitID,slots[i].attach)
+                local x,currentHeight,z=Carrier.origin(m,ux,uy,uz,front,up,right)
                 local ax,az
                 if slots[i].contactLock then
                     local c=slots[i].contact or {0,0,2}
@@ -208,23 +224,15 @@ local function keepOnGround()
                     ax=anchorX+parentColumns[1][1]*shift+parentColumns[3][1]*side
                     az=anchorZ+parentColumns[1][3]*shift+parentColumns[3][3]*side
                 end
-                local desired,nx,nz,handHeight=spCallAsUnit(id,env.previewGroundHeight,basis,x,z,ax,az,
+                local desired,nx,nz=spCallAsUnit(id,env.previewGroundHeight,basis,x,z,ax,az,
                     slots[i].contact and slots[i].contact[3])
-                supported[i]={height=desired,x=nx-x,z=nz-z,currentHeight=currentHeight,handHeight=handHeight}
-                if slots[i].contactLock then contactHeight=math.max(contactHeight,desired+handHeight) end
+                supported[i]={height=desired,x=nx-x,z=nz-z,currentHeight=currentHeight}
             end
         end
         for i,support in pairs(supported)do
-                -- One shared grip height: only the lower fighter needs to
-                -- support the pair. Independent floor lifts break the hold.
-                local desired=slots[i].contactLock and contactHeight-support.handHeight or support.height
-                -- A grip that the current arms cannot reach must not hoist an
-                -- entire fighter into the air. Allow body-on-body support on
-                -- the ground, but keep standing clinches planted.
-                if slots[i].contactLock then
-                    desired=math.min(desired,support.height+(slots[i].supportLift or .65))
-                end
-                desired=desired+(slots[i].clearance or 0)
+                -- A grip may guide horizontal position, but cannot lift an
+                -- entire body off its supporting knee, hip, shoulder or foot.
+                local desired=support.height+(slots[i].clearance or 0)
                 local delta={support.x,desired-support.currentHeight,support.z}
                 local distance=math.sqrt(delta[X]^2+delta[Z]^2)
                 if distance>2.5 then delta[X]=delta[X]*2.5/distance;delta[Z]=delta[Z]*2.5/distance end
@@ -249,11 +257,18 @@ local function sharedTurn(angles,seconds)
         sharedAngles[axis]=angle
     end
 end
-local sharedGroundRoll={0,8,12,24,16,42,76,46,24,10}
-local sharedRecoveryRoll={10,6,0,0,-3,6,2,0,0}
+local sharedGroundRoll={0,8,12,24,16,42,64,76,46,24,10}
+local sharedRecoveryRoll={10,8,12,8,0,-12,-6,-2,0,0}
 local sharedClinchRoll={0,1,-1,2,-2,1,-2,0}
 local sharedThrowRoll={0,0,4,16,30,18,0}
 local sharedChokeRoll={0,2,-3,4,-4,2,0}
+local function groundPosture(slot,pitch,roll,frames)
+    local frame=spGetGameFrame()
+    local fromPitch,fromRoll=0,0
+    if slot.posture then fromPitch,fromRoll=Carrier.sample(slot.posture,frame) end
+    slot.posture={start=frame,duration=math.ceil(frames/(encounterActive and encounterSpeed or 1)),
+        fromPitch=fromPitch,fromRoll=fromRoll,pitch=pitch,roll=roll}
+end
 local function storyTrack(timeline,rolls,attacker,reach,loseKnife)
     local direction=attacker==1 and 1 or -1
     for beat=1,#timeline-1 do
@@ -264,22 +279,19 @@ local function storyTrack(timeline,rolls,attacker,reach,loseKnife)
         for _,role in ipairs({'ar','dr'})do
             local index=role=='ar' and attacker or 3-attacker
             local angles=cue[role]
+            groundPosture(slots[index],angles[1],direction*angles[2],frames)
           if timeline==GroundStory.recover then
             slots[index].contactLock=false;slots[index].contact=nil
             slots[index].clearance=angles[6] or 0
-            spSetUnitRulesParam(actors[index],'combat_motion_ground_phase',role=='ar' and cue.time<63 and 1 or 0,{public=true})
+            spSetUnitRulesParam(actors[index],'combat_motion_ground_phase',role=='ar' and cue.time<81 and 1 or 0,{public=true})
             position(slots[index],groundAnchor+direction*angles[3]*reach,direction*angles[4]*reach,
                 index==1 and 90 or -90,seconds,angles[1],direction*angles[2])
           else
-            local reversed=timeline==GroundStory.recover or timeline==GroundStory.ground and cue.time>=66
+            local reversed=timeline==GroundStory.ground and cue.time>=66
             local controlling=(role=='ar')~=reversed
             local contact=controlling and 2 or (timeline==GroundStory.choke and 'head' or 'torso')
-            slots[index].supportLift=(timeline==GroundStory.ground or timeline==GroundStory.throw) and 2.2 or .65
             slots[index].contact={direction*angles[3]*reach,direction*angles[4]*reach,contact}
-            -- Individual channels provide off-balance posture; the common
-            -- center owns the large tumble instead of two ankle-pivot spins.
-            local pitch=timeline==GroundStory.throw and angles[1] or angles[1]*.70
-            position(slots[index],0,0,index==1 and 90 or -90,seconds,pitch,direction*angles[2]*.25)
+            position(slots[index],0,0,index==1 and 90 or -90,seconds)
           end
         end
         -- This is a shared tumble around the coupled grip, not two mirrored
@@ -303,11 +315,12 @@ local function couplePair(drift)
 end
 local function releasePair()
     for _,slot in ipairs(slots)do
-        slot.contactLock=false;slot.contact=nil;slot.clearance=0
+        slot.contactLock=false;slot.contact=nil;slot.clearance=0;slot.posture=nil
     end
     for _,id in ipairs(actors)do if alive(id) then spSetUnitRulesParam(id,'combat_motion_ground_phase',0,{public=true}) end end
 end
 settleResult=function(winner)
+    local previousPostures={slots[1].posture,slots[2].posture}
     releasePair()
     Signal(SIG_GROUND)
     supportUntil=spGetGameFrame()+60
@@ -319,7 +332,9 @@ settleResult=function(winner)
         slot.grounded=true
         spSetUnitRulesParam(actors[i],'combat_motion_grounded',1,{public=true})
         spSetUnitRulesParam(actors[i],'combat_motion_ground_phase',won and 0 or 1,{public=true})
-        position(slot,(i==1 and -1 or 1)*reach*.85,0,i==1 and 90 or -90,.6,won and 0 or -78,won and 0 or 12)
+        slot.posture=previousPostures[i]
+        groundPosture(slot,won and 0 or -90,won and 0 or 24,18)
+        position(slot,(i==1 and -1 or 1)*reach*.85,0,i==1 and 90 or -90,.6)
       else slot.grounded=false end
     end
     StartThread(keepOnGround)
@@ -360,6 +375,11 @@ local function armedOpening(label,reach)
     end
     position(slots[1],-reach*1.8,0,90)
     position(slots[2],reach*1.8,0,-90)
+    for i,slot in ipairs(slots)do
+        slot.grounded=true
+        spSetUnitRulesParam(actors[i],'combat_motion_grounded',1,{public=true})
+    end
+    StartThread(keepOnGround)
     local one,two=beginExchange(12,1,label..' — firearm rush and disarm')
     position(slots[1],-reach*.58,0,90,12*.033)
     position(slots[2],reach*.58,0,-90,12*.033)
