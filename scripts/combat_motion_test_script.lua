@@ -26,6 +26,8 @@ local groundAnchor=0
 local sharedAngles={0,0,0}
 local encounterActive=false
 local encounterSpeed=1
+local settleResult
+local supportUntil
 local engineSleep=Sleep
 local function Sleep(milliseconds)
     engineSleep(milliseconds/(encounterActive and encounterSpeed or 1))
@@ -49,6 +51,7 @@ local SIG_CYCLE,SIG_GROUND = 1,2
 local function alive(id) return id and spValidUnitID(id) and not spGetUnitIsDead(id) end
 local function cleanup()
     encounterActive=false
+    supportUntil=nil
     Signal(SIG_GROUND)
     for _,slot in ipairs(slots)do slot.grounded=false;slot.contactLock=false;slot.contact=nil end
     for _,id in ipairs(actors) do if alive(id) then spDestroyUnit(id,false,true) end end
@@ -64,6 +67,7 @@ local function finishEncounter(winner,reason)
             spCallAsUnit(id,env.previewResolve,id==winner,reason)
         end
     end
+    settleResult(winner)
     spSetUnitRulesParam(unitID,'combat_motion_winner',winner,{public=true})
     return true
 end
@@ -162,7 +166,7 @@ local function finishExchange(one,two)
 end
 local function keepOnGround()
     SetSignalMask(SIG_GROUND)
-    while true do
+    while not supportUntil or spGetGameFrame()<supportUntil do
         local parent={spGetUnitPieceMatrix(unitID,map.arena)}
         local front,up,right=spGetUnitVectors(unitID)
         local parentColumns={{},{},{}}
@@ -214,6 +218,13 @@ local function keepOnGround()
                 -- One shared grip height: only the lower fighter needs to
                 -- support the pair. Independent floor lifts break the hold.
                 local desired=slots[i].contactLock and contactHeight-support.handHeight or support.height
+                -- A grip that the current arms cannot reach must not hoist an
+                -- entire fighter into the air. Allow body-on-body support on
+                -- the ground, but keep standing clinches planted.
+                if slots[i].contactLock then
+                    desired=math.min(desired,support.height+(slots[i].supportLift or .65))
+                end
+                desired=desired+(slots[i].clearance or 0)
                 local delta={support.x,desired-support.currentHeight,support.z}
                 local distance=math.sqrt(delta[X]^2+delta[Z]^2)
                 if distance>2.5 then delta[X]=delta[X]*2.5/distance;delta[Z]=delta[Z]*2.5/distance end
@@ -239,8 +250,10 @@ local function sharedTurn(angles,seconds)
     end
 end
 local sharedGroundRoll={0,8,12,24,16,42,76,46,24,10}
-local sharedRecoveryRoll={10,8,5,-4,2,0}
-local sharedClinchRoll={0,3,-4,7,-6,3,-8,0}
+local sharedRecoveryRoll={10,6,0,0,-3,6,2,0,0}
+local sharedClinchRoll={0,1,-1,2,-2,1,-2,0}
+local sharedThrowRoll={0,0,4,16,30,18,0}
+local sharedChokeRoll={0,2,-3,4,-4,2,0}
 local function storyTrack(timeline,rolls,attacker,reach,loseKnife)
     local direction=attacker==1 and 1 or -1
     for beat=1,#timeline-1 do
@@ -251,8 +264,23 @@ local function storyTrack(timeline,rolls,attacker,reach,loseKnife)
         for _,role in ipairs({'ar','dr'})do
             local index=role=='ar' and attacker or 3-attacker
             local angles=cue[role]
-            slots[index].contact={direction*angles[3]*reach,direction*angles[4]*reach,angles[5]}
-            position(slots[index],0,0,index==1 and 90 or -90,seconds,angles[1],direction*angles[2])
+          if timeline==GroundStory.recover then
+            slots[index].contactLock=false;slots[index].contact=nil
+            slots[index].clearance=angles[6] or 0
+            spSetUnitRulesParam(actors[index],'combat_motion_ground_phase',role=='ar' and cue.time<63 and 1 or 0,{public=true})
+            position(slots[index],groundAnchor+direction*angles[3]*reach,direction*angles[4]*reach,
+                index==1 and 90 or -90,seconds,angles[1],direction*angles[2])
+          else
+            local reversed=timeline==GroundStory.recover or timeline==GroundStory.ground and cue.time>=66
+            local controlling=(role=='ar')~=reversed
+            local contact=controlling and 2 or (timeline==GroundStory.choke and 'head' or 'torso')
+            slots[index].supportLift=(timeline==GroundStory.ground or timeline==GroundStory.throw) and 2.2 or .65
+            slots[index].contact={direction*angles[3]*reach,direction*angles[4]*reach,contact}
+            -- Individual channels provide off-balance posture; the common
+            -- center owns the large tumble instead of two ankle-pivot spins.
+            local pitch=timeline==GroundStory.throw and angles[1] or angles[1]*.70
+            position(slots[index],0,0,index==1 and 90 or -90,seconds,pitch,direction*angles[2]*.25)
+          end
         end
         -- This is a shared tumble around the coupled grip, not two mirrored
         -- spins about the actors' feet. The support job keeps that grip joined.
@@ -275,9 +303,35 @@ local function couplePair(drift)
 end
 local function releasePair()
     for _,slot in ipairs(slots)do
-        slot.contactLock=false;slot.contact=nil
+        slot.contactLock=false;slot.contact=nil;slot.clearance=0
     end
-    for _,id in ipairs(actors)do spSetUnitRulesParam(id,'combat_motion_ground_phase',0,{public=true}) end
+    for _,id in ipairs(actors)do if alive(id) then spSetUnitRulesParam(id,'combat_motion_ground_phase',0,{public=true}) end end
+end
+settleResult=function(winner)
+    releasePair()
+    Signal(SIG_GROUND)
+    supportUntil=spGetGameFrame()+60
+    for axis=1,3 do Turn(map.center,axis,0,2);sharedAngles[axis]=0 end
+    local reach=spGetUnitRulesParam(winner,'combat_motion_reach') or 10
+    for i,slot in ipairs(slots)do
+      if alive(actors[i]) then
+        local won=actors[i]==winner
+        slot.grounded=true
+        spSetUnitRulesParam(actors[i],'combat_motion_grounded',1,{public=true})
+        spSetUnitRulesParam(actors[i],'combat_motion_ground_phase',won and 0 or 1,{public=true})
+        position(slot,(i==1 and -1 or 1)*reach*.85,0,i==1 and 90 or -90,.6,won and 0 or -78,won and 0 or 12)
+      else slot.grounded=false end
+    end
+    StartThread(keepOnGround)
+end
+local function linkedGrapple(style,label,attacker,reach,drift)
+    couplePair(drift)
+    local timeline=style==10 and GroundStory.throw or GroundStory.choke
+    local rolls=style==10 and sharedThrowRoll or sharedChokeRoll
+    local one,two=beginExchange(style,attacker,label..' — '..styles[style]..' — attacker '..attacker)
+    storyTrack(timeline,rolls,attacker,reach)
+    finishExchange(one,two)
+    if style~=10 then releasePair() end
 end
 local function groundStruggle(label,attacker,reach,drift,loseKnife)
     couplePair(drift)
@@ -286,6 +340,7 @@ local function groundStruggle(label,attacker,reach,drift,loseKnife)
     finishExchange(one,two)
     -- Keep original track identities: their poses have already reversed the
     -- advantage. Swapping the tracks here would undo the dramatic reversal.
+    spSetUnitRulesParam(unitID,'melee_recovery_type',attacker==1 and 'kick' or 'sweep',{public=true})
     one,two=beginExchange(16,attacker,label..' — ground recovery — attacker '..(3-attacker))
     storyTrack(GroundStory.recover,sharedRecoveryRoll,attacker,reach)
     finishExchange(one,two)
@@ -346,6 +401,7 @@ local function paired(kind,label)
     local fightingStyle=identity and FightingStyles.profiles[identity]
     encounterSpeed=fightingStyle and fightingStyle.tempo or 1
     encounterActive=true
+    supportUntil=nil
     spSetUnitRulesParam(unitID,'melee_speed',encounterSpeed,{public=true})
     local reach=(spGetUnitRulesParam(actors[1],'combat_motion_reach')+spGetUnitRulesParam(actors[2],'combat_motion_reach'))*.5
     announce(label..' — setup')
@@ -354,6 +410,11 @@ local function paired(kind,label)
     local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
     for _,style in ipairs(sequence) do
         for attacker=1,2 do
+          if style==9 or style==10 then
+            linkedGrapple(style,label,attacker,reach,drift)
+            if style==10 then groundStruggle(label,attacker,reach,drift) end
+            if style==10 and attacker==2 then exhaustedClinch(label,1,reach,drift) end
+          else
             local profile=exchanges[style]
             local contact=reach*profile.reach
             local direction=attacker==1 and 1 or -1
@@ -381,28 +442,11 @@ local function paired(kind,label)
                 waitBeat(contactFrame+profile.catchFrames)
                 position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,12,-direction*9)
                 position(slots[defender],defenderHome+shift,0,-90*direction,.3,-8,direction*10)
-            elseif style==9 then
-                -- Sustained resistance and grip changes, not a held tableau.
-                waitBeat(24)
-                position(slots[defender],defenderHome-shift,0,-90*direction,.3,8,-direction*7)
-                position(slots[attacker],attackerHome+direction-shift,0,90*direction,.3,-5,direction*7)
-                Turn(map.arena,Y,math.rad(orbit+direction*18),.8)
-                waitBeat(36)
-                position(slots[defender],defenderHome+shift,0,-90*direction,.3,-7,direction*6)
-                position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,6,-direction*6)
-            elseif style==10 then
-                -- Lift, tumble, ground contact, then a resisted scramble up.
-                position(slots[defender],defenderHome+shift,0,-90*direction,.3,-30,direction*12,4)
-                waitBeat(21)
-                position(slots[defender],defenderHome+shift*2,0,-90*direction,.3,-78,direction*25,1)
-                position(slots[attacker],attackerHome+direction+shift,0,90*direction,.3,18,-direction*10)
-                waitBeat(30)
             end
             finishExchange(one,two)
             drift=math.max(-6,math.min(6,drift+shift))
             Turn(map.center,Z,0,.8)
-            if style==10 then groundStruggle(label,attacker,reach,drift) end
-            if style==10 and attacker==2 then exhaustedClinch(label,1,reach,drift) end
+          end
         end
     end
     finishEncounter(actors[1],'win')

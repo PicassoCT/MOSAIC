@@ -13,6 +13,11 @@ function M.new(id,map)
         contacts[side]={piece=piece,point=hand and {0,0,0} or {
             (info.min[1]+info.max[1])*.5,(info.min[2]+info.max[2])*.5,(info.min[3]+info.max[3])*.5}}
     end
+    for name,piece in pairs({torso=map.Torso or map.UpBody,head=map.Head or map.Head1})do
+        local info=Spring.GetUnitPieceInfo(id,piece)
+        contacts[name]={piece=piece,point={
+            (info.min[1]+info.max[1])*.5,(info.min[2]+info.max[2])*.5,(info.min[3]+info.max[3])*.5}}
+    end
     for _,name in ipairs(body) do
         if map[name] then
             local info=Spring.GetUnitPieceInfo(id,map[name])
@@ -23,6 +28,15 @@ function M.new(id,map)
     local getPosition=Spring.GetUnitPosition
     local getVectors=Spring.GetUnitVectors
     local getGround=Spring.GetGroundHeight
+    local getFrame=Spring.GetGameFrame
+    local currentContact,previousContact,changedAt
+    local function contactPoint(key)
+        local contact=contacts[key]
+        local m={getMatrix(id,contact.piece)}
+        local a,b,c=unpack(contact.point)
+        return m[1]*a+m[5]*b+m[9]*c+m[13],
+            m[2]*a+m[6]*b+m[10]*c+m[14],m[3]*a+m[7]*b+m[11]*c+m[15]
+    end
     return function(carrierBasis,carrierX,carrierZ,anchorX,anchorZ,contactSide)
         local x,_,z=getPosition(id)
         local front,up,right=getVectors(id)
@@ -33,15 +47,19 @@ function M.new(id,map)
         local contactHeight=0
         if anchorX then
             local cx,cy,cz=0,0,0
-            for side,contact in ipairs(contacts)do
-              if not contactSide or side==contactSide then
-                local m={getMatrix(id,contact.piece)}
-                local a,b,c=unpack(contact.point)
-                local weight=contactSide and 1 or .5
-                cx=cx+(m[1]*a+m[5]*b+m[9]*c+m[13])*weight
-                cy=cy+(m[2]*a+m[6]*b+m[10]*c+m[14])*weight
-                cz=cz+(m[3]*a+m[7]*b+m[11]*c+m[15])*weight
-              end
+            if contactSide then
+                if currentContact~=contactSide then
+                    previousContact=currentContact or contactSide
+                    currentContact,changedAt=contactSide,getFrame()
+                end
+                local blend=math.min(1,(getFrame()-changedAt)/9)
+                local px,py,pz=contactPoint(previousContact)
+                cx,cy,cz=contactPoint(currentContact)
+                cx,cy,cz=px+(cx-px)*blend,py+(cy-py)*blend,pz+(cz-pz)*blend
+            else
+                local ax,ay,az=contactPoint(1)
+                local bx,by,bz=contactPoint(2)
+                cx,cy,cz=(ax+bx)*.5,(ay+by)*.5,(az+bz)*.5
             end
             x=anchorX-(-right[1]*cx+up[1]*cy+front[1]*cz)
             z=anchorZ-(-right[3]*cx+up[3]*cy+front[3]*cz)

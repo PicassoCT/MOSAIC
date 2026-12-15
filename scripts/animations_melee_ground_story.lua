@@ -11,6 +11,7 @@ local grips={
     post={{.48,-.35,-.80},{.12,-.40,-.90}},
     tuck={{.25,-.30,-.90},{-.14,-.82,.54}},
     blade={{.28,-.60,-.75},{-.12,-.86,.49}},
+    collar={{.20,-.50,.84},{-.30,-.82,.48}},
 }
 -- Each silhouette has distinct arms and legs, including a supporting limb.
 -- Legs: upper-left, upper-right, lower-left, lower-right (pitch, yaw, roll).
@@ -47,6 +48,24 @@ local poses={
         legs={{-20,0,8},{-10,0,-10},{32,0,0},{23,0,0}}},
     resist={torso={21,0,24},head={17,0,-18},arms={'check','cover'},
         legs={{-12,0,14},{-36,0,-9},{22,0,0},{52,0,0}}},
+    pull={torso={12,0,-24},head={-8,0,12},arms={'hold','check'},
+        legs={{-32,0,18},{-12,0,-10},{54,0,0},{24,0,0}}},
+    hip={torso={38,0,30},head={-12,0,-18},arms={'hold','reach'},
+        legs={{-54,0,16},{-28,0,-14},{86,0,0},{48,0,0}}},
+    choke={torso={18,0,-18},head={-9,0,14},arms={'check','hold'},
+        legs={{-18,0,10},{-30,0,-12},{34,0,0},{48,0,0}}},
+    peel={torso={-6,0,24},head={18,0,-16},arms={'check','cover'},
+        legs={{-36,0,16},{-12,0,-16},{54,0,0},{28,0,0}}},
+    defeated={torso={32,0,22},head={28,0,-12},arms={'tuck','post'},
+        legs={{-64,0,14},{-28,0,-12},{98,0,0},{54,0,0}}},
+    floorChamber={torso={20,0,-12},head={12,0,8},arms={'cover','post'},
+        legs={{-94,0,10},{-44,0,-18},{128,0,0},{82,0,0}}},
+    floorKick={torso={14,0,-18},head={8,0,12},arms={'cover','post'},
+        legs={{-82,0,6},{-52,0,-20},{12,0,0},{94,0,0}}},
+    floorSweep={torso={26,0,32},head={10,0,-18},arms={'cover','post'},
+        legs={{-18,0,64},{-74,0,-12},{18,0,0},{112,0,0}}},
+    coil={torso={38,0,18},head={18,0,-10},arms={'cover','post'},
+        legs={{-100,0,12},{-82,0,-14},{128,0,0},{118,0,0}}},
 }
 -- Carrier tuples: pitch, roll, contact X/Z in arm lengths, contact hand.
 -- Negative pitch lays the pressured fighter back while the pursuer stays low.
@@ -63,19 +82,22 @@ M.ground={
     {time=105,cue='keep contact',a='scramble',d='rise', ar={-24,-22,-.60,.04,1},dr={8,-8,-.72,0,2}},
 }
 M.recover={
-    {time=0, cue='keep contact',a='scramble',d='rise', ar={-24,-22,-.60,.04,1},dr={8,-8,-.72,0,2}},
-    {time=9, cue='one knee',a='post',d='advance', ar={-18,-16,-.72,.05,1},dr={6,-5,-.88,0,2}},
-    {time=18,cue='rising under pressure',a='stagger',d='press', ar={-8,-10,-.84,0,2},dr={12,4,-1.0,0,2}},
-    {time=24,cue='checked rise',a='recoil',d='advance', ar={-18,-7,-.90,0,2},dr={8,-4,-1.06,0,2}},
-    {time=36,cue='follow through',a='stagger',d='guard', ar={-5,-3,-.96,0,2},dr={3,2,-1.10,0,2}},
-    {time=45,cue='standing pressure',a='guard',d='guard', ar={0,0,-.96,0,2},dr={0,0,-1.10,0,2}},
+    {time=0, cue='cover the escape',a='post',d='press',ar={-36,-18,-.55,0},dr={12,4,.50,0}},
+    {time=9, cue='roll off line',a='shell',d='advance',ar={-62,-48,-.70,.30},dr={12,4,.48,0}},
+    {time=18,cue='chamber floor counter',a='floorChamber',d='press',ar={-65,-18,-.70,.25},dr={14,-3,.45,0}},
+    {time=24,cue='floor counter contact',a='floorKick',d='press',ar={-58,-12,-.65,.20},dr={14,-3,.45,0}},
+    {time=33,cue='force the pursuer back',a='floorChamber',d='recoil',ar={-64,-24,-1.05,.15},dr={-16,12,.95,0}},
+    {time=45,cue='roll into space',a='coil',d='stagger',ar={-32,54,-1.40,-.15},dr={-8,6,1.05,0}},
+    {time=54,cue='plant for rise',a='rise',d='guard',ar={14,10,-1.65,-.10},dr={3,0,1.15,0}},
+    {time=63,cue='spring upright',a='guard',d='advance',ar={-5,-4,-1.75,0,0,1.8},dr={8,0,1.20,0}},
+    {time=75,cue='land outside reach',a='guard',d='guard',ar={0,0,-1.60,0},dr={0,0,1.05,0}},
 }
 -- A contested lull: weight hangs on the other actor, breathing is staggered,
 -- a pull-away fails, and a short check restarts the exchange. No idle reset.
 M.exhausted={
-    {time=0,cue='cling',a='sag',d='brace',ar={8,-7,0,0,2},dr={-4,9,.12,0,1}},
-    {time=18,cue='catch breath',a='inhale',d='sag',ar={5,-5,0,0,2},dr={7,5,.12,0,2}},
-    {time=42,cue='guard the pause',a='sag',d='brace',ar={10,-8,.04,0,2},dr={-3,10,.16,0,1}},
+    {time=0,cue='cling',a='sag',d='resist',ar={8,-3,0,0,2},dr={-4,3,.12,0,1}},
+    {time=18,cue='catch breath',a='inhale',d='brace',ar={5,-2,0,0,2},dr={7,2,.12,0,2}},
+    {time=42,cue='guard the pause',a='sag',d='peel',ar={10,-3,.04,0,2},dr={-3,3,.16,0,1}},
     {time=57,cue='try to separate',a='resist',d='inhale',ar={-5,-12,-.10,.04,1},dr={6,4,.12,0,2}},
     {time=66,cue='deny separation',a='brace',d='press',ar={-8,-7,-.16,.02,1},dr={12,-5,-.04,0,2}},
     {time=84,cue='last breath',a='sag',d='brace',ar={8,-7,-.06,0,2},dr={-4,9,.06,0,1}},
@@ -83,15 +105,40 @@ M.exhausted={
     {time=105,cue='reengage',a='guard',d='guard',ar={0,0,0,0,2},dr={0,0,.14,0,2}},
 }
 poses.check=poses.press
+-- A grip, resisted load and shared rotation precede the fall. The last pose
+-- is the first ground-struggle pose, so neither partner resets between them.
+M.throw={
+    {time=0,cue='secure the arm',a='guard',d='guard',ar={0,0,0,0,2},dr={0,0,.12,0,2}},
+    {time=9,cue='resist the pull',a='pull',d='brace',ar={8,-4,0,0,2},dr={-8,4,.12,0,2}},
+    {time=18,cue='load the hip',a='hip',d='peel',ar={20,-6,.12,0,2},dr={-14,6,.24,0,2}},
+    {time=27,cue='turn the pair',a='hip',d='turn',ar={26,-8,.25,0,2},dr={-40,12,.37,0,2}},
+    {time=36,cue='break the fall',a='drive',d='spill',ar={22,-8,.32,0,2},dr={-78,16,.44,0,1}},
+    {time=48,cue='follow to ground',a='press',d='recoil',ar={18,-6,.20,0,2},dr={-82,14,.32,0,2}},
+    {time=66,cue='keep the hold',a='press',d='shell',ar={18,-12,-.10,0,2},dr={-72,28,.10,0,2}},
+}
+M.choke={
+    {time=0,cue='frame the neck',a='guard',d='guard',ar={0,0,0,0,2},dr={0,0,.10,0,1}},
+    {time=9,cue='close the hold',a='choke',d='peel',ar={8,-4,0,0,2},dr={-6,4,.10,0,1}},
+    {time=18,cue='peel the wrist',a='brace',d='peel',ar={-5,-4,-.08,0,2},dr={8,4,.02,0,1}},
+    {time=30,cue='drag off balance',a='pull',d='stagger',ar={12,-5,-.16,0,2},dr={-12,5,-.06,0,1}},
+    {time=42,cue='drive the elbow',a='recoil',d='press',ar={-10,4,-.12,0,2},dr={14,-4,-.02,0,1}},
+    {time=54,cue='deny the turn',a='choke',d='resist',ar={8,-4,0,0,2},dr={-5,4,.10,0,1}},
+    {time=66,cue='break the hold',a='guard',d='guard',ar={0,0,.04,0,2},dr={0,0,.14,0,1}},
+}
+M.resolve={{time=0,a='guard',d='shell'},{time=24,a='guard',d='defeated'}}
 local variants={GROUND={track='ground'},GROUND_KNIFE={track='ground',knife=true},
-    GROUND_EVADE={track='ground',evade=true},RECOVER={track='recover'},EXHAUSTED={track='exhausted'}}
+    GROUND_EVADE={track='ground',evade=true},RECOVER={track='recover'},EXHAUSTED={track='exhausted'},
+    THROW={track='throw'},CHOKEHOLD={track='choke',choke=true},RESOLVE={track='resolve'},
+    RECOVER_SWEEP={track='recover',sweep=true}}
 local function actorPose(name,retarget,variant)
+    if variant.sweep and name=='floorKick' then name='floorSweep' end
     local source=poses[name]
     local pose={Torso=source.torso,Head=source.head}
     for arm=1,2 do
         local grip=grips[source.arms[arm]]
         if arm==1 and variant.knife then grip=grips.blade
         elseif arm==1 and variant.evade then grip=grips.cover end
+        if arm==2 and variant.choke then grip=grips.collar end
         local sign=arm==1 and -1 or 1
         pose['UpArm'..arm],pose['LowArm'..arm]=retarget(arm,
             {sign*grip[1][1],grip[1][2],grip[1][3]},

@@ -28,7 +28,7 @@ local pieces = spGetUnitPieceMap(unitID)
 local inventory = Inventory.new(unitID,pieces)
 previewGroundHeight = Ground.new(unitID,pieces)
 local combatModes={melee=true,draw=true}
-local fullBodyStyles={[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true}
+local fullBodyStyles={[9]=true,[10]=true,[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true}
 -- Bind-space reach excludes hats, props and other model-height outliers.
 local function armReach(side)
     local upper = {Spring.GetUnitPieceMatrix(unitID,pieces['UpArm'..side])}
@@ -140,10 +140,13 @@ local function resetPose()
     end
     if profile.civilian then
         Move(pieces.root, y_axis, -3 * calibration.rootScale, 0)
-        Idle.apply(idlePieces, unitID, 0, Turn, calibration, true)
+        Idle.apply(idlePieces, unitID, 0, function(id,axis,target)
+            Turn(id,axis,target,1);Turn(id,axis,target,0)
+        end, calibration, true)
     else
         for _,name in ipairs({'MELEE_JAB_DEFEND','MELEE_BRACE'}) do
             for _,cmd in ipairs(bank[name][1].commands) do
+                commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,1)
                 commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,0)
             end
         end
@@ -231,6 +234,9 @@ local function animate(mode, arena, speed, target, request)
             return 'MELEE_GROUND_'..(isAttacker and 'ATTACK' or 'DEFEND')
         end
         if style==15 then clip=groundClip() end
+        if style==16 and spGetUnitRulesParam(arena,'melee_recovery_type')=='sweep' then
+            clip='MELEE_RECOVER_SWEEP_'..(isAttacker and 'ATTACK' or 'DEFEND')
+        end
         if not fullBodyStyles[style] then
             StartThread(function()
                 SetSignalMask(SIG_FEET)
@@ -305,7 +311,14 @@ function previewDropWeapon() return inventory.drop() end
 function previewResolve(won,reason)
     Signal(SIG_POSE+SIG_FEET)
     if not inventory.finish(won) then return false end
-    resetPose()
+    -- Preserve the current silhouette and ease into an explicit result pose.
+    -- Resetting all channels first queued a return to the bind/T-pose.
+    activeMode='resolved'
+    local clip=bank[won and 'MELEE_RESOLVE_ATTACK' or 'MELEE_RESOLVE_DEFEND']
+    for _,cmd in ipairs(clip[1].commands)do
+        commands[cmd.c](cmd.p,cmd.a,cmd.t or 0,math.max(4,cmd.s))
+    end
+    for axis=1,3 do Move(pieces.center,axis,0,12) end
     inventory.restoreVisibility()
     spSetUnitRulesParam(unitID,'combat_motion_result',won and 'winner' or 'loser',{public=true})
     spSetUnitRulesParam(unitID,'combat_motion_resolution',reason,{public=true})
