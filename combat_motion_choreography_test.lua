@@ -6,7 +6,19 @@ local function retarget(_,upper,lower)
     return degrees(upper),degrees(lower)
 end
 local bank={}
-include('animations_melee_ground_story.lua').register(bank,retarget,{1,2,3})
+local story=include('animations_melee_ground_story.lua')
+story.register(bank,retarget,{1,2,3})
+-- At least one partner stays down throughout each interval, including the
+-- transfer of advantage. A midpoint with two standing bodies caused the
+-- visible pop upright between the fall and the recovery.
+for i=2,#story.ground do
+    local prior,cue=story.ground[i-1],story.ground[i]
+    assert(prior.ar[1]<=-65 and cue.ar[1]<=-65 or prior.dr[1]<=-65 and cue.dr[1]<=-65,
+        'ground exchange passes through two upright postures')
+end
+for _,cue in ipairs(story.recover)do
+    if cue.time<=45 then assert(cue.ar[1]<=-80,'recovery rises before the roll and floor counter') end
+end
 include('animations_melee_heavy_impacts.lua').register(bank,retarget,{1,2,3})
 local function angle(frame,piece,axis)
     for _,command in ipairs(frame.commands)do
@@ -59,6 +71,8 @@ for _,name in ipairs({'THROW','CHOKEHOLD','RECOVER'})do
         'grapple participants no longer use opposing support legs')
 end
 local recovery=bank.MELEE_RECOVER_ATTACK
+assert(story.recover[7].a=='plant' and story.recover[8].a=='pushUp',
+    'recovery lost its separate planted support and push-off phases')
 assert(angle(recovery[2],'LowLeg1',1)-angle(recovery[3],'LowLeg1',1)>90,
     'floor counter never extends from its chamber')
 local sweep=bank.MELEE_RECOVER_SWEEP_ATTACK

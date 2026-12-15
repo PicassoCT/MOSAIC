@@ -190,10 +190,7 @@ local function environment(id,defID)
         GetUnitPiecePosDir=function(who,p)
             local owner=units[who]
             if owner.defID==1 then
-                if p==owner.map.arena then return 500,0,500,0,0,1 end
-                local move=p==owner.map.attach1 and owner.map.move1 or owner.map.move2
-                local channels=owner.channels.moves[move] or {}
-                return 500+sample(channels[1]),sample(channels[2]),500+sample(channels[3]),0,0,1
+                error('carrier support must use attachment origins, not emitter vertices')
             end
             assert(p==units[who].map.molotow,'projectile did not originate at held bottle')
             assert(units[who].visible[p],'bottle was hidden before release')

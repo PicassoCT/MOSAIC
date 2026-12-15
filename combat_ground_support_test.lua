@@ -50,3 +50,42 @@ sloped=true
 local onSlope=support({{0,0,1},{0,1,0},{-1,0,0}},100,198)
 equal(onSlope,7.22)
 print('PASS: rotated ground support, slope clearance, hand contact anchor, accessory exclusion')
+
+-- Compose native Spring Y*X*Z rotations independently, then verify the solved
+-- local posture still lies down when its carrier rolls through the reversal.
+local carrier=dofile('scripts/lib_combat_preview_carrier.lua')
+local function product(a,b)
+    local c={{},{},{}}
+    for row=1,3 do for col=1,3 do
+        c[row][col]=0
+        for k=1,3 do c[row][col]=c[row][col]+a[row][k]*b[k][col] end
+    end end
+    return c
+end
+local function rotation(x,y,z)
+    local sx,cx,sy,cy,sz,cz=math.sin(x),math.cos(x),math.sin(y),math.cos(y),math.sin(z),math.cos(z)
+    return product(product({{cy,0,sy},{0,1,0},{-sy,0,cy}},
+        {{1,0,0},{0,cx,-sx},{0,sx,cx}}),{{cz,-sz,0},{sz,cz,0},{0,0,1}})
+end
+for _,roll in ipairs({-76,-42,0,42,76})do
+ for _,orbit in ipairs({-90,-25,0,65,90})do
+  for _,pitch in ipairs({-90,-84,-48,0,18,42})do
+   for _,facing in ipairs({-90,90})do
+    local parent=product(rotation(math.rad(roll*.2),0,math.rad(roll)),rotation(0,math.rad(orbit),0))
+    local columns={{parent[1][1],parent[2][1],parent[3][1]},
+        {parent[1][2],parent[2][2],parent[3][2]},{parent[1][3],parent[2][3],parent[3][3]}}
+    local yaw=math.rad(facing+orbit)
+    local x,y,z=carrier.angles(columns,math.sin(yaw),math.cos(yaw),math.rad(pitch),.3)
+    local world=product(parent,rotation(x,y,z))
+    local desired=rotation(math.rad(pitch),yaw,.3)
+    for r=1,3 do for c=1,3 do equal(world[r][c],desired[r][c]) end end
+   end
+  end
+ end
+end
+local x,y,z=carrier.origin({1,0,0,0,0,1,0,0,0,0,1,0,2,3,4,1},10,20,30,
+    {1,0,0},{0,1,0},{0,0,1})
+equal(x,14);equal(y,23);equal(z,28)
+local pitch,roll=carrier.sample({start=20,duration=12,fromPitch=-88,fromRoll=65,pitch=-48,roll=28},26)
+equal(pitch,-68);equal(roll,46.5)
+print('PASS: grounded world posture survives shared tumble/orbit, attachment origins and continuous recovery')
