@@ -57,6 +57,8 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     self.sfx=Sfx.New(Spring,Game,WeaponDefs,WeaponDefNames)
     local cursor,scanAge=0,1
     local drawFrame,lights,flames,tracers
+    local molotovID=WeaponDefNames and WeaponDefNames.molotow and WeaponDefNames.molotow.id
+    local groundHeight=Spring.GetGroundHeight
     local definitions={}
     for id,wd in pairs(WeaponDefs) do
         local def=M.Weapon(wd,id)
@@ -158,13 +160,37 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
         self.burns=burns
         drawFrame=nil
     end
-    function self:SetFire(id,x,y,z,born,expires)
+    function self:SetFire(id,x,y,z,born,expires,weaponID)
         if expires<=Spring.GetGameFrame() then return end
         -- IDs are slots in the synced bounded fire ring, never an unbounded counter.
         if type(id)~='number' or id<1 or id>M.maxFires then return end
         local old=self.fires[id]
-        if old and old.born==born and old.expires==expires and old.x==x and old.y==y and old.z==z then return end
-        self.fires[id]={x=x,y=y,z=z,born=born,expires=expires}
+        if old and old.born==born and old.expires==expires and old.x==x and old.y==y and old.z==z
+            and old.weaponID==weaponID then return end
+        local record={x=x,y=y,z=z,born=born,expires=expires,weaponID=weaponID}
+        if molotovID and weaponID==molotovID then
+            -- Three ground streams share one bounded strip draw. Cache the
+            -- terrain envelope once per impact, not once per rendered frame.
+            local heights={}
+            for band=1,8 do
+                local top=y
+                for strand=0,2 do
+                    local angle=id+strand*math.pi*2/3
+                    for step=0,2 do
+                        local distance=70*.65*((band-1+step*.5)/8)
+                        local dx,dz=math.cos(angle),math.sin(angle)
+                        for side=-1,1 do
+                            local sx,sz=x+dx*distance-dz*side*5,z+dz*distance+dx*side*5
+                            top=math.max(top,groundHeight and groundHeight(sx,sz) or y)
+                        end
+                    end
+                end
+                heights[band]=top
+            end
+            record.streamTerrain={near={heights[1],heights[2],heights[3],heights[4]},
+                far={heights[5],heights[6],heights[7],heights[8]},pad=1.2}
+        end
+        self.fires[id]=record
         drawFrame=nil
     end
     function self:AddPyroTorch(x,y,z,id)
@@ -348,7 +374,18 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
         for id,r in pairs(self.fires) do
             if frame<r.expires then
                 local fade=clamp((r.expires-frame)/30,0,1)
-                fire(r.x,r.y+5,r.z,1.1,id,fade)
+                local light=fire(r.x,r.y+5,r.z,1.1,id,fade)
+                if light and r.streamTerrain then
+                    local spread=flame(r.x,r.y+1.2,r.z,1,id,false,0,0,0,fade)
+                    spread.mode='ground_fire'
+                    spread.length=70;spread.width=7;spread.strands=3
+                    spread.speed=2.7;spread.curl=.45
+                    spread.colorStart={1,.72,.16,.9};spread.colorEnd={1,.13,.015,0}
+                    spread.emission={3.5,.4};spread.windInfluence=.08;spread.trailTime=.15
+                    spread.terrainGuard=r.streamTerrain
+                    spread.opacity=spread.opacity*self.sfx:Gain(Sfx.HIGH,r.x,r.y,r.z,cx,cy,cz)
+                    extraFlames[#extraFlames+1]={ribbon=spread,d2=light.d2,priority=Sfx.HIGH}
+                end
             end
         end
         -- The burn gadget already emits the flames. Attach only a small

@@ -188,8 +188,8 @@ local function WeaponBarrelfire(px,py,pz,weaponID,ownerID)
         sources:AddExplosion(px,py,pz,weaponID,true,ownerID)
     end
 end
-local function CombatFire(id,x,y,z,born,expires)
-    if sources then sources:SetFire(id,x,y,z,born,expires) end
+local function CombatFire(id,x,y,z,born,expires,weaponID)
+    if sources then sources:SetFire(id,x,y,z,born,expires,weaponID) end
 end
 local function CombatBurns(burns)
     if sources then sources:SetBurns(burns) end

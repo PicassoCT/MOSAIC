@@ -4,7 +4,7 @@ uniform vec3 origin, direction, cameraPosition;
 uniform vec3 directionalDrift;
 uniform float effectTime, plumeLength, plumeWidth, curl, seed;
 uniform float hairMode, electricMode, stiffness, gravity, strandCount;
-uniform float landingMode; // 0: ordinary plume, 1: landing jet, 2: deck-only fan
+uniform float landingMode; // 0: plume, 1: landing jet, 2: deck fan, 3: fuel spill
 uniform vec4 landingPad; // deck centre XZ, surface Y, contact radius; negative disables
 uniform vec4 terrainBandNear, terrainBandFar; // maximum sampled surface height in each 1/8 of a ribbon
 uniform float terrainPad; // nonzero only for ground-guarded combat flames
@@ -118,6 +118,18 @@ vec3 centre(float t, float strand, vec3 u, vec3 v) {
     float p = phase + 0.85 * sin(phase * 0.61 + s);
     vec2 coil = vec2(sin(p), cos(p * 0.91 + s)) * (0.55 + 0.25 * sin(phase * 0.47));
     coil += vec2(bend, sin(t * 7.0 - effectTime * 0.57 + s)) * 0.45;
+    if (landingMode > 2.5) {
+        // Bottle impact: three separated ground-fed tongues, with the hot
+        // tips curling upward. Reuse the landing fan's stable radial split.
+        float angle = seed + strand * 6.2831853 / max(strandCount,1.0);
+        vec3 radial = vec3(cos(angle),0,sin(angle));
+        vec3 across = vec3(-radial.z,0,radial.x);
+        float lift = plumeLength*(0.025+0.28*t*t);
+        lift += plumeWidth*0.35*max(0.0,coil.y)*envelope;
+        return origin + radial*(plumeLength*0.65*t)
+            + across*(radius*coil.x*0.3) + vec3(0,lift,0)
+            + directionalDrift*(t*t*0.25);
+    }
     if (landingMode > 0.5) {
         // Downward core with separated return-flow lobes curling up around it.
         // Four fixed fan directions remain stable while the wisps advect.

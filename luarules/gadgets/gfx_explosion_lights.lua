@@ -139,7 +139,7 @@ if gadgetHandler:IsSyncedCode() then
         if (weaponID==molotov or weaponID==fuelburst) and y>=0 then
             cursor=cursor%128+1
             local frame=spGetGameFrame()
-            fires[cursor]={x=x,y=y,z=z,born=frame,expires=frame+15*(Game.gameSpeed or 30)}
+            fires[cursor]={x=x,y=y,z=z,born=frame,expires=frame+15*(Game.gameSpeed or 30),weaponID=weaponID}
         end
     end
     function gadget:ProjectileCreated(projectileID,ownerID,weaponID)
@@ -275,7 +275,7 @@ else
         -- Only visible positions cross into LuaUI. The receiver rechecks LOS.
         for id,r in pairs(SYNCED.MosaicCombatFires or {}) do
             if frame<r.expires and visible(r.x,r.y,r.z) then
-                Script.LuaUI.GadgetCombatFire(id,r.x,r.y,r.z,r.born,r.expires)
+                Script.LuaUI.GadgetCombatFire(id,r.x,r.y,r.z,r.born,r.expires,r.weaponID)
             end
         end
         -- Only active burns are candidates. Pass visible IDs in one snapshot

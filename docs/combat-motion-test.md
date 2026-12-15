@@ -37,6 +37,11 @@ the winner afterwards. The preview shows the armed winner before its next group.
 The live operative controllers also restore the surviving unit's firearm when
 the arena disappears after a win or external intervention. The asset's delayed
 pistol drop is tied to that encounter rather than unit creation.
+Resolution now eases the winner into a guarded pose and settles the loser on
+the ground. It does not reset either body to the bind pose. Ground-support
+updates stop two seconds after resolution, including interrupted previews.
+The propagator's two weapon props are scaled to 65% at their hand attachment;
+their existing muzzle children follow the same transform.
 
 Knife exchanges depend on an actual knife piece in the model. A retained
 knife can be drawn after the firearm is lost. Both armed and mixed pairs use
@@ -59,12 +64,20 @@ neither actor releases its guard. A denied separation restarts the exchange.
 The attacker closes to contact before recoil starts. Chokeholds alternate
 resistance; throws lead into sustained dirt fighting and a separate recovery.
 Ground choreography has unequal roles: pressure, retreat, a failed rise,
-reversal, and a staggered recovery under continued attack. Its shared cue
+and reversal. Recovery breaks contact with an off-line roll and alternates a
+floor kick with a leg sweep. The pursuer reacts on the counter's contact beat;
+the grounded fighter rolls into space, plants, springs up and lands outside
+immediate reach. Its shared cue
 timeline drives both actor tracks and the carrier. The center rotates the
 whole pair about their coupled grip; individual rotators layer different
-body angles onto that tumble. A shared contact height keeps the grip connected
+small body angles onto that tumble. Throws and chokeholds now use this same
+paired cue system: resisted loading and turning precede the fall, while wrist
+peeling and elbow checks oppose the hold. A shared contact height keeps the grip connected
 while the lower fighter supports the pair. One hand stays engaged while the
-other guards, checks or posts, rather than locking both wrist centroids.
+other guards, checks or posts. Wrist-to-torso and wrist-to-head contacts replace
+the hand-to-hand lock; contact changes blend over nine frames. The exhausted
+clinch retains its breathing lull with bracing and grip resistance rather than
+wide, matching side-to-side sway.
 Heavy hooks and kicks use larger anticipation and recoil for the overhead
 camera. The defender recoils at contact and the attacker follows after the
 initial displacement; these are stylized animations, not rigid-body dynamics.
@@ -110,6 +123,12 @@ Delete the stage to remove its actors. Actor watchdogs also clean up after
 reclaim/removal paths that bypass `script.Killed`. Already released projectiles
 finish their normal flight. The helper actor definitions are not build options
 and do not belong to civilian or operative gameplay type sets.
+
+Molotov impacts also emit three smaller ground-fed FlamePainter streams using
+the landing-flame renderer. They spread radially, curl upward in warm yellow,
+orange and red, follow a sampled terrain envelope and expire with the existing
+15-second fire. They share the existing visibility and 64-ribbon budget and add
+no extra damage, lights, units or synced per-frame jobs.
 
 Playback advances on the clip's timeline rather than waiting indefinitely for
 every asynchronous piece turn. The original cover clip contains slow head

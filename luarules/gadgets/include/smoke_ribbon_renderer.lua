@@ -6,6 +6,7 @@ return function()
     local shader = gl.CreateShader({vertex = VFS.LoadFile(path..'vert'), fragment = VFS.LoadFile(path..'frag')})
     if not shader then return nil, gl.GetShaderLog() end
     local self = {records = {}, maxVisible = 128}
+    local landingModes={landing=1,pad=2,ground_fire=3}
     local loc, meshes, hairHistory = {}, {}, {}
     for _, name in ipairs({'origin','direction','cameraPosition','effectTime','plumeLength',
         'plumeWidth','curl','seed','colorStart','colorEnd','emission','sourceGlow','ambient','strandOpacity','strandCount','directionalDrift','hairMode','electricMode','stiffness','gravity',
@@ -379,7 +380,7 @@ return function()
             gl.Uniform(loc.directionalDrift,d.driftX,d.driftY,d.driftZ)
             gl.Uniform(loc.hairMode,canopy and 2 or (hair and 1 or 0))
             gl.Uniform(loc.electricMode,r.mode == 'canopy_arc' and 2 or (r.mode == 'electric' and 1 or 0))
-            gl.Uniform(loc.landingMode,r.mode == 'pad' and 2 or (r.mode == 'landing' and 1 or 0))
+            gl.Uniform(loc.landingMode,landingModes[r.mode] or 0)
             gl.Uniform(loc.landingPad,unpack(d.pad or {0,0,0,-1}))
             if r.terrainGuard then
                 gl.Uniform(loc.terrainBandNear,unpack(r.terrainGuard.near))
