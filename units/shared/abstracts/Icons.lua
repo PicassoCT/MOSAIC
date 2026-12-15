@@ -244,6 +244,10 @@ local HoneypotIcon = ElectronicCounterMeasureIcon:New {
     MaxVelocity = 1.5,
     sightDistance = 0,
     blocking = false,
+    -- Match the radius in honeypot.dae.lua and the center piece's hoverGroundOffset.
+    selectionVolumeType = "sphere",
+    selectionVolumeScales = {88, 88, 88},
+    selectionVolumeOffsets = {0, 125, 0},
     canAttack = false,
     canSelfDestruct = false,
     onOffable = false,
