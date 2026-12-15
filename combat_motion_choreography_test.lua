@@ -136,3 +136,13 @@ end
 assert(story.strangle[#story.strangle].time>story.neckTwist[#story.neckTwist].time,
     'struggling finish lost its longer resistance phase')
 print('PASS: synchronized finishers, contact-first turn, release and terminal defeat poses')
+local execution=bank.MELEE_FINISH_EXECUTION_DEFEND
+for i,frame in ipairs(execution) do
+    if frame.time<story.executionShotFrame then
+        assert(angle(frame,'Torso',1)==2,'execution victim reacted before the shot')
+    end
+end
+assert(angle(execution[4],'Torso',1)==-6,'execution shot lacks synchronized reaction')
+assert(angle(execution[#execution-1],'Torso',1)==2,'execution victim failed to settle')
+assert(bank.MELEE_FINISH_EXECUTION_ATTACK[#execution].time==execution[#execution].time)
+print('PASS: execution aims before firing and both roles share recoil and settle timing')

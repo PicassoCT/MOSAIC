@@ -17,6 +17,7 @@ local impactClocks=0
 local impactFrames={[18]=15,[19]=18,[20]=12,[21]=15}
 for style,frame in pairs({[24]=21,[25]=24,[26]=24,[27]=18,[28]=24,[29]=27}) do impactFrames[style]=frame end
 local exhaustedTravel=0
+local executionShots=0
 local unpack = unpack or table.unpack
 local function finite(n) return type(n)=='number' and n==n and math.abs(n)<math.huge end
 local function overlap(a,b)
@@ -196,6 +197,13 @@ local function environment(id,defID)
             if owner.defID==1 then
                 error('carrier support must use attachment origins, not emitter vertices')
             end
+            if owner.previewMode=='execution' then
+                assert(owner.rules.combat_motion_result=='winner','loser fired the execution shot')
+                assert(owner.rules.combat_motion_weapon=='firearm' and owner.visible[p],'execution firearm was not recovered')
+                local arena=units[owner.parent]
+                local x,y,z=env.Spring.GetUnitPosition(arena.rules.melee_defender)
+                return x,y+20,z,0,-1,0
+            end
             assert(p==units[who].map.molotow,'projectile did not originate at held bottle')
             assert(units[who].visible[p],'bottle was hidden before release')
             for axis=1,3 do
@@ -282,7 +290,18 @@ local function environment(id,defID)
             units[child].parent=parent
             units[child].attachmentMove=p==carrier.map.attach1 and carrier.map.move1 or carrier.map.move2
         end,
-        PlaySoundFile=function(path)assert(path=='sounds/weapons/molotow/throw.ogg')end,
+        PlaySoundFile=function(path)
+            assert(path=='sounds/weapons/molotow/throw.ogg' or path=='sounds/weapons/pistol/operativepistol1.ogg')
+        end,
+        SpawnCEG=function(name,x,y,z,dx,dy,dz)
+            assert(name=='gunmuzzle' or name=='pistolmuzzle')
+            local actor=units[id];local arena=units[actor.parent]
+            assert(arena.rules.combat_motion_winner==id and actor.rules.combat_motion_encounter_active==0)
+            assert(math.floor(now*.03)==arena.rules.melee_start_frame+math.ceil(42/arena.rules.melee_speed),
+                'execution shot drifted from paired recoil')
+            assert(dy<0 and finite(dx) and finite(dz),'execution muzzle did not point down')
+            executionShots=executionShots+1
+        end,
         SpawnProjectile=function(weapon,params)
             assert(weapon==77,'not the real Molotow weapon')
             assert(lastThrowStart and now-lastThrowStart==34*33,'release is not synced to forward throw stroke')
@@ -313,6 +332,10 @@ local function environment(id,defID)
             if label:find('Molotow throw',1,true)then lastThrowStart=now end
         end,
         UnitScript={GetScriptEnv=function(who)return units[who].env end,
+            GetPieceRotation=function(p)
+                local channels=state.channels.turns[p]
+                return sample(channels and channels[1]),sample(channels and channels[2]),sample(channels and channels[3])
+            end,
             GetPieceTranslation=function(p)
                 local channels=state.channels.moves[p]
                 return sample(channels and channels[1]),sample(channels and channels[2]),sample(channels and channels[3])
@@ -473,7 +496,7 @@ destroy(focused)
 assert(next(units)==nil and next(threads)==nil,'focused preview leaked after interrupted clinch')
 assert(previewDefinitions.combat_motion_test_parametric.customParams.combat_motion_focus=='parametric')
 assert(previewDefinitions.combat_motion_test_finishers.customParams.combat_motion_focus=='finishers')
--- Two focused cycles cover both finishes and both winning slots on every rig.
+-- Three focused cycles cover all finishes and both winning slots on every rig.
 unitDefs[1].customParams={combat_motion_focus='finishers'}
 local finishStage=create('combat_motion_test')
 unitDefs[1].customParams=nil
@@ -482,17 +505,37 @@ local finishCases={}
 runUntil(function()
     local stageState=units[finishStage]
     local style=stageState.rules.melee_style
-    if style==30 or style==31 then
+    if style==30 or style==31 or style==32 then
         local actor=units[stageState.rules.melee_attacker]
         finishCases[actor.defID..':'..style]=true
     end
-    return winnerRestorations==restoredBefore+8
+    return winnerRestorations==restoredBefore+12 and stageState.rules.melee_style==33
+        and stageState.rules.combat_motion_execution_done==1
 end)
-for defID=2,5 do for _,style in ipairs({30,31}) do
+for defID=2,5 do for _,style in ipairs({30,31,32}) do
     assert(finishCases[defID..':'..style],'focused preview skipped a finisher/rig combination')
 end end
 units[finishStage].env.script.Killed();destroy(finishStage)
 assert(next(units)==nil and next(threads)==nil,'finisher preview leaked after cleanup')
+assert(executionShots==4,'each rig must fire exactly once in the gun-finisher cycle')
+-- A decided fight can cancel its gun animation without awarding victory to
+-- the loser or allowing a delayed shot after the shooter has disappeared.
+unitDefs[1].customParams={combat_motion_focus='execution'}
+local gunStage=create('combat_motion_test')
+unitDefs[1].customParams=nil
+runUntil(function()return units[gunStage].rules.melee_style==33 end)
+local winner=units[gunStage].rules.melee_attacker
+local loser=units[gunStage].rules.melee_defender
+assert(not units[loser].env.previewReadyExecution(),'loser recovered a firearm')
+local shotsBefore=executionShots
+destroy(winner)
+assert(units[gunStage].env.previewResolveEncounter(loser,'sniper'))
+local stoppedAt=now+4000
+runUntil(function()return now>=stoppedAt end)
+assert(executionShots==shotsBefore,'cancelled execution still fired')
+assert(units[loser].rules.combat_motion_result=='loser','execution cancellation revived the defeated actor')
+units[gunStage].env.script.Killed();destroy(gunStage)
+assert(next(units)==nil and next(threads)==nil,'cancelled execution leaked')
 -- External intervention must cancel either finisher, including removal of
 -- the apparent winner. No delayed terminal callback may resolve it again.
 for _,style in ipairs({30,31}) do
