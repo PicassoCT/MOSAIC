@@ -213,7 +213,11 @@ local function environment(id,defID)
             return 500,20,500,0,0,1
         end,
         SetUnitRulesParam=function(who,key,value)
-            local actor=assert(units[who]);actor.rules[key]=value
+            local actor=assert(units[who]);local previous=actor.rules[key];actor.rules[key]=value
+            if key=='melee_style' and value>=34 and value<=36 then
+                if previous==18 then assert(value==35,'head hook caused an unrelated stomach check') end
+                if previous==6 then assert(value==34 or value==36,'body shot caused an unrelated face check') end
+            end
             if key=='combat_motion_result' then
                 local armAngles=0
                 for _,name in ipairs({'UpArm1','UpArm2','LowArm1','LowArm2'})do
@@ -221,7 +225,13 @@ local function environment(id,defID)
                 end
                 assert(armAngles>.5,'resolved fighter returned to the T-pose')
             end
-            if key=='combat_motion_beat' then storyBeats[value]=true end
+            if key=='combat_motion_beat' then
+                storyBeats[value]=true
+                if value=='opponent punishes the opening' then
+                    assert(math.floor(now*.03)==actor.rules.melee_start_frame+math.ceil(24/actor.rules.melee_speed),
+                        'punishment moved away from its shared contact frame')
+                end
+            end
             if key=='combat_motion_result' and value=='winner' then
                 assert(actor.rules.combat_motion_encounter_active==0,'winner restored before encounter ended')
                 assert(actor.rules.combat_motion_weapon~='unarmed','winner lost its firearm permanently')
@@ -496,6 +506,9 @@ destroy(focused)
 assert(next(units)==nil and next(threads)==nil,'focused preview leaked after interrupted clinch')
 assert(previewDefinitions.combat_motion_test_parametric.customParams.combat_motion_focus=='parametric')
 assert(previewDefinitions.combat_motion_test_finishers.customParams.combat_motion_focus=='finishers')
+assert(storyBeats['hurt self-check exposes an opening'] and storyBeats['opponent punishes the opening'],
+    'hurt reactions did not invite a counterattack')
+assert(previewDefinitions.combat_motion_test_hurt.customParams.combat_motion_focus=='hurt')
 -- Three focused cycles cover all finishes and both winning slots on every rig.
 unitDefs[1].customParams={combat_motion_focus='finishers'}
 local finishStage=create('combat_motion_test')
@@ -557,3 +570,21 @@ for _,style in ipairs({30,31}) do
     assert(next(units)==nil and next(threads)==nil,'interrupted finisher leaked')
 end
 print('PASS: full/focused cycles, mass-driven tackles, both/mixed knives, grounded assaults, travelling clinch, winner/sniper restoration, bottle flight, cleanup')
+unitDefs[1].customParams={combat_motion_focus='hurt'}
+local hurtStage=create('combat_motion_test')
+unitDefs[1].customParams=nil
+local hurtCases={}
+runUntil(function()
+    local stageState=units[hurtStage]
+    local style=stageState.rules.melee_style
+    if style and style>=34 and style<=36 then
+        hurtCases[style..':'..stageState.rules.melee_attacker]=true
+    end
+    return stageState.rules.melee_style==30
+end)
+local count=0
+for _ in pairs(hurtCases) do count=count+1 end
+assert(count==6,'focused hurt preview skipped a reaction or actor role')
+units[hurtStage].env.script.Killed();destroy(hurtStage)
+assert(next(units)==nil and next(threads)==nil,'hurt preview leaked after cleanup')
+print('PASS: focused hurt reaction zoo covers every reaction for both actors')

@@ -146,3 +146,32 @@ assert(angle(execution[4],'Torso',1)==-6,'execution shot lacks synchronized reac
 assert(angle(execution[#execution-1],'Torso',1)==2,'execution victim failed to settle')
 assert(bank.MELEE_FINISH_EXECUTION_ATTACK[#execution].time==execution[#execution].time)
 print('PASS: execution aims before firing and both roles share recoil and settle timing')
+for _,sequence in ipairs({{1,11,2,3,18,7,9,4,5,19,10,6},styles.profiles.asset.sequence,
+        styles.profiles.survivor.sequence,styles.profiles.military.sequence,{24,25,26}}) do
+    local seen={}
+    local queue=styles.previewSequence(sequence)
+    assert(#queue==2*#sequence,'counter ordering deleted demonstrations')
+    for i,duet in ipairs(queue) do
+        local key=duet.style..':'..duet.attacker
+        seen[key]=(seen[key] or 0)+1
+        if i>1 then
+            assert(queue[i-1].style~=duet.style,'same move immediately counters itself')
+            local hooks={[3]=true,[18]=true,[25]=true}
+            assert(not (hooks[queue[i-1].style] and hooks[duet.style]),'hook counters another hook')
+        end
+    end
+    for _,style in ipairs(sequence) do for role=1,2 do
+        assert(seen[style..':'..role]==1,'counter ordering lost or duplicated a role/move')
+    end end
+end
+for _,profile in pairs(story.hurtProfiles) do
+    local a,d=bank['MELEE_'..profile.bank..'_ATTACK'],bank['MELEE_'..profile.bank..'_DEFEND']
+    assert(a[#a].time==48 and d[#d].time==48)
+    for i,frame in ipairs(d) do
+        assert(frame.time==a[i].time,'hurt/punish partners lost the shared clock')
+        if frame.time<24 then assert(angle(frame,'Head',1)<=24,'punishment recoil precedes contact') end
+    end
+    assert(angle(d[4],'Head',1)==32,'opponent did not punish the exposed opening')
+    assert(angle(a[3],'Torso',1)>15,'opponent stood idle while the injured fighter checked the hit')
+end
+print('PASS: contrasting counters preserve all moves; three hurt checks invite synchronized punishment')
