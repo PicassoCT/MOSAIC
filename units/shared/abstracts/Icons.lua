@@ -229,6 +229,36 @@ local CameraDeceptionIcon = ElectronicCounterMeasureIcon:New {
 -- Prototype inheritance merges arrays, so clear the inherited marker afterwards.
 CameraDeceptionIcon.weapons = {}
 
+-- A software icon with native slow movement. Leave it out of getECMIconTypes:
+-- only the paired Honeypot reaction can remove a completed one.
+local HoneypotIcon = ElectronicCounterMeasureIcon:New {
+    name = "Honeypot",
+    description = "Absorbs unlimited hostile ECMs. Opposing Honeypots cancel one for one.",
+    objectName = "honeypot.dae",
+    buildPic = "Honeypot.png",
+    iconType = "honeypot",
+    script = "honeypotscript.lua",
+    buildCostMetal = 3000,
+    buildCostEnergy = 2000,
+    buildTime = 120,
+    MaxVelocity = 1.5,
+    sightDistance = 0,
+    blocking = false,
+    canAttack = false,
+    canSelfDestruct = false,
+    onOffable = false,
+    reclaimable = false,
+    capturable = false,
+    customparams = {
+        helptext = "Move within 160 elmos to consume all hostile ECMs. An enemy Honeypot in range destroys both first. Immune to ordinary damage.",
+    },
+}
+HoneypotIcon.weapons = {}
+
+-- Add the manual slot only after cloning the two unarmed software icons.
+ElectronicCounterMeasureIcon.canmanualfire = true
+ElectronicCounterMeasureIcon.weapons[2] = {name = "ecmvtolhack", onlytargetcategory = "AIR"}
+
 local RevealDoubleAgentsIcon =
     Abstract:New {
     corpse = "",
@@ -742,6 +772,7 @@ return lowerkeys(
         ["icon_hijacksatellite"] = HiJackSatteliteIcon:New(),
         ["icon_emc"] = ElectronicCounterMeasureIcon:New(),
         ["icon_cameradeception"] = CameraDeceptionIcon:New(),
+        ["icon_honeypot"] = HoneypotIcon:New(),
         ["revealdoubleagent"] = RevealDoubleAgentsIcon:New(),
         ["doubleagent"] = DoubleAgent:New(),
         ["interrogationicon"] = InterrogationIcon:New(),

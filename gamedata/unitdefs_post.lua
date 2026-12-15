@@ -38,12 +38,12 @@ end
 
 VFS.Include("gamedata/unitdefs_post_dependency.lua")
 
--- Keep the ECM tooltip explicit about its two roles: destroying hostile
--- software entities and capturing surveillance hardware.
+-- Describe the ECM roles after variant generation, including
+-- its new explicit short-range flight command.
 if UnitDefs and UnitDefs["icon_emc"] then
-	UnitDefs["icon_emc"].description = "Destroys enemy software, clears false camera feeds and hijacks cameras"
+	UnitDefs["icon_emc"].description = "Counters software and false feeds, captures cameras and hacks civilian air taxis"
 	UnitDefs["icon_emc"].customparams = UnitDefs["icon_emc"].customparams or {}
-	UnitDefs["icon_emc"].customparams.helptext = "Electronic warfare unit that removes enemy software entities, clears camera deception within 100 elmos and captures hackable surveillance cameras"
+	UnitDefs["icon_emc"].customparams.helptext = "Removes enemy software, clears false feeds within 100 elmos and captures cameras. Use Manual Fire on a neutral civilian air taxi within 180 elmos. Hold sight and range for 1 second. Success consumes the ECM and gives you permanent control of the taxi. Avoid hostile Honeypots."
 end
 
 -- Assign by internal unit name after inheritance and variant generation.

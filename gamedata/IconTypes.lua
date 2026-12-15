@@ -6,6 +6,8 @@ local icons = {
     residential_house = {bitmap="icons/house.png", size=2, radiusadjust=true, distance=0.5},
 }
 
+icons.honeypot = {bitmap="unitpics/Honeypot.png", size=1.5, distance=1, radiusadjust=false}
+
 local function register(name, bitmap, size, distance, radiusAdjust)
     icons[name] = {
         bitmap="icons/" .. bitmap, size=size or 1,
