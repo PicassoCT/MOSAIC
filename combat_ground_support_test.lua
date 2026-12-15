@@ -89,3 +89,30 @@ equal(x,14);equal(y,23);equal(z,28)
 local pitch,roll=carrier.sample({start=20,duration=12,fromPitch=-88,fromRoll=65,pitch=-48,roll=28},26)
 equal(pitch,-68);equal(roll,46.5)
 print('PASS: grounded world posture survives shared tumble/orbit, attachment origins and continuous recovery')
+
+-- Equivalent Euler solutions must remain on the same branch across a flat
+-- posture. A pi jump on yaw/roll makes the renderer swing through a different
+-- pose between two otherwise correct simulation-frame matrices.
+local identity={{1,0,0},{0,1,0},{0,0,1}}
+for _,direction in ipairs({-1,1}) do
+    local previous={math.rad(direction*85),.7,.3}
+    for step=0,100 do
+        local pitch=math.rad(direction*(85+step*.1))
+        local angles={carrier.angles(identity,math.sin(.7),math.cos(.7),pitch,.3,previous)}
+        local actual,expected=rotation(unpack(angles)),rotation(pitch,.7,.3)
+        for r=1,3 do for c=1,3 do equal(actual[r][c],expected[r][c]) end end
+        for axis=1,3 do
+            assert(math.abs(angles[axis]-previous[axis])<math.rad(1),
+                'ground rotation changed Euler branch while crossing a flat posture')
+        end
+        previous=angles
+    end
+end
+local previous={-.8,math.rad(175),.2}
+for degrees=175,185 do
+    local yaw=math.rad(degrees)
+    local angles={carrier.angles(identity,math.sin(yaw),math.cos(yaw),-.8,.2,previous)}
+    assert(math.abs(angles[2]-previous[2])<math.rad(2),'ground rotation wrapped across pi')
+    previous=angles
+end
+print('PASS: continuous ground rotation across both gimbal poles and yaw wrap')
