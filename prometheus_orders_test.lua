@@ -11,6 +11,7 @@ local function definitions()
         return result
     end
     e.lowerkeys=lower
+    e.VFS={Include=function(path) return loadIn(path,e) end}
     local function merge(a,b)
         for k,v in pairs(b) do
             if type(v)=='table' then a[k]=a[k] or {};merge(a[k],v)
@@ -28,6 +29,7 @@ local function definitions()
         'units/antagon/OperativePropagator.lua','units/protagon/operativeInvestigator.lua',
         'units/antagon/antagonSafehouse.lua','units/protagon/protagonSafehouse.lua',
         'units/shared/house_expansions/propagandaserver.lua','units/shared/house_expansions/Assembly.lua',
+        'units/shared/house_expansions/hivemind.lua','units/neutral/house_vtol.lua',
         'units/shared/human/OperativeAsset.lua','units/shared/human/CivilianAgent.lua',
         'units/shared/chasis/air/copter/air_copter_scoutlett.lua',
         'units/shared/chasis/ground/walker/ground_walker_mg.lua',
@@ -90,7 +92,7 @@ local function world(side)
         GetTeamList=function() return {0,1,2} end,
         GetTeamInfo=function(t) return t,t==1 and 7 or 8,false,true,t==1 and side or '',t end,
         GetTeamLuaAI=function(t) return t==1 and 'Prometheus' or '' end,
-        GetTeamRulesParam=function() return nil end,
+        GetTeamRulesParam=function(t,key) return t==1 and w.rules[key] or nil end,
         SetTeamRulesParam=function(t,k,v) w.rules[k]=v end,
         GetTeamUnits=function(t) local r={};for id,u in pairs(w.units) do if u.team==t then r[#r+1]=id end end;return r end,
         GetAllUnits=function() local r={};for id in pairs(w.units) do r[#r+1]=id end;return r end,
@@ -103,7 +105,14 @@ local function world(side)
         GetUnitRulesParam=function(id,k) return w.units[id] and w.units[id].rules[k] end,
         GetUnitIsCloaked=function(id) return w.units[id] and w.units[id].cloaked or false end,
         GetUnitLosState=function(id) return {los=w.units[id] and w.units[id].los} end,
-        GetUnitTransporter=function() return nil end,
+        GetUnitTransporter=function(id) return w.units[id].carrier end,
+        GetUnitIsTransporting=function(id) return w.units[id].cargo end,
+        GetUnitNeutral=function(id) return w.units[id].team==0 and not w.units[id].hostile end,
+        GetUnitIsStunned=function(id) return w.units[id].stunned end,
+        GetUnitVelocity=function(id)
+            local u=w.units[id];assert(u.los,'read hidden flight')
+            return u.vx or 0,0,u.vz or 0
+        end,
         GetTeamStartPosition=function() return 500,0,500 end,
         GetGroundHeight=function() return 0 end,
         GetTeamResources=function(t,r) return r=='metal' and w.metal or w.energy,40000,0,20 end,
@@ -115,7 +124,7 @@ local function world(side)
         GetUnitCmdDescs=function(id)
             local r={}
             if w.menus and defs[w.units[id].def].name==side..'safehouse' then
-                for _,target in ipairs({'propagandaserver',side..'assembly'}) do
+                for _,target in ipairs({'propagandaserver',side..'assembly',side=='antagon' and 'hivemind' or 'aicore'}) do
                     r[#r+1]={id=1000+names[target].id,texture='#'..names[target].id}
                 end
             end
@@ -124,12 +133,12 @@ local function world(side)
         Echo=function(...) w.logs[#w.logs+1]=table.concat({...},' ') end,
         Log=function(_,_,msg) w.logs[#w.logs+1]=msg end,
     }
-    local cmd={STOP=0,MOVE=10,ATTACK=20,FIGHT=16,FIRE_STATE=45,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
+    local cmd={MANUALFIRE=105,STOP=0,MOVE=10,ATTACK=20,FIGHT=16,FIRE_STATE=45,CLOAK=95,OPT_ALT=128,OPT_CTRL=64,OPT_SHIFT=32,OPT_RIGHT=16}
     local client,server
     local function realm(synced)
         local e=setmetatable({}, {__index=_G});e._G=e;e.gadget={};e.CMD=cmd;e.Spring={}
         for k,v in pairs(spring) do e.Spring[k]=v end
-        e.UnitDefs=defs;e.UnitDefNames=names;e.Game={mapSizeX=8192,mapSizeZ=8192}
+        e.UnitDefs=defs;e.UnitDefNames=names;e.Game={gameSpeed=30,mapSizeX=8192,mapSizeZ=8192}
         e.gadgetHandler={IsSyncedCode=function() return synced end,UpdateCallIn=function() end,
             AddChatAction=function() end,AddSyncAction=function(self,k,fn) w[k]=fn end,
             RemoveSyncAction=function() end,RemoveChatAction=function() end}
@@ -196,16 +205,19 @@ end
 -- Scouting, fog-of-war, raids, split target caps and retreat through real bridge.
 do
     local w=world('protagon')
-    w.add(10,'operativeinvestigator',1,500,500)
-    w.add(20,'protagonsafehouse',1,600,500);w.add(21,'propagandaserver',1,1100,500)
+    w.add(10,'operativeinvestigator',1,600,500)
+    w.add(20,'protagonsafehouse',1,350,500);w.add(21,'propagandaserver',1,1100,500)
     for i=1,5 do w.add(100+i,'house_asian1',0,1000+i*500,2000) end
     w.add(30,'air_copter_scoutlett',1,500,500)
     w.add(40,'antagonsafehouse',2,700,500)
     w.add(41,'propagandaserver',2,700,800);w.units[41].los=false
+    -- Raids now target the civilian host inferred from an observed producer.
+    w.add(140,'house_asian1',0,700,500);w.add(141,'house_asian1',0,700,800)
     w.tick(2)
     assert(w.has(10,30),'scout moves')
-    assert(w.has(20,10),'operative starts exposed-network raid')
-    for _,o in ipairs(w.orders) do assert(o.cmd~=20 or o.params[1]~=41,'no hidden target') end
+    local raid=assert(w.has(20,10),'operative starts exposed-network raid')
+    eq(raid.params[1],140,'raid must target the exposed civilian host')
+    for _,o in ipairs(w.orders) do assert(o.cmd~=20 or (o.params[1]~=41 and o.params[1]~=141),'no hidden target') end
     w.units[10].hp=20;w.tick(92)
     assert(w.has(10,10),'wounded operative retreats')
     eq(w.units[10].cloaked,true,'retreat cloaks')
@@ -322,11 +334,22 @@ do
     w.add(80,'propagandaserver',2,2500,2500);w.add(81,'propagandaserver',2,4000,4000)
     for id=30,41 do w.add(id,'ground_walker_mg',1,600,700) end
     w.tick(2)
+    -- Walkers now flank with MOVE, then attack a specific target in range.
+    -- Advancing each mover tests actual attack assignments, excluding reserves.
+    for _,o in ipairs(w.orders) do
+        assert(o.cmd~=w.cmd.FIGHT,'walkers must not use attack-move through civilians')
+        if o.cmd==w.cmd.MOVE then
+            local u=w.units[o.id]
+            u.x,u.z,u.queue=o.params[1],o.params[3],{}
+        end
+    end
+    w.tick(92)
     local attacks=0;local targetCounts={}
     for _,o in ipairs(w.orders) do
-        if o.cmd==16 then
+        if o.cmd==w.cmd.ATTACK then
+            eq(o.frame,92,'attack only after flanking')
             attacks=attacks+1
-            local key=o.params[1]>3000 and 81 or 80;targetCounts[key]=(targetCounts[key] or 0)+1
+            local key=o.params[1];targetCounts[key]=(targetCounts[key] or 0)+1
         end
     end
     eq(attacks,6,'two separate three-unit operations');eq(targetCounts[80],3);eq(targetCounts[81],3)
@@ -371,7 +394,17 @@ do
     w.add(100,'objective_powerplant',0,900,500)
     w.units[100].rules={objective_protagon=1,objective_destroyed=0,objective_income=5}
     w.tick(2);assert(not w.has(20),'friendly objective untouched')
-    w.units[100].rules.objective_destroyed=1;w.tick(92)
+    -- The public beneficiary flips on destruction. Restore by proximity.
+    w.units[100].rules={objective_protagon=0,objective_destroyed=1,objective_restore_radius=220}
+    w.tick(92)
+    local approach=w.orders[#w.orders]
+    eq(approach.cmd,w.cmd.MOVE,'approach destroyed objective')
+    assert((approach.params[1]-900)^2+(approach.params[3]-500)^2<220^2,'restore inside radius')
+    w.units[30].x,w.units[30].z,w.units[30].queue=approach.params[1],approach.params[3],{}
+    w.tick(182);assert(w.has(w.cmd.STOP,30),'hold for restoration')
+    assert(not w.has(w.cmd.ATTACK),'never fire on a destroyed marker')
+    w.units[100].rules={objective_protagon=0,objective_destroyed=0,objective_income=5}
+    w.tick(272)
     local attack=assert(w.has(20,30));eq(attack.params[1],100)
 end
 -- Role caps count queued and unfinished work. A full roster stops recruiting
@@ -411,3 +444,219 @@ do
     local attack=assert(w.has(20,30));eq(attack.params[1],81)
 end
 print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec')
+
+-- Exercise the optional manager through the same authenticated packet bridge.
+local function established(side)
+    local w=world(side)
+    w.add(10,side..'safehouse',1)
+    w.add(11,'propagandaserver',1,1100,500)
+    w.add(12,'propagandaserver',1,1600,500)
+    w.add(13,side..'assembly',1,2100,500)
+    w.units[10].queue={{id=-1}} -- ordinary recruiting has the first hub
+    w.units[13].queue={{id=-1}}
+    if side=='antagon' then
+        w.add(14,'warheadfactory',1,2000,3000)
+        w.add(15,'launcher',1,4000,3000)
+        w.units[15].rules.launcher_payload_loaded=1
+    end
+    return w
+end
+local function opportunity(w)
+    w.add(50,'house_vtol',0,600,500)
+    w.add(81,'propagandaserver',2,1800,1200)
+end
+local function noOrder(w,id)
+    for _,o in ipairs(w.orders) do
+        assert(o.id~=id,'unexpected order '..o.cmd..' for '..id..' at '..o.frame)
+    end
+end
+for _,side in ipairs({'protagon','antagon'}) do
+    local factory=side=='protagon' and 'aicore' or 'hivemind'
+    local w=established(side)
+    opportunity(w)
+    w.add(20,side..'safehouse',1,2600,500)
+    local op=side=='protagon' and 'operativeinvestigator' or 'operativepropagator'
+    for i=30,33 do w.add(i,op,1) end
+    for i=34,36 do w.add(i,'operativeasset',1) end
+    for i=37,38 do w.add(i,'air_copter_scoutlett',1) end
+    for i=39,40 do w.add(i,'civilianagent',1) end
+    for i=101,112 do w.add(i,'ground_walker_mg',1) end
+    w.tick(5400)
+    assert(w.has(1000+names[factory].id,20),'spare safehouse conversion '..side..' '..table.concat(w.logs,'/'))
+    assert(not w.has(1000+names[factory].id,10),'keep recruiting hub')
+    local r=established(side)
+    opportunity(r)
+    r.add(20,factory,1)
+    r.tick(5400)
+    assert(r.has(-names.icon_emc.id,20),'queue ECM '..side)
+    r.created(21,'icon_emc',20)
+    r.tick(5490)
+    eq(assert(r.has(r.cmd.MANUALFIRE,21),'manual fire '..side).params[1],50)
+    assert(not r.has(r.cmd.ATTACK,21),'marker is not an ordinary attacker')
+    -- Simulate only the engine transfer, then check the AI issues an Impact.
+    r.units[21]=nil
+    r.units[50].team=1
+    r.units[50].rules.vtol_hijacked=1
+    r.add(51,'house_vtol',0,650,500)
+    r.orders={}
+    r.tick(5580)
+    eq(assert(r.has(r.cmd.ATTACK,50),'control captured taxi').params[1],81)
+    noOrder(r,20)
+    r.units[50].rules.aircraft_crash_deadline=6000
+    r.orders={}
+    r.tick(5670)
+    noOrder(r,50)
+    r.units[50]=nil
+    r.tick(5760)
+    noOrder(r,20) -- don't buy another icon inside the cooldown
+end
+-- High starting funds or projects still under construction must not activate
+-- even software received from an ally.
+for _,case in ipairs({'early','debt','server','assembly','hub','money','material'}) do
+    local w=established('protagon')
+    opportunity(w)
+    w.add(20,'aicore',1)
+    w.add(21,'icon_emc',1)
+    w.add(22,'icon_honeypot',1)
+    w.add(90,'icon_emc',2,1200,500)
+    if case=='debt' then w.rules.collateral_debt=100
+    elseif case=='server' then w.units[12].built=.95
+    elseif case=='assembly' then w.units[13].built=.95
+    elseif case=='hub' then w.units[10].built=.95
+    elseif case=='money' then w.metal=1999
+    elseif case=='material' then w.energy=1999 end
+    w.tick(case=='early' and 5399 or 5400)
+    noOrder(w,20);noOrder(w,21);noOrder(w,22)
+end
+do
+    local w=established('protagon')
+    opportunity(w)
+    w.add(20,'aicore',1)
+    w.metal=3499;w.energy=3000
+    w.tick(5400);noOrder(w,20)
+    w.metal=3500;w.energy=2999
+    w.tick(5490);noOrder(w,20)
+    w.energy=3000
+    w.tick(5580);assert(w.has(-names.icon_emc.id,20),'exact rebuild reserve is sufficient')
+end
+-- A visible Honeypot blocks the entire path, not only its destination.
+do
+    local w=established('protagon')
+    opportunity(w)
+    w.units[50].x=2400
+    w.add(20,'aicore',1)
+    w.add(21,'icon_emc',1)
+    w.add(90,'icon_honeypot',2,1400,500)
+    w.tick(5400)
+    noOrder(w,21);assert(w.has(-names.icon_honeypot.id,20),'produce counter')
+    w.created(22,'icon_honeypot',20)
+    w.tick(5490)
+    eq(assert(w.has(w.cmd.MOVE,22)).params[1],1400,'trade with the opposing trap')
+    w.add(91,'icon_emc',2,1000,500)
+    w.orders={}
+    w.tick(5580)
+    eq(assert(w.has(w.cmd.MOVE,22)).params[1],1000,'defend against incoming ECM first')
+    w.units[90].los=false
+    w.client.Spring.TestMoveOrder=function() return false end -- blocked rooftop below taxi
+    w.units[50].vx=1
+    w.tick(5670)
+    local meet=assert(w.has(w.cmd.MOVE,21))
+    assert(meet.params[1]>2400,'lead moving taxi using observed velocity')
+    w.units[90].los=true
+    w.tick(5760);assert(w.has(w.cmd.STOP,21),'break unsafe route')
+    w.units[12]=nil;w.units[90]=nil;w.units[91].x=2100
+    w.orders={}
+    w.tick(5850);noOrder(w,21);noOrder(w,22)
+end
+for _,case in ipairs({'fog','cargo','nonneutral','stunned','crash','allied','hiddenTarget','transportedTarget'}) do
+    local w=established('protagon')
+    opportunity(w);w.add(21,'icon_emc',1)
+    local u=w.units[50]
+    if case=='fog' then
+        u.los=false
+        local get=w.client.Spring.GetUnitPosition
+        w.client.Spring.GetUnitPosition=function(id)
+            assert(id~=50,'no hidden taxi position reads')
+            return get(id)
+        end
+    elseif case=='cargo' then u.cargo={99}
+    elseif case=='nonneutral' then u.hostile=true
+    elseif case=='stunned' then u.stunned=true
+    elseif case=='crash' then u.rules.aircraft_crash_deadline=6000
+    elseif case=='allied' then u.team=1
+    elseif case=='hiddenTarget' then w.units[81].los=false
+    elseif case=='transportedTarget' then w.units[81].carrier=5 end
+    w.tick(5400);noOrder(w,21)
+end
+do
+    local w=established('protagon')
+    w.add(30,'ground_truck_rocket',1)
+    w.add(31,'ground_walker_mg',1)
+    w.add(90,'icon_honeypot',2,550,500)
+    w.add(91,'house_vtol',2,750,500)
+    w.units[91].rules.vtol_hijacked=1
+    w.tick(5400)
+    eq(assert(w.has(w.cmd.ATTACK,30)).params[1],91,'intercept a hostile captured taxi')
+    for _,o in ipairs(w.orders) do
+        assert(o.cmd~=w.cmd.ATTACK or o.params[1]~=90,'do not shoot the immune trap')
+    end
+end
+-- Expansion must preserve the current hub, its replacement and the morph cost.
+do
+    local w=established('protagon')
+    w.add(20,'operativeinvestigator',1)
+    w.add(100,'house_asian1',0,800,500)
+    w.add(90,'icon_emc',2,1300,500)
+    w.metal=8999;w.energy=6500
+    w.tick(5400)
+    assert(not w.has(-names.protagonsafehouse.id),'do not commit to unaffordable technology')
+    w.metal=9000;w.tick(5490)
+    assert(w.has(-names.protagonsafehouse.id,20),'create spare hub')
+    assert(not w.has(1000+names.aicore.id,10),'never convert last hub')
+    w.orders={};w.tick(5580)
+    assert(not w.has(-names.protagonsafehouse.id),'no duplicate hub')
+end
+-- Wait for economic and defensive priorities, including an actual nearby raid.
+for _,case in ipairs({'higherUpgrade','raid','noOpportunity','neutralGuard'}) do
+    local w=established('protagon')
+    w.add(20,'aicore',1)
+    w.add(90,'icon_emc',2,1300,500)
+    if case=='raid' then w.add(91,'air_copter_mg',2,650,500)
+    elseif case=='noOpportunity' then w.units[90].los=false
+    elseif case=='neutralGuard' then
+        w.add(91,'security_truck',0,650,500)
+        w.units[91].rules.objective_security_site=1
+    end
+    w.tick(case=='higherUpgrade' and 10800 or 5400)
+    if case=='neutralGuard' then
+        assert(w.has(-names.icon_honeypot.id,20),'objective guards are not a raid')
+    else noOrder(w,20) end
+end
+do
+    local w=established('protagon')
+    w.add(21,'icon_honeypot',1)
+    w.add(90,'icon_emc',2,1300,500)
+    w.client.Spring.TestMoveOrder=function(_,x,_,z) return x~=1300 or z~=500 end
+    w.tick(5400)
+    local p=assert(w.has(w.cmd.MOVE,21)).params
+    local d=(p[1]-1300)^2+(p[3]-500)^2
+    assert(d>0 and d<160^2,'walk to reachable point within contact range')
+end
+-- Keep a chosen target while it is visible. A new, closer contact does
+-- not turn the taxi around, but losing the current contact can redirect it.
+do
+    local w=established('protagon')
+    w.add(50,'house_vtol',1)
+    w.units[50].rules.vtol_hijacked=1
+    w.add(81,'propagandaserver',2,1800,1200)
+    w.tick(5400)
+    eq(assert(w.has(w.cmd.ATTACK,50)).params[1],81)
+    w.add(82,'protagonassembly',2,800,500)
+    w.units[50].queue={}
+    w.orders={};w.tick(5760)
+    eq(assert(w.has(w.cmd.ATTACK,50)).params[1],81,'stable approach')
+    w.units[81].los=false
+    w.orders={};w.tick(5850)
+    eq(assert(w.has(w.cmd.ATTACK,50)).params[1],82,'retarget after LOS loss')
+end
+print('PASS Prometheus EW: established economy, reserves, both factions, Manual Fire and impact, loss of a server, LOS, interception and counterplay')
