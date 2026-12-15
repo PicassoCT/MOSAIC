@@ -122,9 +122,12 @@ wounded lower-body clip; this preview does not change that dispatch. Civilian me
 the shared paired choreography retargeted to `UpBody`/`Head1` and the civilian
 arm binds. It does not add a new civilian combat AI.
 
-The throw uses `animations_civilian_throw.lua`, retargeted to the actual right
-arm: raised rear wind-up, forward stroke, release, follow-through and recovery.
-At frame 27, after the forward stroke, the held bottle disappears and
+The throw uses `animations_civilian_throw.lua`: a lead-foot planting step,
+raised rear wind-up, pelvis shift onto the planted leg, torso unwind, forward
+arm stroke and downward follow-through. The free arm counterbalances the
+throw; the rear foot then steps in during recovery. Native leg lengths set the
+knee bend and pelvis height, preserving ankle support through the key poses.
+At frame 34, after the forward stroke, the held bottle disappears and
 the real `molotow` weapon projectile is spawned at the bottle's world position.
 Its native model, flight, impact, damage and fire effects remain active: place
 the preview in an empty area, away from gameplay units and buildings. This
