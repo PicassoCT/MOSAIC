@@ -3,14 +3,17 @@
 local M={defaultTempo=1.25}
 M.profiles={
     survivor={label='scrappy survivor',tempo=1.275,lean=9,twist=1.30,guardSpread=1.18,
+        parametric={intensity=1.18,arc=1.15},
         guardLift=.12,stagger=1.25,stance=1.22,
         preferred={5,3,7,6,4},
         sequence={5,3,18,7,20,1,11,9,4,19,10,6,2,8}},
     military={label='experienced military',tempo=1.40,lean=4,twist=.85,guardSpread=.90,
+        parametric={intensity=1.05,arc=.95},
         guardLift=.05,stagger=1.05,stance=1.08,
         preferred={1,2,4,5,7},
         sequence={1,2,11,21,5,7,10,4,3,9,19,18,6,8}},
     asset={label='precise asset',tempo=1.60,lean=3,twist=.72,guardSpread=.80,
+        parametric={intensity=.98,arc=.82},
         guardLift=.08,stagger=1.0,stance=.90,
         preferred={1,2,4,6,7},
         sequence={1,11,2,4,7,9,10,3,18,21,5,19,6,8}},

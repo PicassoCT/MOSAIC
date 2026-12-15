@@ -4,6 +4,15 @@ local M={}
 local abs,min,max,sqrt=math.abs,math.min,math.max,math.sqrt
 local bodyNames={'Torso','UpBody','Head','Head1','UpArm1','UpArm2','LowArm1','LowArm2',
     'Hand1','Hand2','UpLeg1','UpLeg2','LowLeg1','LowLeg2','Feet1','Feet2'}
+local previewVehicleNames={}
+for prefix,last in pairs({truck_arab=9,truck_western=4}) do
+    for index=0,last do previewVehicleNames[prefix..index]=true end
+end
+function M.previewVehicles(defs)
+    local types={}
+    for id,def in pairs(defs) do if previewVehicleNames[def.name] then types[id]=true end end
+    return types
+end
 local function localPoint(box,x,z)
     x,z=x-box.x,z-box.z
     return x*box.ux+z*box.uz,x*box.vx+z*box.vz
@@ -159,7 +168,12 @@ function M.new(S,G,defs,owner,vehicleTypes,mapSize)
                     columns[col][axis]=-r[axis]*m[(col-1)*4+1]+u[axis]*m[(col-1)*4+2]+f[axis]*m[(col-1)*4+3]
                 end end
                 front,up,right=columns[3],columns[2],{-columns[1][1],-columns[1][2],-columns[1][3]}
-                px,py,pz=S.GetUnitPiecePosDir(owner,attachments[id])
+                -- UnitAttach uses the matrix origin; GetUnitPiecePosDir can
+                -- return an off-centre emitter vertex on the carrier mesh.
+                local ox,oy,oz=getPosition(owner)
+                px=ox-r[1]*m[13]+u[1]*m[14]+f[1]*m[15]
+                py=oy-r[2]*m[13]+u[2]*m[14]+f[2]*m[15]
+                pz=oz-r[3]*m[13]+u[3]*m[14]+f[3]*m[15]
             end
             for _,sample in ipairs(samples)do
                 local m={getMatrix(id,sample.id)}
@@ -226,7 +240,7 @@ function M.new(S,G,defs,owner,vehicleTypes,mapSize)
         end
         return true
     end
-    function api:Goal(x,z)goal={x=x,z=z} end
+    function api:Goal(x,z,speed)goal={x=x,z=z,speed=speed and max(1,min(40,speed)) or 10} end
     function api:Contact()
         if pending and self:Valid(pending) then return pending end
         pending=nil
@@ -254,7 +268,7 @@ function M.new(S,G,defs,owner,vehicleTypes,mapSize)
         if target then
             local dx,dz=target.x-x,target.z-z
             local distance=sqrt(dx*dx+dz*dz)
-            local step=min(distance,holding and 20*dt or 10*dt)
+            local step=min(distance,holding and 20*dt or (target.speed or 10)*dt)
             if distance>.01 then tx,tz=x+dx/distance*step,z+dz/distance*step end
         end
         tx=max(-body.minX+1,min(mapSize[1]-body.maxX-1,tx))

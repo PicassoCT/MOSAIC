@@ -4,6 +4,10 @@ local CoverRun = include 'animations_civilian_cover_run.lua'
 local GroundStory = include 'animations_melee_ground_story.lua'
 local FightingStyles = include 'lib_melee_fighting_styles.lua'
 local Carrier = include 'lib_combat_preview_carrier.lua'
+local Parametric = include 'animations_melee_parametric.lua'
+local Environment = include 'lib_melee_environment.lua'
+local previewVehicles=Environment.previewVehicles(UnitDefs)
+local focusedPreview=(UnitDefs[unitDefID].customParams or {}).combat_motion_focus=='parametric'
 local spCreateUnit, spDestroyUnit = Spring.CreateUnit, Spring.DestroyUnit
 local spValidUnitID, spGetUnitIsDead = Spring.ValidUnitID, Spring.GetUnitIsDead
 local spSetUnitRulesParam, spGetUnitRulesParam = Spring.SetUnitRulesParam, Spring.GetUnitRulesParam
@@ -28,6 +32,7 @@ local encounterActive=false
 local encounterSpeed=1
 local settleResult
 local supportUntil
+local environment
 local engineSleep=Sleep
 local function Sleep(milliseconds)
     engineSleep(milliseconds/(encounterActive and encounterSpeed or 1))
@@ -50,6 +55,7 @@ local exchanges = {
 local SIG_CYCLE,SIG_GROUND = 1,2
 local function alive(id) return id and spValidUnitID(id) and not spGetUnitIsDead(id) end
 local function cleanup()
+    if environment then environment:Stop();environment=nil end
     encounterActive=false
     supportUntil=nil
     Signal(SIG_GROUND)
@@ -63,6 +69,7 @@ local function finishEncounter(winner,reason)
     if not encounterActive or not alive(winner) then return false end
     if winner~=actors[1] and winner~=actors[2] then return false end
     encounterActive=false
+    if environment then environment:Stop();environment=nil end
     for _,id in ipairs(actors)do
         if alive(id) then
             local env=spGetScriptEnv(id)
@@ -155,6 +162,7 @@ local function beginExchange(style,attacker,label)
     spSetUnitRulesParam(unitID,'melee_start_frame',exchangeStart,{public=true})
     spSetUnitRulesParam(unitID,'melee_style',style,{public=true})
     spSetUnitRulesParam(unitID,'melee_attacker',actors[attacker],{public=true})
+    spSetUnitRulesParam(unitID,'melee_defender',actors[3-attacker],{public=true})
     spSetUnitRulesParam(unitID,'melee_exchange',exchange,{public=true})
     spSetUnitRulesParam(unitID,'melee_knife_present',(weapon(1)=='knife' or weapon(2)=='knife') and 1 or 0,{public=true})
     announce(label)
@@ -170,6 +178,7 @@ end
 local function keepOnGround()
     SetSignalMask(SIG_GROUND)
     while not supportUntil or spGetGameFrame()<supportUntil do
+        if environment then environment:Step(spGetGameFrame()) end
         local parent={spGetUnitPieceMatrix(unitID,map.arena)}
         local front,up,right=spGetUnitVectors(unitID)
         local ux,uy,uz=spGetUnitPosition(unitID)
@@ -269,12 +278,16 @@ local function groundPosture(slot,pitch,roll,frames)
     slot.posture={start=frame,duration=math.ceil(frames/(encounterActive and encounterSpeed or 1)),
         fromPitch=fromPitch,fromRoll=fromRoll,pitch=pitch,roll=roll}
 end
-local function storyTrack(timeline,rolls,attacker,reach,loseKnife)
+local function storyTrack(timeline,rolls,attacker,reach,loseKnife,travel)
     local direction=attacker==1 and 1 or -1
     for beat=1,#timeline-1 do
         local cue=timeline[beat+1]
         local frames=cue.time-timeline[beat].time
         local seconds=frames*.033
+        if travel and environment then
+            local point=travel[beat]
+            environment:Goal(point[1],point[2],point[3]*encounterSpeed)
+        end
         spSetUnitRulesParam(unitID,'combat_motion_beat',cue.cue,{public=true})
         for _,role in ipairs({'ar','dr'})do
             local index=role=='ar' and attacker or 3-attacker
@@ -363,9 +376,22 @@ local function groundStruggle(label,attacker,reach,drift,loseKnife)
 end
 local function exhaustedClinch(label,attacker,reach,drift)
     couplePair(drift)
+    environment=Environment.new(Spring,GG,UnitDefs,unitID,previewVehicles,{Game.mapSizeX,Game.mapSizeZ})
+    environment:Start(actors[1],actors[2],{[actors[1]]=slots[1].attach,[actors[2]]=slots[2].attach})
+    local x,_,z=spGetUnitPosition(unitID)
+    local direction=math.random(0,1)==0 and -1 or 1
+    local scale=reach*math.random(90,115)/100
+    local travel={}
+    -- Uncontrolled shared stumbling dominates travel during the lull. Long
+    -- pulls, short reversals and another surge keep the partners entangled.
+    for i,point in ipairs({{.7,.3,24},{1.4,-.4,22},{1.9,.4,30},{1.2,.9,28},
+        {2.3,1.4,30},{1.8,2.1,26},{2.5,2.4,20}}) do
+        travel[i]={x+direction*scale*point[1],z+scale*point[2],point[3]}
+    end
     local one,two=beginExchange(17,attacker,label..' — exhausted clinch')
-    storyTrack(GroundStory.exhausted,sharedClinchRoll,attacker,reach)
+    storyTrack(GroundStory.exhausted,sharedClinchRoll,attacker,reach,nil,travel)
     finishExchange(one,two)
+    environment:Stop();environment=nil
     releasePair()
 end
 local function armedOpening(label,reach)
@@ -415,8 +441,118 @@ local function armedOpening(label,reach)
         end
     end
 end
-local function paired(kind,label)
+local function prepareParameters(style,attacker,iteration)
+    local identity=FightingStyles.forName(spGetUnitRulesParam(actors[attacker],'combat_motion_kind'))
+    local identityProfile=identity and FightingStyles.profiles[identity]
+    local variation=identityProfile and identityProfile.parametric or {intensity=1,arc=1}
+    local intensity=variation.intensity*math.random(90,110)/100
+    local arc=variation.arc*math.random(85,115)/100
+    local exhaustion=math.min(.65,.12+iteration*.07)
+    local parameters=Parametric.parameters(style,math.random(1,2),intensity,arc,exhaustion)
+    if style==27 then
+        parameters.drive,parameters.resistance=Parametric.bodyDrive(
+            spGetUnitRulesParam(actors[attacker],'combat_motion_mass') or 100,
+            spGetUnitRulesParam(actors[3-attacker],'combat_motion_mass') or 100,intensity,exhaustion)
+    end
+    for name,value in pairs(parameters) do
+        spSetUnitRulesParam(unitID,'melee_param_'..name,value,{public=true})
+    end
+    return parameters
+end
+local function parametricExchange(style,attacker,label,reach,drift,iteration)
+    local profile=Parametric.profiles[style]
+    local parameters=prepareParameters(style,attacker,iteration)
+    local baseSpeed=encounterSpeed
+    encounterSpeed=baseSpeed*math.random(92,108)/100*(1-parameters.exhaustion*.12)
+    spSetUnitRulesParam(unitID,'melee_speed',encounterSpeed,{public=true})
+    releasePair()
+    local direction=attacker==1 and 1 or -1
+    local gap=reach*(style==25 and .65 or .78)
+    local home=drift-direction*gap*.5
+    local away=drift+direction*gap*.5
+    position(slots[attacker],home,0,90*direction,.18)
+    position(slots[3-attacker],away,0,-90*direction,.18)
+    local one,two=beginExchange(style,attacker,label..' — '..profile.name..' — attacker '..attacker)
+    waitBeat(profile.contact)
+    local push=direction*reach*(style==26 and .32 or .12)*parameters.intensity
+    position(slots[3-attacker],away+push,0,-90*direction,.24)
+    position(slots[attacker],home+push*.45,0,90*direction,.30)
+    finishExchange(one,two)
+    encounterSpeed=baseSpeed
+    spSetUnitRulesParam(unitID,'melee_speed',baseSpeed,{public=true})
+    return math.max(-6,math.min(6,drift+push*.5))
+end
+local function groundedAssaults(label,attacker,reach,drift)
+    local defender,direction=3-attacker,attacker==1 and 1 or -1
+    for _,style in ipairs({28,29}) do
+        local parameters=prepareParameters(style,attacker,5)
+        local postures={slots[1].posture,slots[2].posture}
+        releasePair()
+        -- Releasing the horizontal grip must not reset a grounded victim's
+        -- interpolation origin to standing between the kick and elbow drop.
+        slots[1].posture,slots[2].posture=postures[1],postures[2]
+        groundPosture(slots[defender],-80,direction*18,9)
+        groundPosture(slots[attacker],style==28 and 0 or 8,-direction*8,9)
+        position(slots[attacker],drift-direction*reach*.55,0,90*direction,.3)
+        position(slots[defender],drift+direction*reach*.32,0,-90*direction,.3)
+        spSetUnitRulesParam(actors[defender],'combat_motion_ground_phase',1,{public=true})
+        local one,two=beginExchange(style,attacker,label..' — '..Parametric.profiles[style].name..' — attacker '..attacker)
+        if style==29 then
+            waitBeat(9)
+            slots[attacker].clearance=.7
+            groundPosture(slots[attacker],24,-direction*14,9)
+            waitBeat(18)
+            couplePair(drift)
+            slots[attacker].contact={0,0,'elbow'..parameters.lead}
+            slots[defender].contact={direction*.08*reach,0,'torso'}
+            slots[attacker].clearance=0
+            groundPosture(slots[attacker],42,-direction*18,9)
+        end
+        waitBeat(Parametric.profiles[style].contact)
+        groundPosture(slots[defender],-86,direction*32,6)
+        if style==29 then groundPosture(slots[attacker],18,-direction*12,18) end
+        finishExchange(one,two)
+    end
+end
+local function bodyCheckAssault(label,attacker,reach,drift)
+    local parameters=prepareParameters(27,attacker,3)
+    local defender,direction=3-attacker,attacker==1 and 1 or -1
+    releasePair()
+    position(slots[attacker],drift-direction*reach*1.35,0,90*direction,.2)
+    position(slots[defender],drift+direction*reach*.35,0,-90*direction,.2)
+    local one,two=beginExchange(27,attacker,label..' — body-check assault — attacker '..attacker)
+    waitBeat(6)
+    position(slots[attacker],drift-direction*reach*.22,0,90*direction,12*.033,18)
+    waitBeat(18)
+    couplePair(drift)
+    slots[attacker].contact={0,0,'shoulder'..parameters.lead}
+    slots[defender].contact={direction*.08*reach,0,'torso'}
+    groundPosture(slots[attacker],20,-direction*8,9)
+    groundPosture(slots[defender],-18,direction*8,9)
+    spSetUnitRulesParam(unitID,'combat_motion_beat','resist the body check',{public=true})
+    waitBeat(27)
+    groundAnchor=drift+direction*reach*.30*parameters.drive
+    groundPosture(slots[defender],-48,direction*16,12)
+    groundPosture(slots[attacker],32,-direction*12,12)
+    sharedTurn({direction*4,0,direction*18},12*.033)
+    waitBeat(39)
+    groundAnchor=drift+direction*reach*.55*parameters.drive
+    groundPosture(slots[defender],-84,direction*26,12)
+    groundPosture(slots[attacker],24,-direction*18,12)
+    sharedTurn({direction*8,0,direction*32},12*.033)
+    spSetUnitRulesParam(unitID,'combat_motion_beat','body check to the dirt',{public=true})
+    waitBeat(51)
+    groundPosture(slots[attacker],18,-direction*12,9)
+    sharedTurn({0,0,0},9*.033)
+    finishExchange(one,two)
+    drift=math.max(-6,math.min(6,groundAnchor))
+    groundedAssaults(label,attacker,reach,drift)
+    groundStruggle(label,attacker,reach,drift)
+    return drift
+end
+local function paired(kind,label,focused)
     spawn(kind,2)
+    for _,id in ipairs(actors) do spSetUnitRulesParam(id,'combat_motion_kind',kind,{public=true}) end
     local identity=FightingStyles.forName(kind)
     local fightingStyle=identity and FightingStyles.profiles[identity]
     encounterSpeed=fightingStyle and fightingStyle.tempo or FightingStyles.defaultTempo
@@ -428,6 +564,7 @@ local function paired(kind,label)
     armedOpening(label,reach)
     local orbit,drift=0,0
     local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
+    if focused then sequence={} end
     for _,style in ipairs(sequence) do
         for attacker=1,2 do
           if style==9 or style==10 then
@@ -469,6 +606,21 @@ local function paired(kind,label)
           end
         end
     end
+    local iteration=0
+    for _,style in ipairs({24,25,26}) do
+        for attacker=1,2 do
+            iteration=iteration+1
+            drift=parametricExchange(style,attacker,label,reach,drift,iteration)
+        end
+    end
+    local mass1=spGetUnitRulesParam(actors[1],'combat_motion_mass') or 100
+    local mass2=spGetUnitRulesParam(actors[2],'combat_motion_mass') or 100
+    if mass1==mass2 then
+        for attacker=1,2 do drift=bodyCheckAssault(label,attacker,reach,drift) end
+    else
+        drift=bodyCheckAssault(label,mass1>mass2 and 1 or 2,reach,drift)
+    end
+    if focused then exhaustedClinch(label,1,reach,drift) end
     finishEncounter(actors[1],'win')
     announce(label..' — resolved — winner retains weapon')
     Sleep(5000)
@@ -479,6 +631,7 @@ end
 local function cycle()
     SetSignalMask(SIG_CYCLE)
     while true do
+      if not focusedPreview then
         spawn('combat_motion_civilian',1)
         for _,loadout in ipairs({'unarmed','rifle','molotow'}) do
             position(slots[1],-2*CoverRun.distance,0,90)
@@ -512,10 +665,11 @@ local function cycle()
             waitMotion(actors[1],token); Sleep(3000)
         end
         Sleep(5000)
-        paired('combat_motion_civilian','Civilian close combat')
-        paired('combat_motion_asset','Operative asset close combat')
-        paired('combat_motion_propagator','Propagator close combat')
-        paired('combat_motion_investigator','Investigator close combat')
+      end
+        paired('combat_motion_civilian','Civilian close combat',focusedPreview)
+        paired('combat_motion_asset','Operative asset close combat',focusedPreview)
+        paired('combat_motion_propagator','Propagator close combat',focusedPreview)
+        paired('combat_motion_investigator','Investigator close combat',focusedPreview)
     end
 end
 function script.Create()

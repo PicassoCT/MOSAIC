@@ -72,4 +72,67 @@ function M.new(id, options)
   return angles(u),angles(l)
  end
 end
+
+-- Endpoint solver for bounded procedural exchanges. All lengths are measured
+-- in model units and goals use the torso's bind-space basis. The second link
+-- ends at the palm/hand mesh centre rather than the wrist pivot.
+function M.endpoint(id,options)
+ options=options or {}
+ local map=Spring.GetUnitPieceMap(id)
+ local tm={Spring.GetUnitPieceMatrix(id,map[options.torso or 'Torso'])}
+ local torso=basis(tm)
+ local torsoInverse=transpose(torso)
+ local retargetArms={}
+ for side=1,2 do
+  local um={Spring.GetUnitPieceMatrix(id,map[(options.upper or 'UpArm')..side])}
+  local lm={Spring.GetUnitPieceMatrix(id,map[(options.lower or 'LowArm')..side])}
+  local upper=basis(um);local lower=basis(lm)
+  local handPiece=map[(options.tip or 'Hand')..side] or map[(options.lower or 'LowArm')..side]
+  local hm={Spring.GetUnitPieceMatrix(id,handPiece)}
+  local info=Spring.GetUnitPieceInfo(id,handPiece)
+  local contactPoint={(info.min[1]+info.max[1])*.5,(info.min[2]+info.max[2])*.5,(info.min[3]+info.max[3])*.5}
+  if options.tip=='Feet' and not map['Feet'..side] then
+   -- These Z-up rigs include the boot in LowLeg rather than a separate foot.
+   contactPoint[3]=info.min[3]+(info.max[3]-info.min[3])*.05
+  end
+  local palm,upperVector,lowerVector,shoulder={},{},{},{}
+  for row=1,3 do
+   palm[row]=hm[12+row]
+   for col=1,3 do palm[row]=palm[row]+hm[(col-1)*4+row]*contactPoint[col] end
+   upperVector[row]=lm[12+row]-um[12+row]
+   lowerVector[row]=palm[row]-lm[12+row]
+   shoulder[row]=um[12+row]-tm[12+row]
+  end
+  retargetArms[side]={upper=upper,lower=lower,
+   upperVector=apply(transpose(upper),upperVector),lowerVector=apply(transpose(lower),lowerVector),
+   upperLength=math.sqrt(dot(upperVector,upperVector)),lowerLength=math.sqrt(dot(lowerVector,lowerVector)),
+   shoulder=apply(torsoInverse,shoulder)}
+ end
+ local function solve(side,target,pole)
+  local arm=retargetArms[side]
+  local delta={};for axis=1,3 do delta[axis]=target[axis]-arm.shoulder[axis]end
+  local distance=math.sqrt(dot(delta,delta))
+  local direction=distance>1e-8 and normal(delta) or {0,-1,0}
+  local reach=math.max(math.abs(arm.upperLength-arm.lowerLength)+.001,
+   math.min(distance,arm.upperLength+arm.lowerLength-.001))
+  local perpendicular={};local projection=dot(pole,direction)
+  for axis=1,3 do perpendicular[axis]=pole[axis]-projection*direction[axis]end
+  if dot(perpendicular,perpendicular)<1e-8 then
+   perpendicular=cross(direction,math.abs(direction[1])<.8 and {1,0,0} or {0,0,1})
+  end
+  perpendicular=normal(perpendicular)
+  local along=(arm.upperLength^2-arm.lowerLength^2+reach^2)/(2*reach)
+  local height=math.sqrt(math.max(0,arm.upperLength^2-along^2))
+  local upperGoal,lowerGoal={},{}
+  for axis=1,3 do
+   upperGoal[axis]=direction[axis]*along+perpendicular[axis]*height
+   lowerGoal[axis]=direction[axis]*reach-upperGoal[axis]
+  end
+  local u=rotation(arm.upperVector,apply(transpose(arm.upper),apply(torso,upperGoal)))
+  local changedLower=mul(mul(mul(arm.upper,u),transpose(arm.upper)),arm.lower)
+  local l=rotation(arm.lowerVector,apply(transpose(changedLower),apply(torso,lowerGoal)))
+  return angles(u),angles(l),math.max(0,distance-reach)
+ end
+ return solve,retargetArms,torso
+end
 return M

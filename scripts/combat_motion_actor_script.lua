@@ -9,6 +9,7 @@ local CoverCarry = include 'animations_civilian_cover_carry.lua'
 local Throw = include 'animations_civilian_throw.lua'
 local Inventory = include 'lib_combat_preview_inventory.lua'
 local Ground = include 'lib_combat_preview_ground.lua'
+local Parametric = include 'animations_melee_parametric.lua'
 local profiles = {
     combat_motion_civilian = {civilian=true, bank='animations_civilian_female.lua'},
     combat_motion_asset = {bank='animation_assasin_male.lua',fightingStyle='asset'},
@@ -30,6 +31,8 @@ local inventory = Inventory.new(unitID,pieces)
 previewGroundHeight = Ground.new(unitID,pieces)
 local combatModes={melee=true,draw=true}
 local fullBodyStyles={[9]=true,[10]=true,[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true}
+local parametric=Parametric.new(unitID,{torso=profile.civilian and 'UpBody' or 'Torso',
+    head=profile.civilian and 'Head1' or 'Head',hands=profile.civilian or profile.hands})
 -- Bind-space reach excludes hats, props and other model-height outliers.
 local function armReach(side)
     local upper = {Spring.GetUnitPieceMatrix(unitID,pieces['UpArm'..side])}
@@ -209,6 +212,40 @@ local function releaseMolotow(target)
     end
 end
 
+local function playParametric(arena,style,startFrame,speed)
+    local attacker=spGetUnitRulesParam(arena,'melee_attacker')
+    local defend=attacker~=unitID
+    local partner=defend and attacker or spGetUnitRulesParam(arena,'melee_defender')
+    local parameters=Parametric.parameters(style,spGetUnitRulesParam(arena,'melee_param_lead'),
+        spGetUnitRulesParam(arena,'melee_param_intensity'),spGetUnitRulesParam(arena,'melee_param_arc'),
+        spGetUnitRulesParam(arena,'melee_param_exhaustion'),spGetUnitRulesParam(arena,'melee_param_drive'),
+        spGetUnitRulesParam(arena,'melee_param_resistance'))
+    local move=Parametric.profiles[style]
+    local previous
+    spSetUnitRulesParam(unitID,'combat_motion_clip','PARAMETRIC_'..style..(defend and '_DEFEND' or '_ATTACK'),{public=true})
+    -- Only this finite exchange samples a live target, once per three source
+    -- frames. The original banks and their ordinary player remain unchanged.
+    for frame=0,move.frames-3,3 do
+        if not spValidUnitID(partner) or spGetUnitIsDead(partner) then return end
+        local nextFrame=frame+3
+        local target=parametric.target(partner,move.target)
+        local footTarget=move.groundKick and not defend and parametric.target(partner,move.target,true)
+        local values=parametric.pose(parameters,defend,nextFrame,target,footTarget)
+        for name,angles in pairs(values) do
+            local id=pieces[name]
+            if id then for axis=1,3 do
+                local angle=math.rad(angles[axis])
+                local prior=previous and math.rad(previous[name][axis]) or angle
+                local delta=(angle-prior+math.pi)%(2*math.pi)-math.pi
+                Turn(id,axis,angle,previous and math.max(.01,math.abs(delta)/(3*.033))*speed or 12*speed)
+            end end
+        end
+        previous=values
+        local remaining=startFrame+math.ceil(nextFrame/speed)-spGetGameFrame()
+        if remaining>0 then Sleep(remaining*34) end
+    end
+end
+
 local function animate(mode, arena, speed, target, request)
     SetSignalMask(SIG_POSE)
     if mode=='cover' then
@@ -239,14 +276,18 @@ local function animate(mode, arena, speed, target, request)
         if style==16 and spGetUnitRulesParam(arena,'melee_recovery_type')=='sweep' then
             clip='MELEE_RECOVER_SWEEP_'..(isAttacker and 'ATTACK' or 'DEFEND')
         end
-        if not fullBodyStyles[style] then
-            StartThread(function()
-                SetSignalMask(SIG_FEET)
-                local footwork = Melee.footwork(arena,unitID,'MELEE_BRACE')
-                play(footwork,speed,nil,nil,startFrame)
-            end)
+        if Parametric.profiles[style] then
+            playParametric(arena,style,startFrame,speed)
+        else
+            if not fullBodyStyles[style] then
+                StartThread(function()
+                    SetSignalMask(SIG_FEET)
+                    local footwork = Melee.footwork(arena,unitID,'MELEE_BRACE')
+                    play(footwork,speed,nil,nil,startFrame)
+                end)
+            end
+            play(clip,speed,nil,style==15 and groundClip or nil,startFrame)
         end
-        play(clip,speed,nil,style==15 and groundClip or nil,startFrame)
         Signal(SIG_FEET)
     elseif mode=='draw' then
         speed=spGetUnitRulesParam(arena,'melee_speed') or 1
@@ -332,6 +373,7 @@ function script.Create()
     resetPose()
     spSetUnitRulesParam(unitID,'combat_motion_ready',1,{public=true})
     spSetUnitRulesParam(unitID,'combat_motion_reach',measuredReach,{public=true})
+    spSetUnitRulesParam(unitID,'combat_motion_mass',UnitDefs[unitDefID].mass or 100,{public=true})
     spSetUnitRulesParam(unitID,'combat_motion_fighting_style',profile.fightingStyle or 'civilian',{public=true})
     StartThread(function()
         -- Covers reclaim/removal paths which do not invoke script.Killed.

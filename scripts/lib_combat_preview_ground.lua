@@ -13,6 +13,10 @@ function M.new(id,map)
         contacts[side]={piece=piece,point=hand and {0,0,0} or {
             (info.min[1]+info.max[1])*.5,(info.min[2]+info.max[2])*.5,(info.min[3]+info.max[3])*.5}}
     end
+    for side=1,2 do
+        contacts['elbow'..side]={piece=map['LowArm'..side],point={0,0,0}}
+        contacts['shoulder'..side]={piece=map['UpArm'..side],point={0,0,0}}
+    end
     for name,piece in pairs({torso=map.Torso or map.UpBody,head=map.Head or map.Head1})do
         local info=Spring.GetUnitPieceInfo(id,piece)
         contacts[name]={piece=piece,point={

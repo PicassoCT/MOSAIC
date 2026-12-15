@@ -40,6 +40,13 @@ local units = {
         customParams = {normaltex = 'unittextures/operative_investigator_normal.dds'},
     },
 }
+-- Direct entry into the new duets for visual iteration; the original stage
+-- still plays its complete authored repertoire and civilian weapon sequence.
+units.combat_motion_test_parametric={}
+for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_parametric[key]=value end
+units.combat_motion_test_parametric.name='Parametric combat motion test'
+units.combat_motion_test_parametric.description='Variable strikes, body checks, ground attacks and stumbling clinches'
+units.combat_motion_test_parametric.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='parametric'}
 for _,def in pairs(units) do
     def.buildCostEnergy, def.buildCostMetal, def.buildTime = 0, 0, 1
     def.maxDamage, def.mass = 9000, 100

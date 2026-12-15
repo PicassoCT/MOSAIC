@@ -1,7 +1,7 @@
 # Combat motion preview
 
 In a new developer game, use `/cheat` and `/give combat_motion_test`.
-The invisible, stationary arena creates its own actors and repeats:
+The invisible arena creates its own actors and repeats:
 
 1. Civilian cover-running: unarmed, rifle-carrying, then Molotow-carrying;
    each takes four short strides out at 1x and back at 1.6x.
@@ -12,6 +12,31 @@ The invisible, stationary arena creates its own actors and repeats:
    authored `FIGHTING` animation, both roles.
 5. Paired propagator survivor struggle, including a rough head check.
 6. Paired investigator military struggle, including a close knee check.
+
+For immediate review of the new procedural duets, use
+`/give combat_motion_test_parametric`. It starts with the firearm disarm, then
+the variable strikes, body checks, ground attacks and travelling exhausted
+clinch, for each of the four character rigs. The original test retains its
+complete sequence above and also includes the new moves.
+
+`animations_melee_parametric.lua` adds a slipping straight, raking body hook,
+driving palm, body-check assault, grounded body kick and elbow drop. The arena
+chooses the lead side, intensity, arc, exhaustion and shared tempo once per
+exchange. Hand/boot targets follow the partner's live head or torso; measured
+two-link chains clamp unreachable positions rather than stretching limbs.
+Targets update every three source frames only while that exchange is active.
+The defender's recoil starts at contact on the same absolute frame clock.
+
+The body check prefers the heavier actor; equal-mass preview partners take
+turns. Relative mass and exhaustion determine drive and resistance. Shoulder
+contact leads to a contested push, shared fall, grounded kick, elbow drop and
+the existing ground struggle/recovery. Weapon-loss rules still apply.
+
+Exhausted clinches move the arena through the environment collision helper:
+long sideways stumbles, reversals and renewed surges while the pair remains
+coupled. This is the preview phase with the most arena travel. Buildings,
+parked cultural trucks, terrain and map edges constrain that movement, and
+interruption releases movement ownership. The new duets remain preview-only.
 
 Propagators hunch into a wider, ragged guard, favour shoves and clinging
 exchanges, and show larger loss-of-balance reactions. Investigators retain a
@@ -127,6 +152,9 @@ raised rear wind-up, pelvis shift onto the planted leg, torso unwind, forward
 arm stroke and downward follow-through. The free arm counterbalances the
 throw; the rear foot then steps in during recovery. Native leg lengths set the
 knee bend and pelvis height, preserving ankle support through the key poses.
+Limb directions are sampled every two frames before conversion to native joint
+angles, avoiding the sideways detour from interpolating widely spaced Euler
+poses. The throw still takes 72 frames and releases at the same contact beat.
 At frame 34, after the forward stroke, the held bottle disappears and
 the real `molotow` weapon projectile is spawned at the bottle's world position.
 Its native model, flight, impact, damage and fire effects remain active: place
