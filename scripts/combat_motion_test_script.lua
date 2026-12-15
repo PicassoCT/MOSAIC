@@ -201,7 +201,8 @@ local function keepOnGround()
                     local pitch,roll=Carrier.sample(slot.posture,spGetGameFrame())
                     local fx,fz=sign*dx,sign*dz
                     if slot.contactLock then fx,fz=sign*parentColumns[1][1],sign*parentColumns[1][3] end
-                    local angles={Carrier.angles(parentColumns,fx,fz,math.rad(pitch),math.rad(roll))}
+                    local previous={math.rad(slot.angles[1]),math.rad(slot.angles[2]),math.rad(slot.angles[3])}
+                    local angles={Carrier.angles(parentColumns,fx,fz,math.rad(pitch),math.rad(roll),previous)}
                     for axis=1,3 do
                         Turn(slot.turn,axis,angles[axis],1);Turn(slot.turn,axis,angles[axis],0)
                         slot.angles[axis]=math.deg(angles[axis])
