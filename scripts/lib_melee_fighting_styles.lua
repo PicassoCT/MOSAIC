@@ -40,6 +40,40 @@ function M.choose(key,previous,random)
     if not candidates then return end
     return candidates[random(1,#candidates)]
 end
+local counterFamilies={
+    [1]='straight',[2]='straight',[24]='straight',[3]='hook',[18]='hook',[25]='hook',
+    [4]='elbow',[11]='elbow',[5]='shove',[26]='shove',[6]='body',[7]='grapple',[9]='grapple',
+}
+local preferredCounters={hook={[11]=true,[4]=true,[6]=true,[5]=true,[21]=true,[26]=true},
+    straight={[3]=true,[18]=true,[25]=true,[11]=true},
+    elbow={[5]=true,[6]=true,[26]=true},grapple={[10]=true,[21]=true}}
+function M.previewSequence(sequence)
+    local count=#sequence
+    if count==0 then return {} end
+    -- Permute the second actor's complete repertoire instead of deleting its
+    -- duplicate demonstrations. Prefer contrasting counters on both sides of
+    -- each handoff, including the boundary into the next first-actor strike.
+    local bestShift,bestScore=0,-math.huge
+    for shift=0,count-1 do
+        local score=0
+        for i,style in ipairs(sequence) do
+            local counter=sequence[(i+shift-1)%count+1]
+            local family=counterFamilies[style] or style
+            local otherFamily=counterFamilies[counter] or counter
+            if family==otherFamily then score=score-1000 end
+            local nextStyle=sequence[i+1]
+            if nextStyle and (counterFamilies[nextStyle] or nextStyle)==otherFamily then score=score-1000 end
+            if preferredCounters[family] and preferredCounters[family][counter] then score=score+1 end
+        end
+        if score>bestScore then bestShift,bestScore=shift,score end
+    end
+    local result={}
+    for i,style in ipairs(sequence) do
+        result[#result+1]={style=style,attacker=1}
+        result[#result+1]={style=sequence[(i+bestShift-1)%count+1],attacker=2}
+    end
+    return result
+end
 function M.retarget(retarget,key)
     local style=M.profiles[key]
     if not style then return retarget end

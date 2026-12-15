@@ -20,6 +20,11 @@ local grips={
     clutch={{.26,-.46,.85},{-.14,-.94,.30}},
     gunDown={{.16,-.72,-.68},{-.06,-.70,-.71}},
     gunRecoil={{.16,-.84,-.52},{-.06,-.82,-.57}},
+    faceGuard={{.22,-.12,-.97},{-.12,-.22,.97}},
+    soreAbdomen={{.18,-.22,-.96},{-.45,-.75,.30}},
+    soreRibs={{.20,-.12,-.97},{-.70,-.35,.62}},
+    soreCheek={{.18,-.04,-.96},{-.08,-.12,.99}},
+    lowStrike={{.20,-.75,-.60},{-.10,-.96,-.20}},
 }
 -- Each silhouette has distinct arms and legs, including a supporting limb.
 -- Legs: upper-left, upper-right, lower-left, lower-right (pitch, yaw, roll).
@@ -106,6 +111,22 @@ local poses={
         legs={{-8,0,12},{-24,0,-18},{20,0,0},{44,0,0}}},
     executionLower={torso={2,0,-4},head={12,0,4},arms={'rest','rest'},
         legs={{-14,0,12},{-8,0,-12},{24,0,0},{18,0,0}}},
+    hurtReady={torso={8,0,-8},head={8,0,4},arms={'faceGuard','faceGuard'},
+        legs={{-26,0,14},{6,0,-14},{42,0,0},{22,0,0}}},
+    hurtAbdomen={torso={30,0,-14},head={24,0,6},arms={'soreAbdomen','faceGuard'},
+        legs={{-42,0,14},{-10,0,-18},{66,0,0},{34,0,0}}},
+    hurtFace={torso={-6,0,18},head={8,0,-22},arms={'soreCheek','faceGuard'},
+        legs={{-14,0,18},{-32,0,-14},{28,0,0},{52,0,0}}},
+    hurtRibs={torso={22,0,24},head={18,0,-14},arms={'soreRibs','faceGuard'},
+        legs={{-34,0,18},{-12,0,-14},{56,0,0},{30,0,0}}},
+    punishLoad={torso={12,0,-24},head={-4,0,12},arms={'tuck','faceGuard'},
+        legs={{-32,0,14},{8,0,-14},{52,0,0},{24,0,0}}},
+    punishBody={torso={22,0,24},head={-6,0,-12},arms={'lowStrike','faceGuard'},
+        legs={{-46,0,12},{14,0,-12},{72,0,0},{28,0,0}}},
+    punishCheck={torso={18,0,24},head={-6,0,-10},arms={'check','faceGuard'},
+        legs={{-42,0,14},{10,0,-12},{68,0,0},{26,0,0}}},
+    punishRecoil={torso={-20,0,-24},head={32,0,18},arms={'faceGuard','faceGuard'},
+        legs={{-18,0,24},{-54,0,-16},{32,0,0},{84,0,0}}},
 }
 -- Carrier tuples: pitch, roll, contact X/Z in arm lengths, contact hand.
 -- Negative pitch lays the pressured fighter back while the pursuer stays low.
@@ -223,6 +244,32 @@ local variants={GROUND={track='ground'},GROUND_KNIFE={track='ground',knife=true}
     RECOVER_SWEEP={track='recover',sweep=true},
     FINISH_STRANGLE={track='strangle'},FINISH_NECK_TWIST={track='neckTwist'},
     FINISH_GUN_TAKEDOWN={track='gunTakedown'},FINISH_EXECUTION={track='execution'}}
+M.hurtProfiles={
+    [34]={name='abdomen check punished',bank='HURT_ABDOMEN',hurt='hurtAbdomen',counter='punishBody'},
+    [35]={name='cheek check punished',bank='HURT_FACE',hurt='hurtFace',counter='punishCheck'},
+    [36]={name='rib check punished',bank='HURT_RIBS',hurt='hurtRibs',counter='punishBody'},
+}
+for _,profile in pairs(M.hurtProfiles) do
+    local inspect={}
+    for part,values in pairs(poses[profile.hurt]) do
+        inspect[part]={unpack(values)}
+    end
+    inspect.torso[1]=inspect.torso[1]+4
+    inspect.head[1]=inspect.head[1]-4
+    local inspectName=profile.hurt..'Inspect'
+    poses[inspectName]=inspect
+    profile.track={
+        {time=0,a='hurtReady',d='hurtReady'},
+        {time=9,a='punishLoad',d=profile.hurt},
+        {time=18,a='punishLoad',d=inspectName},
+        {time=24,a=profile.counter,d=inspectName},
+        {time=30,a=profile.counter,d='punishRecoil'},
+        {time=39,a='advance',d='hurtReady'},
+        {time=48,a='hurtReady',d='hurtReady'},
+    }
+    M[profile.bank]=profile.track
+    variants[profile.bank]={track=profile.bank}
+end
 local function actorPose(name,retarget,variant)
     if variant.sweep and name=='floorKick' then name='floorSweep' end
     local source=poses[name]

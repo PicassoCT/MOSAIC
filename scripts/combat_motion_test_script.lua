@@ -8,6 +8,7 @@ local Parametric = include 'animations_melee_parametric.lua'
 local Environment = include 'lib_melee_environment.lua'
 local previewVehicles=Environment.previewVehicles(UnitDefs)
 local previewFocus=(UnitDefs[unitDefID].customParams or {}).combat_motion_focus
+local focusedSequenceModes={finishers=true,execution=true,hurt=true}
 local finisherUses={}
 local spCreateUnit, spDestroyUnit = Spring.CreateUnit, Spring.DestroyUnit
 local spValidUnitID, spGetUnitIsDead = Spring.ValidUnitID, Spring.GetUnitIsDead
@@ -613,6 +614,23 @@ local function finishingExchange(kind,label,reach,drift)
     finishEncounter(actors[attacker],'finisher')
     if profile.execution then gunExecution(label,attacker) end
 end
+local function hurtExchange(style,attacker,label,reach,drift)
+    local defender,direction=3-attacker,attacker==1 and 1 or -1
+    local profile=GroundStory.hurtProfiles[style]
+    releasePair()
+    local home,away=drift-direction*reach*.65,drift+direction*reach*.50
+    position(slots[attacker],home,0,90*direction,.18)
+    position(slots[defender],away,0,-90*direction,.18)
+    local one,two=beginExchange(style,attacker,label..' — '..profile.name..' — attacker '..attacker)
+    spSetUnitRulesParam(unitID,'combat_motion_beat','hurt self-check exposes an opening',{public=true})
+    position(slots[attacker],home+direction*reach*.35,0,90*direction,24*.033,8)
+    waitBeat(24)
+    spSetUnitRulesParam(unitID,'combat_motion_beat','opponent punishes the opening',{public=true})
+    position(slots[defender],away+direction*reach*.30,0,-90*direction,.22,-18,direction*12)
+    position(slots[attacker],home+direction*reach*.50,0,90*direction,.24,12)
+    finishExchange(one,two)
+    return math.max(-6,math.min(6,drift+direction*reach*.15))
+end
 local function paired(kind,label,focused)
     spawn(kind,2)
     for _,id in ipairs(actors) do spSetUnitRulesParam(id,'combat_motion_kind',kind,{public=true}) end
@@ -626,11 +644,12 @@ local function paired(kind,label,focused)
     announce(label..' — setup')
     armedOpening(label,reach)
     local orbit,drift=0,0
-    if focused~='finishers' and focused~='execution' then
+    if not focusedSequenceModes[focused] then
+        local bodyHurtCount=0
         local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
         if focused then sequence={} end
-        for _,style in ipairs(sequence) do
-            for attacker=1,2 do
+        for _,duet in ipairs(FightingStyles.previewSequence(sequence)) do
+            local style,attacker=duet.style,duet.attacker
               if style==9 or style==10 then
                 linkedGrapple(style,label,attacker,reach,drift)
                 if style==10 then groundStruggle(label,attacker,reach,drift) end
@@ -667,15 +686,20 @@ local function paired(kind,label,focused)
                 finishExchange(one,two)
                 drift=math.max(-6,math.min(6,drift+shift))
                 Turn(map.center,Z,0,.8)
+                if style==6 or style==18 then
+                    local reaction=35 -- a heavy hook leaves the face/cheek sore
+                    if style==6 then
+                        bodyHurtCount=bodyHurtCount+1
+                        reaction=bodyHurtCount%2==1 and 34 or 36
+                    end
+                    drift=hurtExchange(reaction,attacker,label,reach,drift)
+                end
               end
-            end
         end
         local iteration=0
-        for _,style in ipairs({24,25,26}) do
-            for attacker=1,2 do
-                iteration=iteration+1
-                drift=parametricExchange(style,attacker,label,reach,drift,iteration)
-            end
+        for _,duet in ipairs(FightingStyles.previewSequence({24,25,26})) do
+            iteration=iteration+1
+            drift=parametricExchange(duet.style,duet.attacker,label,reach,drift,iteration)
         end
         local mass1=spGetUnitRulesParam(actors[1],'combat_motion_mass') or 100
         local mass2=spGetUnitRulesParam(actors[2],'combat_motion_mass') or 100
@@ -685,6 +709,10 @@ local function paired(kind,label,focused)
             drift=bodyCheckAssault(label,mass1>mass2 and 1 or 2,reach,drift)
         end
         if focused then exhaustedClinch(label,1,reach,drift) end
+    elseif focused=='hurt' then
+        for _,duet in ipairs(FightingStyles.previewSequence({34,35,36})) do
+            drift=hurtExchange(duet.style,duet.attacker,label,reach,drift)
+        end
     end
     finishingExchange(kind,label,reach,drift)
     announce(label..' — resolved — winner retains weapon')

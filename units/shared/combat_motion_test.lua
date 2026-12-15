@@ -57,6 +57,11 @@ for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_exe
 units.combat_motion_test_execution.name='Regained-gun execution motion test'
 units.combat_motion_test_execution.description='Knockdown, victory, recovered firearm and paired execution motion'
 units.combat_motion_test_execution.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='execution'}
+units.combat_motion_test_hurt={}
+for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_hurt[key]=value end
+units.combat_motion_test_hurt.name='Hurt reaction combat motion test'
+units.combat_motion_test_hurt.description='Abdomen, cheek and rib self-checks interrupted by an attacking opponent'
+units.combat_motion_test_hurt.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='hurt'}
 for _,def in pairs(units) do
     def.buildCostEnergy, def.buildCostMetal, def.buildTime = 0, 0, 1
     def.maxDamage, def.mass = 9000, 100

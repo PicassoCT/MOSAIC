@@ -4,7 +4,7 @@ local M={}
 local parts={'Torso','Head','UpArm1','UpArm2','LowArm1','LowArm2',
     'UpLeg1','UpLeg2','LowLeg1','LowLeg2'}
 local profiles={
-    HEAVY_HOOK={times={0,6,12,15,18,24,33,45},
+    HEAVY_HOOK={times={0,6,12,15,18,24,30,36},
         weight={0,-.35,-1,1,1.15,.85,.35,0},
         recoil={0,0,0,0,1,.75,.35,0},twist=42,lean=12},
     DRIVING_KICK={times={0,6,12,18,21,30,39,48},
@@ -26,14 +26,14 @@ local function makePose(profile,beat,defend,retarget)
         UpLeg1={-26,0,16},UpLeg2={6,0,-14},LowLeg1={42,0,0},LowLeg2={22,0,0}}
     for arm=1,2 do
         local side=arm==1 and -1 or 1
-        local upper,lower={.30,-.55,-.78},{-.22,-.72,.66}
+        local upper,lower={.22,-.12,-.97},{-.12,-.22,.97}
         if defend then
-            upper={.32,-.4,-.68};lower={-.12,-.20,.97}
+            upper={.25,-.08,-.96};lower={-.10,-.16,.98}
         elseif profile.head or profile.knee then
             upper={.25,-.82,.35};lower={-.35,-.65,.65}
         elseif arm==1 and not profile.kick then
-            upper={.30+.55*math.abs(w),-.55-.15*w,-.78+1.20*math.max(0,w)}
-            lower={-.22-.62*w,-.72+.35*math.abs(w),.66-.25*math.max(0,w)}
+            upper={.22+.55*math.abs(w),-.12-.58*w,-.97+1.39*math.max(0,w)}
+            lower={-.12-.72*w,-.22-.15*math.abs(w),.97-.56*math.max(0,w)}
         elseif profile.kick then
             -- The free arms counterbalance the kick; they stay asymmetric.
             upper={.30+.22*w,-.55+(arm==1 and .45 or -.22)*w,-.78+.24*w}

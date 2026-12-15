@@ -11,6 +11,7 @@ local Inventory = include 'lib_combat_preview_inventory.lua'
 local Ground = include 'lib_combat_preview_ground.lua'
 local Parametric = include 'animations_melee_parametric.lua'
 local GroundStory = include 'animations_melee_ground_story.lua'
+local Breath = include 'lib_combat_preview_breath.lua'
 local profiles = {
     combat_motion_civilian = {civilian=true, bank='animations_civilian_female.lua'},
     combat_motion_asset = {bank='animation_assasin_male.lua',fightingStyle='asset'},
@@ -28,12 +29,14 @@ local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spValidUnitID = Spring.ValidUnitID
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetGameFrame = Spring.GetGameFrame
+local spGetPieceRotation = Spring.UnitScript.GetPieceRotation
 local pieces = spGetUnitPieceMap(unitID)
+local breath=Breath.new(pieces)
 local inventory = Inventory.new(unitID,pieces)
 previewGroundHeight = Ground.new(unitID,pieces)
 local combatModes={melee=true,draw=true}
 local fullBodyStyles={[9]=true,[10]=true,[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true,
-    [30]=true,[31]=true,[32]=true,[33]=true}
+    [30]=true,[31]=true,[32]=true,[33]=true,[34]=true,[35]=true,[36]=true}
 local parametric=Parametric.new(unitID,{torso=profile.civilian and 'UpBody' or 'Torso',
     head=profile.civilian and 'Head1' or 'Head',hands=profile.civilian or profile.hands})
 -- Bind-space reach excludes hats, props and other model-height outliers.
@@ -161,7 +164,7 @@ local function resetPose()
     end
 end
 
-local function play(name, speed, onFrame, selectClip, startFrame)
+local function play(name, speed, onFrame, selectClip, startFrame,breathStyle)
     local clip = assert(bank[name], 'Missing preview clip: '..tostring(name))
     speed = speed or 1
     for i,frame in ipairs(clip) do
@@ -171,15 +174,29 @@ local function play(name, speed, onFrame, selectClip, startFrame)
             spSetUnitRulesParam(unitID,'combat_motion_clip',name,{public=true})
         end
         if onFrame and onFrame(i)==false then return false end
+        local sampled=breathStyle and {}
         for _,cmd in ipairs(frame.commands) do
             local offset = 0
             if cmd.r then offset = math.random(-math.floor(cmd.r*100),math.floor(cmd.r*100))/100 end
             if cmd.ru or cmd.rl then
                 offset = math.random(math.ceil((cmd.rl or 0)*100),math.floor((cmd.ru or .01)*100))/100
             end
-            commands[cmd.c](cmd.p,cmd.a,(cmd.t or 0)+offset,cmd.s*speed)
+            if sampled then
+                local target,rate=(cmd.t or 0)+offset,cmd.s
+                if i==1 and cmd.c=='turn' and clip[i+1] then
+                    -- The incoming pose belongs to the previous exchange.
+                    -- A zero authored guard delta must not leave that pose
+                    -- queued at a near-zero speed after the roles change.
+                    local angles={spGetPieceRotation(cmd.p)}
+                    local delta=(target-angles[cmd.a]+math.pi)%(2*math.pi)-math.pi
+                    rate=math.max(.01,math.abs(delta)*30/(clip[i+1].time-frame.time))
+                end
+                sampled[#sampled+1]={c=cmd.c,p=cmd.p,a=cmd.a,t=target,s=rate}
+            else commands[cmd.c](cmd.p,cmd.a,(cmd.t or 0)+offset,cmd.s*speed) end
         end
-        if clip[i+1] then
+        if breathStyle and clip[i+1] then
+            breath.segment(sampled,startFrame,frame.time,clip[i+1].time,speed,breathStyle,clip[#clip].time)
+        elseif clip[i+1] then
             if startFrame then
                 -- Round the absolute beat, not each short interval. Otherwise
                 -- rapid clips accumulate several frames of contact drift.
@@ -280,6 +297,8 @@ local function animate(mode, arena, speed, target, request)
         local startFrame=spGetUnitRulesParam(arena,'melee_start_frame') or spGetGameFrame()
         local clip = Melee.select('FIGHTING',arena,unitID)
         local style=spGetUnitRulesParam(arena,'melee_style')
+        local breathStyle=mode=='melee' and Breath.styles[style] and style
+        if not breathStyle then breath.clear() end
         local isAttacker=spGetUnitRulesParam(arena,'melee_attacker')==unitID
         if (style==13 or (style==14 and not isAttacker)) and inventory.kind()~='knife' then
             clip='MELEE_KNIFE_EVADE_DEFEND'
@@ -317,7 +336,7 @@ local function animate(mode, arena, speed, target, request)
             if style==8 and legacyAssetFight then
                 legacyAssetFight(bank.FIGHTING,speed,startFrame,not isAttacker)
             else
-                play(clip,speed,mode=='execution' and onExecutionFrame or nil,style==15 and groundClip or nil,startFrame)
+                play(clip,speed,mode=='execution' and onExecutionFrame or nil,style==15 and groundClip or nil,startFrame,breathStyle)
             end
         end
         Signal(SIG_FEET)
@@ -376,6 +395,7 @@ end
 
 function previewEquip(slot)
     inventory.equip(slot)
+    breath.reset(slot)
     for _,cmd in ipairs(bank.MELEE_FIREARM_RUSH_DEFEND[1].commands) do
         commands[cmd.c](cmd.p,cmd.a,cmd.t,1)
         commands[cmd.c](cmd.p,cmd.a,cmd.t,0)

@@ -16,7 +16,7 @@ local struggleProfiles={
  [15]={name='GROUND',frames=99},
  [16]={name='RECOVER',frames=39},
  [17]={name='EXHAUSTED',frames=99},
- [18]={name='HEAVY_HOOK',frames=39},
+ [18]={name='HEAVY_HOOK',frames=30},
  [19]={name='DRIVING_KICK',frames=42},
  [20]={name='HEAD_CHECK',frames=24},
  [21]={name='KNEE_CHECK',frames=30},
@@ -26,6 +26,9 @@ local struggleProfiles={
  [31]={name='FINISH_NECK_TWIST',frames=90},
  [32]={name='FINISH_GUN_TAKEDOWN',frames=54},
  [33]={name='FINISH_EXECUTION',frames=84},
+ [34]={name='HURT_ABDOMEN',frames=42},
+ [35]={name='HURT_FACE',frames=42},
+ [36]={name='HURT_RIBS',frames=42},
 }
 local pairedFootwork={MELEE_STEP_ADVANCE=true,MELEE_STEP_RETREAT=true,MELEE_BRACE=true}
 local bracedStyles={[7]=true,[9]=true,[10]=true,[22]=true,[23]=true,[30]=true,[31]=true,[32]=true,[33]=true}
@@ -72,9 +75,13 @@ local function pose(p,defend,weight,retarget,pressure)
   for arm=1,2 do
    local side=arm==1 and -1 or 1
    local upper,lower={.35,-.40,-.84},{-.12,-.45,.89}
-   if pressure then upper,lower={.30,-.55,-.78},{-.22,-.72,.66} end
+   -- Keep waiting hands beside the face/ribs. The old forward guard placed
+   -- both partners' palms in the contact space even between strikes.
+   if pressure then upper,lower={.22,-.12,-.97},{-.12,-.22,arm==p.lead and .97 or .88} end
    local targetUpper,targetLower,w=upper,lower,0
-   if defend then targetUpper,targetLower,w={.40,-.50,-.72},{-.10,-.32,.94},weight
+   if defend then
+    targetUpper,targetLower,w={.40,-.50,-.72},{-.10,-.32,.94},weight
+    if pressure then targetUpper,targetLower={.27,-.06,-.96},{-.10,-.18,.98} end
    elseif arm==p.lead or p.both then targetUpper,targetLower,w=strikeDirections[p.name][1],strikeDirections[p.name][2],weight end
    value['UpArm'..arm],value['LowArm'..arm]=retarget(arm,
     blendDirection(upper,targetUpper,w,side),blendDirection(lower,targetLower,w,side))
@@ -82,15 +89,34 @@ local function pose(p,defend,weight,retarget,pressure)
  end
  return value
 end
+local function contactClip(p,defend,retarget)
+ -- Start loading the next strike immediately; keep its contact at frame 12.
+ -- A shared six-frame neutral hold plus the outgoing recovery looked like
+ -- both fighters were waiting with their hands joined.
+ local beats=defend and {{0,0},{9,.22},{12,.22},{15,1},{p.frames+3,0}}
+     or {{0,0},{3,-.12},{9,-.35},{12,1},{15,.88},{p.frames+3,0}}
+ local result={}
+ local previous=pose(p,defend,beats[1][2],retarget,true)
+ for i=1,#beats-1 do
+  local nextBeat=beats[i+1]
+  local target=pose(p,defend,nextBeat[2],retarget,true)
+  local seconds=(nextBeat[1]-beats[i][1])/30
+  local commands={}
+  for _,part in ipairs(parts)do for axis=1,3 do
+   local angle=math.rad(target[part][axis])
+   local delta=(angle-math.rad(previous[part][axis])+math.pi)%(2*math.pi)-math.pi
+   commands[#commands+1]={c='turn',p=part,a=axes[axis],t=angle,s=math.max(.01,math.abs(delta)/seconds)}
+  end end
+  result[#result+1]={time=beats[i][1],commands=commands}
+  previous=target
+ end
+ result[#result+1]={time=p.frames+3,commands={}}
+ return result
+end
 local function clip(p,defend,retarget,contactReactions)
+ if contactReactions then return contactClip(p,defend,retarget) end
  local result={};local last=pose(p,defend,0,retarget,contactReactions)
  local beats={{0,0},{3,.16},{6,1},{9,.88},{p.frames-3,0}}
- -- The preview pairs a visible wind-up with a reaction AFTER contact at
- -- frame 12. Production clips retain their original timing and variations.
- if contactReactions then
-  if defend then beats={{0,0},{6,0},{9,1},{p.frames-3,0}}
-  else beats={{0,0},{3,-.25},{6,1},{9,.88},{p.frames-3,0}} end
- end
  for i,beat in ipairs(beats) do
   local target=pose(p,defend,beat[2],retarget,contactReactions);local commands={}
   local seconds=(i==1 and 3 or beat[1]-beats[i-1][1])/30
