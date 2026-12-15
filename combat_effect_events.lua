@@ -18,8 +18,8 @@ Spring={GetGameFrame=function() return frame end,GetProjectilePosition=function(
     IsPosInLos=function() return inlos end}
 Script={SetWatchWeapon=function(id) watches[id]=true end,
     LuaUI=setmetatable({GadgetCombatBurns=function(snapshot) burns=snapshot end,
-    GadgetCombatFire=function(id,x,y,z,born,expires)
-        received[id]={x=x,y=y,z=z,born=born,expires=expires}
+    GadgetCombatFire=function(id,x,y,z,born,expires,weaponID)
+        received[id]={x=x,y=y,z=z,born=born,expires=expires,weaponID=weaponID}
     end,GadgetWeaponExplosion=function() received.explosion=true end,
     GadgetWeaponBarrelfire=function() received.muzzle=true end},
         {__call=function() return hasUI end})}
@@ -33,6 +33,7 @@ assert(sends==1,'muzzle events not rate limited')
 frame=3;producer:ProjectileCreated(3,7,3);assert(sends==2)
 producer:Explosion(1,100,2,200,7)
 assert(MosaicCombatFires[1].expires==453,'Molotov lifetime changed')
+assert(MosaicCombatFires[1].weaponID==1,'fire snapshot lost its weapon identity')
 for i=1,200 do producer:Explosion(1,i,2,i,7) end
 local count=0;for _ in pairs(MosaicCombatFires) do count=count+1 end
 assert(count==128,'synced fire snapshot unbounded')
@@ -40,6 +41,7 @@ for i=1,4 do GG.OnFire[i]={expires=300} end
 synced=false;gadget={};SYNCED={MosaicCombatFires=MosaicCombatFires,MosaicBurningUnits=MosaicBurningUnits}
 dofile(path);local consumer=gadget;consumer:Initialize();consumer:Update()
 assert(received[1] and received[1].expires==453)
+assert(received[1].weaponID==1,'Molotov identity did not reach LuaUI')
 assert(burns[1]==300 and not burns[2] and not burns[3] and not burns[4])
 received={};clock=.05;consumer:Update();assert(not next(received),'snapshot sent above 10 Hz')
 inlos=false;clock=.11;consumer:Update();assert(not next(received),'hidden fire crossed into LuaUI')

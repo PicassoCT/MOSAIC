@@ -96,6 +96,11 @@ local function environment(id,defID)
         assert(reverse[piece],'invalid piece')
         assert(not state.armLock or not armNames[reverse[piece]],'armed cover gait overwrote carry arms')
         assert(axis>=1 and axis<=3 and finite(value) and finite(speed) and speed>=0,'invalid motion')
+        if kind=='turns' and armNames[reverse[piece]] and speed==0 and value~=0 then
+            local queued=state.channels.turns[piece] and state.channels.turns[piece][axis]
+            assert(queued and math.abs(queued.target-value)<1e-6,
+                'zero-speed guard left a different queued arm destination')
+        end
         local arena=state.parent and units[state.parent]
         local contact=arena and impactFrames[arena.rules.melee_style]
         if contact and state.previewMode=='melee' and arena.rules.melee_attacker~=id
@@ -196,6 +201,13 @@ local function environment(id,defID)
         end,
         SetUnitRulesParam=function(who,key,value)
             local actor=assert(units[who]);actor.rules[key]=value
+            if key=='combat_motion_result' then
+                local armAngles=0
+                for _,name in ipairs({'UpArm1','UpArm2','LowArm1','LowArm2'})do
+                    for _,angle in pairs(actor.turns[actor.map[name]] or {})do armAngles=armAngles+math.abs(angle) end
+                end
+                assert(armAngles>.5,'resolved fighter returned to the T-pose')
+            end
             if key=='combat_motion_beat' then storyBeats[value]=true end
             if key=='combat_motion_result' and value=='winner' then
                 assert(actor.rules.combat_motion_encounter_active==0,'winner restored before encounter ended')
@@ -327,7 +339,7 @@ end
 assert(tumbles>=12,'both rigs must tumble and fight on the ground')
 assert(sharedTumbles>=4,'pair never tumbled around its shared grapple pivot')
 assert(impactClocks>=16,'missing contact-clock checks across character styles')
-for _,cue in ipairs({'retreat','failed rise','reversal','counter pressure','checked rise',
+for _,cue in ipairs({'retreat','failed rise','reversal','counter pressure','floor counter contact','land outside reach',
     'catch breath','deny separation','break the clinch'})do
     assert(storyBeats[cue],'missing dramatic cue: '..cue)
 end
@@ -395,6 +407,12 @@ assert(units[survivor].rules.combat_motion_result=='winner')
 assert(units[survivor].rules.combat_motion_weapon~='unarmed')
 assert(not units[survivor].env.previewDropWeapon(),'post-fight callback disarmed the winner')
 assert(not units[interrupted].env.previewResolveEncounter(survivor,'sniper'),'resolution ran twice')
+local settledAt=now+2500
+runUntil(function()return now>=settledAt end)
+for _,thread in pairs(threads)do
+    assert(thread.owner~=interrupted or not overlap(thread.mask or 0,2),
+        'resolved arena kept its per-frame ground-support job alive')
+end
 units[interrupted].env.script.Killed();destroy(interrupted)
 assert(next(units)==nil and next(threads)==nil,'interrupted encounter leaked')
 -- Reclaim bypasses Killed: the actors must notice the missing owner themselves.

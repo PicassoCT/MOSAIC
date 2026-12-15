@@ -7,8 +7,9 @@ local bounds={
  [4]={min={-100,-100,-100},max={100,100,100}},
 }
 local positions={{0,5,0},{-2,4,2},{2,4,2},{0,0,0}}
-local sloped=false
+local sloped,frame=false,0
 Spring={
+ GetGameFrame=function()return frame end,
  GetUnitPieceInfo=function(_,piece)return bounds[piece]end,
  GetUnitPieceMatrix=function(_,piece)
   local p=positions[piece]
@@ -32,6 +33,16 @@ equal(x,100);equal(z,198);equal(height,-2.88)
 -- vertical offset lets the controller solve one contact height for the pair.
 local height,x,z,handHeight=support({{0,0,1},{0,1,0},{-1,0,0}},0,0,100,200,1)
 equal(x,102);equal(z,198);equal(handHeight,4)
+-- Grip changes traverse the space between wrist and head instead of snapping
+-- the whole body to a different contact height in one frame.
+local _,x,z,h=support({{0,0,1},{0,1,0},{-1,0,0}},0,0,100,200,'head')
+equal(x,102);equal(z,198);equal(h,4)
+frame=4
+local _,mx,mz,mh=support({{0,0,1},{0,1,0},{-1,0,0}},0,0,100,200,'head')
+assert(mx<x and mx>100 and mz>z and mz<200 and mh>4 and mh<5)
+frame=9
+local _,x,z,h=support({{0,0,1},{0,1,0},{-1,0,0}},0,0,100,200,'head')
+equal(x,100);equal(z,200);equal(h,5)
 local floorA,floorB,wristA,wristB=2,5,4,1
 local sharedHeight=math.max(floorA+wristA,floorB+wristB)
 assert(sharedHeight-wristA>=floorA and sharedHeight-wristB>=floorB)

@@ -30,11 +30,15 @@ VFS={Include=function(path)
         return {Collect=function(_,context)
             reserved=context.otherRibbons
             for i=1,cinderExtras do
-                context.extraFlames[#context.extraFlames+1]={ribbon={fixture='cinder'},d2=i}
+                context.extraFlames[#context.extraFlames+1]={ribbon={fixture='cinder',length=20,width=4},d2=i}
             end
         end}
     end end
     if path:match('tank_muzzle_flash.lua$') then return {} end
+    if path:match('aiming_laser_glow.lua$') then return {New=function()
+        return {UnitCreated=function()end,UnitDestroyed=function()end,Collect=function()return {}end}
+    end} end
+    if path:match('combat_sfx_policy.lua$') then return dofile(path) end
     error('unexpected dependency '..path)
 end}
 WeaponDefs={};UnitDefs={[1]={name='vehiclecorpse'},[2]={name='tankcorpse'}}
@@ -127,9 +131,9 @@ for _,f in ipairs(flames) do broad(f) end
 -- Cinder still owns extraFlames; removing car siblings must not remove its jets.
 cinderExtras=8;lights,flames=collect()
 local extras=0;for _,f in ipairs(flames) do if f.fixture=='cinder' then extras=extras+1 end end
-assert(#lights==60 and #flames==64 and extras==4,'Cinder extras or shared allowance changed')
+assert(#lights==60 and #flames==64 and extras==8,'High-priority Cinder extras or shared allowance changed')
 cinderExtras=0
 for id=61,200 do parameters[id]=rules;source:UnitCreated(id,1) end
 lights,flames=collect()
-assert(#lights==M.maxLights and #flames==#lights,'light budget or one-flame-per-retained-wreck changed')
+assert(#lights==M.maxLights and #flames==64,'shared light/ribbon budgets changed')
 print('PASS: car-only single broad upward flame, retained smoke/explosion/burn cadence, unchanged radiance, stable seed/view interpolation/cache/reload, visibility/fade/expiry, tank/ground isolation, ignored legacy counts and shared Cinder budget')

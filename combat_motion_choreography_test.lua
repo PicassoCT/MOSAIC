@@ -50,6 +50,25 @@ assert(angle(kick[2],'LowLeg1',1)-angle(kick[3],'LowLeg1',1)>90,'kick never exte
 local exhausted=bank.MELEE_EXHAUSTED_ATTACK
 local defended=bank.MELEE_EXHAUSTED_DEFEND
 assert(exhausted[#exhausted].time>=90,'exhausted clinch is too brief to read')
+for _,name in ipairs({'THROW','CHOKEHOLD','RECOVER'})do
+    local a,d=bank['MELEE_'..name..'_ATTACK'],bank['MELEE_'..name..'_DEFEND']
+    assert(a and d and #a==#d)
+    for i=1,#a do assert(a[i].time==d[i].time,'grapple partners lost the contact clock')end
+    assert(a[#a].time>=60,'paired grapple/recovery rushed through its support phase')
+    assert(math.abs(angle(a[2],'UpLeg1',1)-angle(d[2],'UpLeg1',1))>5,
+        'grapple participants no longer use opposing support legs')
+end
+local recovery=bank.MELEE_RECOVER_ATTACK
+assert(angle(recovery[2],'LowLeg1',1)-angle(recovery[3],'LowLeg1',1)>90,
+    'floor counter never extends from its chamber')
+local sweep=bank.MELEE_RECOVER_SWEEP_ATTACK
+assert(angle(sweep[3],'UpLeg1',3)-angle(recovery[3],'UpLeg1',3)>45,
+    'leg sweep is indistinguishable from the floor kick')
+for i,frame in ipairs(bank.MELEE_RECOVER_DEFEND)do
+    if frame.time<24 and frame.commands[1] then
+        assert(angle(frame,'Head',1)<25,'pursuer recoiled before the floor counter landed')
+    end
+end
 assert(math.abs(angle(exhausted[1],'Torso',1)-angle(defended[1],'Torso',1))>3,'breathing became synchronized')
 local styles=include('lib_melee_fighting_styles.lua')
 assert(styles.forName('operativepropagator')=='survivor')

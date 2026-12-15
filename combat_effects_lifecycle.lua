@@ -70,6 +70,16 @@ s:SetFire(129,0,0,0,30,480)
 assert(count(s.fires)==1,'fire ring accepted unbounded IDs')
 drawFrame=drawFrame+1;lights,flames=s:Collect()
 assert(#lights==1 and #flames==1 and not lights[1].nightOnly,'daylight ground fire missing')
+s:SetFire(1,200,0,200,30,480,2)
+drawFrame=drawFrame+1;lights,flames=s:Collect()
+assert(#lights==1 and #flames==2,'Molotov ground streams added duplicate lights or failed to appear')
+local stream
+for _,f in ipairs(flames)do if f.mode=='ground_fire' then stream=f end end
+assert(stream and stream.strands==3 and stream.length<100 and stream.width<12)
+assert(stream.terrainGuard and stream.colorStart[1]>stream.colorStart[3],'missing terrain clearance or warm fuel colour')
+local terrain=s.fires[1].streamTerrain
+s:SetFire(1,200,0,200,30,480,2)
+assert(s.fires[1].streamTerrain==terrain,'unchanged fire rebuilt its terrain envelope')
 visible=false;drawFrame=drawFrame+1;assert(#s:Collect()==0,'fire leaked across LOS loss')
 fullView=true;drawFrame=drawFrame+1;assert(#s:Collect()==1,'full-view spectator lost fire')
 fullView=false;visible=true
@@ -87,8 +97,9 @@ projectiles={};drawFrame=drawFrame+1;assert(#s:Collect()==0,'destroyed projectil
 for i=1,200 do projectiles[i]=2 end
 s:Update(.1);drawFrame=drawFrame+1;lights,flames=s:Collect()
 assert(#s.projectiles==64 and #lights==64)
-for i=1,128 do s:SetFire(i,i,0,0,frame,frame+100) end
-drawFrame=drawFrame+1;assert(#s:Collect()==96,'render light budget exceeded')
+for i=1,128 do s:SetFire(i,i,0,0,frame,frame+100,2) end
+drawFrame=drawFrame+1;lights,flames=s:Collect()
+assert(#lights==96 and #flames<=64,'Molotov fan exceeded shared effect budgets')
 
 -- Production point-light renderer: no allocation APIs are even supplied.
 local gains,deleted={},0

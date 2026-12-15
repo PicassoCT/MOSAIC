@@ -197,6 +197,20 @@ assert deck_image[...,3].sum()>10, 'deck-only fan is invisible'
 assert deck_image[:int(h*(1-.15)/2)-1,:,3].max()==0, 'deck-only billboard pierced the pad'
 print('PASS: separate launch fan stays anchored to the deck and renders above its surface')
 
+# Fuel impact: three distinct radial streams begin on the ground and curl up.
+for name,value in dict(origin=(0,0,0),direction=(0,1,0),strandCount=3,
+    landingMode=3,landingPad=(0,0,0,-1),seed=1,plumeLength=1,plumeWidth=.1).items():
+    flight[name].value=value
+spill=paths()[:3]
+assert spill[:,:,1].min()>=0, 'Molotov stream points down into the ground'
+assert spill[:,-1,1].min()>.25, 'Molotov tips never turn upward'
+tips=spill[:,-1,:][:,[0,2]]
+assert np.linalg.norm(tips,axis=1).min()>.6, 'Molotov streams fail to spread on the ground'
+for i in range(3):
+    a,b=tips[i],tips[(i+1)%3]
+    assert np.dot(a,b)/(np.linalg.norm(a)*np.linalg.norm(b))<-.35, 'Molotov streams overlap instead of splitting three ways'
+print('PASS: three separated Molotov ground streams curl upward without a downward rocket core')
+
 # Actual source opacity and premultiplied response of the orbital receiver.
 for name,value in dict(orbitalMode=1,landingMode=0,hairMode=0,electricMode=0,
     origin=(0,-.9,0),direction=(0,1,0),cameraPosition=(0,0,5),strandCount=1,
