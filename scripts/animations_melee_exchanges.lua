@@ -24,9 +24,11 @@ local struggleProfiles={
  [23]={name='CAR_IMPACT',frames=48},
  [30]={name='FINISH_STRANGLE',frames=144},
  [31]={name='FINISH_NECK_TWIST',frames=90},
+ [32]={name='FINISH_GUN_TAKEDOWN',frames=54},
+ [33]={name='FINISH_EXECUTION',frames=84},
 }
 local pairedFootwork={MELEE_STEP_ADVANCE=true,MELEE_STEP_RETREAT=true,MELEE_BRACE=true}
-local bracedStyles={[7]=true,[9]=true,[10]=true,[22]=true,[23]=true,[30]=true,[31]=true}
+local bracedStyles={[7]=true,[9]=true,[10]=true,[22]=true,[23]=true,[30]=true,[31]=true,[32]=true,[33]=true}
 local axes={x_axis,y_axis,z_axis}
 local parts={'center','Torso','Head','UpArm1','UpArm2','LowArm1','LowArm2'}
 local profiles={

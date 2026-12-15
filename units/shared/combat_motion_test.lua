@@ -50,8 +50,13 @@ units.combat_motion_test_parametric.customParams={normaltex='unittextures/testte
 units.combat_motion_test_finishers={}
 for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_finishers[key]=value end
 units.combat_motion_test_finishers.name='Combat finisher motion test'
-units.combat_motion_test_finishers.description='Paired strangling and neck-twist finishes, all four rigs and alternating winners'
+units.combat_motion_test_finishers.description='Strangling, neck-twist and regained-gun finishes, all four rigs and alternating winners'
 units.combat_motion_test_finishers.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='finishers'}
+units.combat_motion_test_execution={}
+for key,value in pairs(units.combat_motion_test) do units.combat_motion_test_execution[key]=value end
+units.combat_motion_test_execution.name='Regained-gun execution motion test'
+units.combat_motion_test_execution.description='Knockdown, victory, recovered firearm and paired execution motion'
+units.combat_motion_test_execution.customParams={normaltex='unittextures/testtex2.dds',combat_motion_focus='execution'}
 for _,def in pairs(units) do
     def.buildCostEnergy, def.buildCostMetal, def.buildTime = 0, 0, 1
     def.maxDamage, def.mass = 9000, 100

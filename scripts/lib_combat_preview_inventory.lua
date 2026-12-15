@@ -7,7 +7,7 @@ local function firstPresent(map,names)
     for _,name in ipairs(names) do if map[name] then return name end end
 end
 function M.new(id,map)
-    local held,kind,knife,started,active,initialWeapon
+    local held,kind,knife,started,active,initialWeapon,resolvedWinner
     local lost={}
     local function publish()
         Spring.SetUnitRulesParam(id,'combat_motion_weapon',kind or 'unarmed',{public=true})
@@ -24,6 +24,7 @@ function M.new(id,map)
         equip=function(slot)
             if active then return end
             started,active=true,true
+            resolvedWinner=false
             for name in pairs(lost)do Spring.SetUnitRulesParam(id,'combat_motion_lost_'..name,0,{public=true}) end
             lost={}
             knife=firstPresent(map,knifeChoices)
@@ -49,9 +50,15 @@ function M.new(id,map)
         kind=function()return kind or 'unarmed' end,
         hasKnife=function()return knife and not lost[knife] end,
         restoreVisibility=function()if started then showHeld() end end,
+        recoverFirearm=function()
+            if active or not resolvedWinner or not initialWeapon then return false end
+            held,kind=initialWeapon,'firearm'
+            showHeld();publish();return true
+        end,
         finish=function(won)
             if not active then return false end
             active=false
+            resolvedWinner=won
             if won then
                 for name in pairs(lost)do Spring.SetUnitRulesParam(id,'combat_motion_lost_'..name,0,{public=true}) end
                 lost={}

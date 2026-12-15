@@ -10,6 +10,7 @@ local Throw = include 'animations_civilian_throw.lua'
 local Inventory = include 'lib_combat_preview_inventory.lua'
 local Ground = include 'lib_combat_preview_ground.lua'
 local Parametric = include 'animations_melee_parametric.lua'
+local GroundStory = include 'animations_melee_ground_story.lua'
 local profiles = {
     combat_motion_civilian = {civilian=true, bank='animations_civilian_female.lua'},
     combat_motion_asset = {bank='animation_assasin_male.lua',fightingStyle='asset'},
@@ -19,6 +20,7 @@ local profiles = {
         visible={HeadDeco1=true,jaw=true}},
 }
 local profile = assert(profiles[UnitDefs[unitDefID].name])
+local legacyAssetFight=profile.fightingStyle=='asset' and include('animations_melee_legacy_asset.lua').new(unitID)
 local spGetUnitPieceMap = Spring.GetUnitPieceMap
 local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
@@ -31,7 +33,7 @@ local inventory = Inventory.new(unitID,pieces)
 previewGroundHeight = Ground.new(unitID,pieces)
 local combatModes={melee=true,draw=true}
 local fullBodyStyles={[9]=true,[10]=true,[15]=true,[16]=true,[17]=true,[18]=true,[19]=true,[20]=true,[21]=true,
-    [30]=true,[31]=true}
+    [30]=true,[31]=true,[32]=true,[33]=true}
 local parametric=Parametric.new(unitID,{torso=profile.civilian and 'UpBody' or 'Torso',
     head=profile.civilian and 'Head1' or 'Head',hands=profile.civilian or profile.hands})
 -- Bind-space reach excludes hats, props and other model-height outliers.
@@ -168,7 +170,7 @@ local function play(name, speed, onFrame, selectClip, startFrame)
             frame=assert(bank[name][i],'Mismatched adaptive ground timeline')
             spSetUnitRulesParam(unitID,'combat_motion_clip',name,{public=true})
         end
-        if onFrame then onFrame(i) end
+        if onFrame and onFrame(i)==false then return false end
         for _,cmd in ipairs(frame.commands) do
             local offset = 0
             if cmd.r then offset = math.random(-math.floor(cmd.r*100),math.floor(cmd.r*100))/100 end
@@ -247,6 +249,23 @@ local function playParametric(arena,style,startFrame,speed)
     end
 end
 
+local executionMuzzles={Gun='MuzzleFlashGun',Pistol='MuzzleFlashPistol'}
+local function executionShot(arena)
+    if inventory.kind()~='firearm' or spGetUnitRulesParam(arena,'combat_motion_winner')~=unitID then return end
+    local weapon=spGetUnitRulesParam(unitID,'combat_motion_weapon_piece')
+    local muzzle=pieces[executionMuzzles[weapon]] or pieces[weapon]
+    if not muzzle then return end
+    local x,y,z=Spring.GetUnitPiecePosDir(unitID,muzzle)
+    if not x then return end
+    local other=spGetUnitRulesParam(arena,'melee_defender')
+    if not spValidUnitID(other) or spGetUnitIsDead(other) then return end
+    local tx,ty,tz=Spring.GetUnitPosition(other)
+    local dx,dy,dz=tx-x,ty-y,tz-z
+    local length=math.max(.001,math.sqrt(dx*dx+dy*dy+dz*dz))
+    Spring.SpawnCEG(weapon=='Pistol' and 'pistolmuzzle' or 'gunmuzzle',x,y,z,dx/length,dy/length,dz/length)
+    Spring.PlaySoundFile('sounds/weapons/pistol/operativepistol1.ogg',1,x,y,z)
+    spSetUnitRulesParam(arena,'combat_motion_execution_shot',spGetGameFrame(),{public=true})
+end
 local function animate(mode, arena, speed, target, request)
     SetSignalMask(SIG_POSE)
     if mode=='cover' then
@@ -256,7 +275,7 @@ local function animate(mode, arena, speed, target, request)
         play('PREVIEW_MOLOTOW_THROW',1,function(key)
             if key==Throw.releaseKey then releaseMolotow(target) end
         end)
-    elseif mode=='melee' then
+    elseif mode=='melee' or mode=='execution' then
         speed=spGetUnitRulesParam(arena,'melee_speed') or 1
         local startFrame=spGetUnitRulesParam(arena,'melee_start_frame') or spGetGameFrame()
         local clip = Melee.select('FIGHTING',arena,unitID)
@@ -287,7 +306,19 @@ local function animate(mode, arena, speed, target, request)
                     play(footwork,speed,nil,nil,startFrame)
                 end)
             end
-            play(clip,speed,nil,style==15 and groundClip or nil,startFrame)
+            local function onExecutionFrame(key)
+                local winner=spGetUnitRulesParam(arena,'melee_attacker')
+                local loser=spGetUnitRulesParam(arena,'melee_defender')
+                if not spValidUnitID(arena) or spGetUnitIsDead(arena)
+                    or not spValidUnitID(winner) or spGetUnitIsDead(winner)
+                    or not spValidUnitID(loser) or spGetUnitIsDead(loser) then return false end
+                if isAttacker and bank[clip][key].time==GroundStory.executionShotFrame then executionShot(arena) end
+            end
+            if style==8 and legacyAssetFight then
+                legacyAssetFight(bank.FIGHTING,speed,startFrame,not isAttacker)
+            else
+                play(clip,speed,mode=='execution' and onExecutionFrame or nil,style==15 and groundClip or nil,startFrame)
+            end
         end
         Signal(SIG_FEET)
     elseif mode=='draw' then
@@ -311,7 +342,8 @@ function previewMotion(mode, arena, speed, target, request, loadout)
     -- upright between every step cycle.
     local continuingCover=mode=='cover' and activeMode=='cover' and loadout==activeLoadout
     local continuingMelee=combatModes[mode] and combatModes[activeMode]
-    if not continuingCover and not continuingMelee then
+    local continuingResult=mode=='execution' and (activeMode=='resolved' or activeMode=='execution')
+    if not continuingCover and not continuingMelee and not continuingResult then
         resetPose()
         if mode=='throw' then
             for _,cmd in ipairs(throwInitial) do
@@ -350,6 +382,13 @@ function previewEquip(slot)
     end
 end
 function previewDropWeapon() return inventory.drop() end
+function previewReadyExecution()
+    return activeMode=='resolved' and inventory.recoverFirearm()
+end
+function previewStopExecution()
+    Signal(SIG_POSE+SIG_FEET)
+    activeMode='resolved'
+end
 function previewResolve(won,reason)
     Signal(SIG_POSE+SIG_FEET)
     if not inventory.finish(won) then return false end

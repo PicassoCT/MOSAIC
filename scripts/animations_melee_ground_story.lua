@@ -18,6 +18,8 @@ local grips={
     headHold={{.22,-.72,.65},{-.20,-.94,.26}},
     headTurn={{.42,-.65,.63},{-.48,-.83,.24}},
     clutch={{.26,-.46,.85},{-.14,-.94,.30}},
+    gunDown={{.16,-.72,-.68},{-.06,-.70,-.71}},
+    gunRecoil={{.16,-.84,-.52},{-.06,-.82,-.57}},
 }
 -- Each silhouette has distinct arms and legs, including a supporting limb.
 -- Legs: upper-left, upper-right, lower-left, lower-right (pitch, yaw, roll).
@@ -46,14 +48,14 @@ local poses={
         legs={{-26,0,6},{8,0,-8},{36,0,0},{14,0,0}}},
     guard={torso={10,0,8},head={5,0,-5},arms={'cover','frame'},
         legs={{-26,0,16},{8,0,-14},{42,0,0},{20,0,0}}},
-    sag={torso={32,0,-20},head={21,0,12},arms={'wrist','frame'},
-        legs={{-46,0,22},{6,0,-16},{68,0,0},{22,0,0}}},
-    brace={torso={12,0,24},head={12,0,-16},arms={'frame','wrist'},
-        legs={{10,0,18},{-52,0,-20},{20,0,0},{76,0,0}}},
-    inhale={torso={25,0,-16},head={12,0,8},arms={'wrist','frame'},
-        legs={{-42,0,22},{4,0,-16},{60,0,0},{24,0,0}}},
-    resist={torso={17,0,28},head={17,0,-18},arms={'frame','cover'},
-        legs={{6,0,20},{-48,0,-18},{24,0,0},{70,0,0}}},
+    sag={torso={38,0,-26},head={24,0,16},arms={'frame','collar'},
+        legs={{-58,0,26},{10,0,-20},{86,0,0},{26,0,0}}},
+    brace={torso={8,0,32},head={12,0,-20},arms={'frame','clutch'},
+        legs={{14,0,22},{-62,0,-24},{24,0,0},{92,0,0}}},
+    inhale={torso={18,0,-12},head={10,0,8},arms={'clutch','collar'},
+        legs={{-34,0,18},{-8,0,-20},{52,0,0},{34,0,0}}},
+    resist={torso={10,0,-30},head={18,0,20},arms={'frame','collar'},
+        legs={{12,0,24},{-56,0,-22},{28,0,0},{84,0,0}}},
     pull={torso={12,0,-24},head={-8,0,12},arms={'hold','check'},
         legs={{-32,0,18},{-12,0,-10},{54,0,0},{24,0,0}}},
     hip={torso={38,0,30},head={-12,0,-18},arms={'hold','reach'},
@@ -96,6 +98,14 @@ local poses={
         legs={{-54,0,14},{-16,0,-12},{90,0,0},{32,0,0}}},
     finishDown={torso={2,0,8},head={12,20,-18},arms={'rest','rest'},
         legs={{-12,0,10},{-28,0,-16},{24,0,0},{48,0,0}}},
+    executionAim={torso={8,0,-6},head={20,0,4},arms={'gunDown','rest'},
+        legs={{-14,0,12},{-8,0,-12},{24,0,0},{18,0,0}}},
+    executionRecoil={torso={4,0,-8},head={18,0,4},arms={'gunRecoil','rest'},
+        legs={{-14,0,12},{-8,0,-12},{24,0,0},{18,0,0}}},
+    executionHit={torso={-6,0,14},head={22,22,-24},arms={'rest','rest'},
+        legs={{-8,0,12},{-24,0,-18},{20,0,0},{44,0,0}}},
+    executionLower={torso={2,0,-4},head={12,0,4},arms={'rest','rest'},
+        legs={{-14,0,12},{-8,0,-12},{24,0,0},{18,0,0}}},
 }
 -- Carrier tuples: pitch, roll, contact X/Z in arm lengths, contact hand.
 -- Negative pitch lays the pressured fighter back while the pursuer stays low.
@@ -128,11 +138,11 @@ M.recover={
 -- a pull-away fails, and a short check restarts the exchange. No idle reset.
 M.exhausted={
     {time=0,cue='cling',a='sag',d='resist',ar={8,-3,0,0,2},dr={-4,3,.12,0,1}},
-    {time=18,cue='catch breath',a='inhale',d='brace',ar={5,-2,0,0,2},dr={7,2,.12,0,2}},
-    {time=42,cue='guard the pause',a='sag',d='peel',ar={10,-3,.04,0,2},dr={-3,3,.16,0,1}},
-    {time=57,cue='try to separate',a='resist',d='inhale',ar={-5,-12,-.10,.04,1},dr={6,4,.12,0,2}},
-    {time=66,cue='deny separation',a='brace',d='press',ar={-8,-7,-.16,.02,1},dr={12,-5,-.04,0,2}},
-    {time=84,cue='last breath',a='sag',d='brace',ar={8,-7,-.06,0,2},dr={-4,9,.06,0,1}},
+    {time=18,cue='catch breath',a='inhale',d='brace',ar={3,-6,0,0,2},dr={14,8,.12,0,2}},
+    {time=42,cue='guard the pause',a='sag',d='peel',ar={20,-12,.12,.08,2},dr={-12,16,.24,.08,1}},
+    {time=57,cue='try to separate',a='resist',d='inhale',ar={-14,-18,-.16,.10,1},dr={14,10,-.04,.10,2}},
+    {time=66,cue='deny separation',a='brace',d='press',ar={-18,-12,-.24,-.08,1},dr={22,-14,-.12,-.08,2}},
+    {time=84,cue='last breath',a='sag',d='brace',ar={16,12,.04,.06,2},dr={-12,-14,.16,.06,1}},
     {time=93,cue='break the clinch',a='check',d='stagger',ar={10,-4,.04,0,2},dr={-10,6,.22,0,2}},
     {time=105,cue='reengage',a='guard',d='guard',ar={0,0,0,0,2},dr={0,0,.14,0,2}},
 }
@@ -181,15 +191,38 @@ M.neckTwist={
     {time=78,cue='finisher release',a='guard',d='finishDown',ar={8,-4,-.32,0},dr={-90,24,.32,.08},release=true},
     {time=96,cue='finisher settled',a='guard',d='finishDown',ar={0,0,-.55,0},dr={-90,24,.32,.08},release=true},
 }
+-- The gun variant first ends the struggle. Only after victory restores the
+-- firearm does the separate, cancellable execution animation start.
+M.gunTakedown={
+    {time=0,cue='finisher approach',a='guard',d='guard',ar={0,0,0,0},dr={0,0,.12,0}},
+    {time=12,cue='finisher grip',a='pull',d='finishResist',ar={8,-4,0,0},dr={-8,8,.12,0}},
+    {time=24,cue='finisher knockdown',a='drive',d='recoil',ar={24,-8,.10,0},dr={-42,18,.24,.04}},
+    {time=42,cue='finisher collapse',a='finishRelease',d='finishDown',ar={24,-8,.08,0},dr={-78,20,.26,.08},release=true},
+    {time=60,cue='finisher settled',a='guard',d='finishDown',ar={0,0,-.55,0},dr={-90,24,.32,.08},release=true},
+}
+M.executionShotFrame=42
+M.execution={
+    {time=0,a='guard',d='finishDown'},
+    {time=18,a='executionAim',d='finishDown'},
+    {time=36,a='executionAim',d='finishDown'},
+    {time=M.executionShotFrame,a='executionAim',d='finishDown'},
+    {time=45,a='executionRecoil',d='executionHit'},
+    {time=54,a='executionAim',d='finishDown'},
+    {time=72,a='executionLower',d='finishDown'},
+    {time=90,a='executionLower',d='finishDown'},
+}
+M.finisherOrders={default={30,31,32},survivor={30,32,31},military={31,30,32},asset={31,32,30}}
 M.finishers={
     [30]={name='strangling finish',track=M.strangle,rolls={0,2,-4,4,-3,6,10,4,0}},
     [31]={name='neck-twist finish',track=M.neckTwist,rolls={0,2,-4,-4,12,10,4,0}},
+    [32]={name='gun execution finish',track=M.gunTakedown,rolls={0,2,10,6,0},execution=true},
 }
 local variants={GROUND={track='ground'},GROUND_KNIFE={track='ground',knife=true},
     GROUND_EVADE={track='ground',evade=true},RECOVER={track='recover'},EXHAUSTED={track='exhausted'},
     THROW={track='throw'},CHOKEHOLD={track='choke',choke=true},RESOLVE={track='resolve'},
     RECOVER_SWEEP={track='recover',sweep=true},
-    FINISH_STRANGLE={track='strangle'},FINISH_NECK_TWIST={track='neckTwist'}}
+    FINISH_STRANGLE={track='strangle'},FINISH_NECK_TWIST={track='neckTwist'},
+    FINISH_GUN_TAKEDOWN={track='gunTakedown'},FINISH_EXECUTION={track='execution'}}
 local function actorPose(name,retarget,variant)
     if variant.sweep and name=='floorKick' then name='floorSweep' end
     local source=poses[name]

@@ -30,6 +30,7 @@ local exchangeStart=0
 local groundAnchor=0
 local sharedAngles={0,0,0}
 local encounterActive=false
+local executionActive=false
 local encounterSpeed=1
 local settleResult
 local supportUntil
@@ -58,6 +59,7 @@ local function alive(id) return id and spValidUnitID(id) and not spGetUnitIsDead
 local function cleanup()
     if environment then environment:Stop();environment=nil end
     encounterActive=false
+    executionActive=false
     supportUntil=nil
     Signal(SIG_GROUND)
     for _,slot in ipairs(slots)do
@@ -65,6 +67,15 @@ local function cleanup()
     end
     for _,id in ipairs(actors) do if alive(id) then spDestroyUnit(id,false,true) end end
     actors = {}
+end
+local function stopExecution()
+    executionActive=false
+    for _,id in ipairs(actors) do
+        if alive(id) then
+            local env=spGetScriptEnv(id)
+            spCallAsUnit(id,env.previewStopExecution)
+        end
+    end
 end
 local function finishEncounter(winner,reason)
     if not encounterActive or not alive(winner) then return false end
@@ -82,6 +93,12 @@ local function finishEncounter(winner,reason)
     return true
 end
 function previewResolveEncounter(winner,reason)
+    if not alive(winner) or (winner~=actors[1] and winner~=actors[2]) then return false end
+    if executionActive then
+        Signal(SIG_CYCLE+SIG_GROUND)
+        stopExecution()
+        return true
+    end
     if not encounterActive or not alive(winner) or (winner~=actors[1] and winner~=actors[2]) then return false end
     Signal(SIG_CYCLE+SIG_GROUND)
     return finishEncounter(winner,reason or 'interrupted')
@@ -157,7 +174,7 @@ local function dropWeapon(index)
     spCallAsUnit(actors[index],env.previewDropWeapon)
     spSetUnitRulesParam(unitID,'melee_knife_present',(weapon(1)=='knife' or weapon(2)=='knife') and 1 or 0,{public=true})
 end
-local function beginExchange(style,attacker,label)
+local function beginExchange(style,attacker,label,mode)
     exchange=exchange+1
     exchangeStart=spGetGameFrame()
     spSetUnitRulesParam(unitID,'melee_start_frame',exchangeStart,{public=true})
@@ -167,7 +184,7 @@ local function beginExchange(style,attacker,label)
     spSetUnitRulesParam(unitID,'melee_exchange',exchange,{public=true})
     spSetUnitRulesParam(unitID,'melee_knife_present',(weapon(1)=='knife' or weapon(2)=='knife') and 1 or 0,{public=true})
     announce(label)
-    return startMotion(actors[1],'melee'),startMotion(actors[2],'melee')
+    return startMotion(actors[1],mode or 'melee'),startMotion(actors[2],mode or 'melee')
 end
 local function waitBeat(frame)
     local remaining=exchangeStart+math.ceil(frame/encounterSpeed)-spGetGameFrame()
@@ -270,7 +287,7 @@ local function sharedTurn(angles,seconds)
 end
 local sharedGroundRoll={0,8,12,24,16,42,64,76,46,24,10}
 local sharedRecoveryRoll={10,8,12,8,0,-12,-6,-2,0,0}
-local sharedClinchRoll={0,1,-1,2,-2,1,-2,0}
+local sharedClinchRoll={0,6,-8,12,-10,8,-6,0}
 local sharedThrowRoll={0,0,4,16,30,18,0}
 local sharedChokeRoll={0,2,-3,4,-4,2,0}
 local function groundPosture(slot,pitch,roll,frames)
@@ -303,8 +320,10 @@ local function storyTrack(timeline,rolls,attacker,reach,loseKnife,travel)
                 index==1 and 90 or -90,seconds,angles[1],direction*angles[2])
           else
             local reversed=timeline==GroundStory.ground and cue.time>=66
+                or timeline==GroundStory.exhausted and cue.time>42 and cue.time<=84
             local controlling=(role=='ar')~=reversed
-            local headContact=timeline==GroundStory.choke or timeline==GroundStory.strangle or timeline==GroundStory.neckTwist
+            local headContact=timeline==GroundStory.choke or timeline==GroundStory.strangle
+                or timeline==GroundStory.neckTwist or timeline==GroundStory.exhausted
             local contact=controlling and 2 or (headContact and 'head' or 'torso')
             slots[index].contact={direction*angles[3]*reach,direction*angles[4]*reach,contact}
             position(slots[index],0,0,index==1 and 90 or -90,seconds)
@@ -557,12 +576,31 @@ local function bodyCheckAssault(label,attacker,reach,drift)
     groundStruggle(label,attacker,reach,drift)
     return drift
 end
+local function gunExecution(label,attacker)
+    local env=spGetScriptEnv(actors[attacker])
+    if not spCallAsUnit(actors[attacker],env.previewReadyExecution) then return end
+    executionActive=true
+    spSetUnitRulesParam(unitID,'combat_motion_execution_done',0,{public=true})
+    spSetUnitRulesParam(unitID,'combat_motion_execution_shot',0,{public=true})
+    local one,two=beginExchange(33,attacker,label..' — regained-gun execution','execution')
+    local endFrame=exchangeStart+math.ceil(GroundStory.execution[#GroundStory.execution].time/encounterSpeed)
+    supportUntil=endFrame+30
+    local completed=false
+    while executionActive and alive(actors[1]) and alive(actors[2]) and spGetGameFrame()<endFrame+60 do
+        completed=spGetUnitRulesParam(actors[1],'combat_motion_done')==one
+            and spGetUnitRulesParam(actors[2],'combat_motion_done')==two
+        if completed then break end
+        engineSleep(33)
+    end
+    stopExecution()
+    spSetUnitRulesParam(unitID,'combat_motion_execution_done',completed and 1 or -1,{public=true})
+end
 local function finishingExchange(kind,label,reach,drift)
     local count=finisherUses[kind] or 0
     finisherUses[kind]=count+1
     local identity=FightingStyles.forName(kind)
-    local prefersTwist=identity=='asset' or identity=='military'
-    local style=30+((count+(prefersTwist and 1 or 0))%2)
+    local order=GroundStory.finisherOrders[identity] or GroundStory.finisherOrders.default
+    local style=previewFocus=='execution' and 32 or order[count%#order+1]
     local attacker=1+count%2
     local profile=GroundStory.finishers[style]
     couplePair(drift)
@@ -573,6 +611,7 @@ local function finishingExchange(kind,label,reach,drift)
     finishExchange(one,two)
     spSetUnitRulesParam(unitID,'combat_motion_finish_completed',1,{public=true})
     finishEncounter(actors[attacker],'finisher')
+    if profile.execution then gunExecution(label,attacker) end
 end
 local function paired(kind,label,focused)
     spawn(kind,2)
@@ -587,7 +626,7 @@ local function paired(kind,label,focused)
     announce(label..' — setup')
     armedOpening(label,reach)
     local orbit,drift=0,0
-    if focused~='finishers' then
+    if focused~='finishers' and focused~='execution' then
         local sequence=fightingStyle and fightingStyle.sequence or {1,11,2,3,18,7,9,4,5,19,10,6}
         if focused then sequence={} end
         for _,style in ipairs(sequence) do
