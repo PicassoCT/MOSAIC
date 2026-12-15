@@ -12,6 +12,7 @@ local ecmIconTypes = getECMIconTypes(UnitDefs)
 local ecmIconSfxTypes = getECMSpecialSFXIconTypes(UnitDefs)
 local stunnableUnitTypes = getStunnedInBlackOutUnitTypes(UnitDefs)
 local nimrodDefID = UnitDefNames["nimrod"].id
+local manualFire = CMD.MANUALFIRE or CMD.DGUN
 function script.HitByWeapon(x, z, weaponDefID, damage) end
 GameConfig= getGameConfig()
 speedfactor = 2.0
@@ -52,11 +53,10 @@ function eatECMcon()
     while true do
         foreach(getAllNearUnit(unitID, 100),
             function (id)
-                defID = Spring.GetUnitDefID(id)
-				--stun all blackout stunable Units in Range
-				if stunnableUnitTypes[defID] then
-					stunUnit(unitID, 0.5)
-				end
+                local defID = Spring.GetUnitDefID(id)
+                if stunnableUnitTypes[defID] then
+                    stunUnit(unitID, 0.5)
+                end
 
                 -- A Nimrod is the orbital downlink. ECM resting on an enemy
                 -- Nimrod does not transfer the building; it poisons that team's
@@ -171,7 +171,13 @@ function hoverAboveGrounds(distanceToHover)
         local commands = Spring.GetUnitCommands(unitID, 1)
         local command = commands and commands[1]
         local moving = false
-        if command then
+        if command and command.id == manualFire then
+            -- Do not charge at a taxi. Drop stale orders (including queued
+            -- repeats) if the flight left range before the weapon could fire.
+            if command.tag and (not GG.ECMVtol or not GG.ECMVtol.CanTarget(unitID, command.params)) then
+                Spring.GiveOrderToUnit(unitID, CMD.REMOVE, {command.tag}, {})
+            end
+        elseif command then
             local gx, _, gz = GetCommandPos(command)
             if gx and gz and gx ~= -10 and gz ~= -10 then
                 local dx, dz = gx - x, gz - z
@@ -231,3 +237,18 @@ function script.QueryWeapon1() return center end
 function script.AimWeapon1(Heading, pitch) return false end
 
 function script.FireWeapon1() return false end
+
+function script.AimFromWeapon2() return center end
+function script.QueryWeapon2() return center end
+
+function script.AimWeapon2()
+    return Spring.GetUnitCurrentCommand(unitID) == manualFire
+end
+
+function script.BlockShot2()
+    return not (GG.ECMVtol and GG.ECMVtol.Shot(unitID, false))
+end
+
+function script.FireWeapon2()
+    if GG.ECMVtol then GG.ECMVtol.Shot(unitID, true) end
+end

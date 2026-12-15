@@ -867,14 +867,16 @@ function traffic()
 end
 
 
-wreckageTypeTable = getScrapheapTypeTable(UnitDefs)
+local wreckageTypeTable = getScrapheapTypeTable(UnitDefs)
+local spGetUnitDefID = Spring.GetUnitDefID
 
 function destroyUnitsNearby()
+    local honeypotDefID = UnitDefNames.icon_honeypot.id
     foreach(getAllNearUnit(unitID, 350),
             function(id)
                 if id ~= unitID then
-                    defID = Spring.GetUnitDefID(id)
-                    if not wreckageTypeTable[defID]  then
+                    local defID = spGetUnitDefID(id)
+                    if defID ~= honeypotDefID and not wreckageTypeTable[defID] then
                         destroyUnitConditional(id, false, true)
                     end
                 end

@@ -25,3 +25,4 @@ CMD_BUILD_INVESTIGATION = 33464 -- internal routing for the Investigation build-
 CMD_BOMBER_ATTACK = 33465 -- queued approach followed by an irreversible bomber sprint
 CMD_INSTALL_STANDOFF = 33466 -- transport a warhead to a public doctrine host
 CMD_CIVILIAN_BLEND = 34971 -- explicit civilian cover movement and idle activity
+CMD_VTOL_IMPACT = 33468 -- captured civilian flight targets a ground unit

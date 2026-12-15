@@ -122,11 +122,12 @@ if UnitDefs[unitDefID].name == "physicspayload" then
                 payloadCloudAtUnit(unitID, 'nuclear')
                 createCrater(x,y,z, unitDefID)
 	             foreach(getAllNearUnit(unitID, GameConfig.military.payloads.destructionRange ),
-	             	function(id)
-	             		if not( Spring.GetUnitDefID(id) == rubbleDefID) then
-	             			return id
-	             		end
-	             	end,
+                    function(id)
+                        local defID = spGetUnitDefID(id)
+                        if defID and defID ~= rubbleDefID and UnitDefs[defID].name ~= "icon_honeypot" then
+                            return id
+                        end
+                    end,
 				   function(id)						   		
 	                    for tid, _ in pairs(protagonT) do
 	                        GG.Bank:TransferToTeam(GameConfig.military.warheads.defusalPenaltyMoney, tid, id, {r=255,g=0,b=0})

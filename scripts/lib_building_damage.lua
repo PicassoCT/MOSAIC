@@ -264,7 +264,7 @@ function M.initialize(levels, shown, roofs, windows, height, width, scale, cache
     end
     for p in pairs(offsets) do if not movable[p] then offsets[p] = nil end end
     for p in pairs(rotations) do if not movable[p] then rotations[p] = nil end end
-    -- Optional western-house ruin pieces, including zero-padded export names.
+    -- Arab and Western house ruin pieces, including zero-padded export names.
     for name, p in pairs(pieceMap) do
         if name:match('^Ruin_Deco%d+$') and not owners[p] and not visible[p] then
             ruinPool[#ruinPool+1] = {piece=p, number=tonumber(name:match('%d+$'))}
