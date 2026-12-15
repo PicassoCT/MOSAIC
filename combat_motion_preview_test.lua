@@ -6,6 +6,8 @@ local now, current, nextThread, nextUnit = 0, nil, 0, 100
 local deleted, lastThrowStart = {}, nil
 local shared = {}
 local armNames = {UpArm1=true,UpArm2=true,LowArm1=true,LowArm2=true}
+local carryNames = {UpArm1=true,UpArm2=true,LowArm1=true,LowArm2=true,
+    Hand1=true,Hand2=true,ak47=true,molotow=true}
 local coverRequests = {}
 local tumbles,sharedTumbles = 0,0
 local storyBeats={}
@@ -94,7 +96,7 @@ local function environment(id,defID)
     end
     local function motion(kind,piece,axis,value,speed)
         assert(reverse[piece],'invalid piece')
-        assert(not state.armLock or not armNames[reverse[piece]],'armed cover gait overwrote carry arms')
+        assert(not state.armLock or not carryNames[reverse[piece]],'armed cover gait broke the weapon grip')
         assert(axis>=1 and axis<=3 and finite(value) and finite(speed) and speed>=0,'invalid motion')
         if kind=='turns' and armNames[reverse[piece]] and speed==0 and value~=0 then
             local queued=state.channels.turns[piece] and state.channels.turns[piece][axis]
@@ -194,6 +196,10 @@ local function environment(id,defID)
             end
             assert(p==units[who].map.molotow,'projectile did not originate at held bottle')
             assert(units[who].visible[p],'bottle was hidden before release')
+            for axis=1,3 do
+                assert(units[who].moves[p][axis]==0,'cover grip offset leaked into the throw')
+                assert(units[who].turns[units[who].map.Hand2][axis]==0,'cover wrist pose leaked into the throw')
+            end
             return 500,20,500,0,0,1
         end,
         SetUnitRulesParam=function(who,key,value)
