@@ -143,3 +143,4 @@ __pycache__/
 !luarules/gadgets/game_honeypot.lua
 !luarules/gadgets/game_vtol_hijack.lua
 !weapons/ecmvtolhack.lua
+!luarules/gadgets/prometheus/electronic_warfare.lua

@@ -94,6 +94,9 @@ end
 
 function script.Create()
     Spring.SetUnitBlocking(unitID, false, false, false)
+    -- Recoil checks the stance before StartBuilding, also for the next queued icon.
+    SetUnitValue(COB.INBUILDSTANCE, 1)
+    Spring.SetUnitNanoPieces(unitID, {center})
 
     instantiate()
     generatepiecesTableAndArrayCode(unitID)
@@ -185,13 +188,24 @@ function setPassiv()
     instantiate().boolActive = false
 end
 
+-- Recoil also calls Activate/Deactivate when the factory yard opens/closes.
+-- Only an actual change of the on/off switch controls temporal dilation.
+local temporalSwitchOn = false
+local spGetUnitIsActive = Spring.GetUnitIsActive
+
 function script.Activate()
-    setActive()
+    if not temporalSwitchOn and spGetUnitIsActive(unitID) then
+        temporalSwitchOn = true
+        setActive()
+    end
     return 1
 end
 
 function script.Deactivate()
-    setPassiv()
+    if temporalSwitchOn and not spGetUnitIsActive(unitID) then
+        temporalSwitchOn = false
+        setPassiv()
+    end
     return 0
 end
 
@@ -211,16 +225,6 @@ function showHideIcon(boolCloaked)
     end
 end
 
-function script.StartBuilding()
-    SetUnitValue(COB.INBUILDSTANCE, 1)
-end
-
-function script.StopBuilding()
-    SetUnitValue(COB.INBUILDSTANCE, 0)
-end
-
 function script.QueryBuildInfo()
     return center
 end
-
-Spring.SetUnitNanoPieces(unitID, {center})
