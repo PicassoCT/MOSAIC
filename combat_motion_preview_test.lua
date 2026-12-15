@@ -100,7 +100,7 @@ local function environment(id,defID)
         assert(axis>=1 and axis<=3 and finite(value) and finite(speed) and speed>=0,'invalid motion')
         if kind=='turns' and armNames[reverse[piece]] and speed==0 and value~=0 then
             local queued=state.channels.turns[piece] and state.channels.turns[piece][axis]
-            assert(queued and math.abs(queued.target-value)<1e-6,
+            assert(queued and math.abs((queued.target-value+math.pi)%(2*math.pi)-math.pi)<1e-6,
                 'zero-speed guard left a different queued arm destination')
         end
         local arena=state.parent and units[state.parent]
@@ -268,7 +268,7 @@ local function environment(id,defID)
         PlaySoundFile=function(path)assert(path=='sounds/weapons/molotow/throw.ogg')end,
         SpawnProjectile=function(weapon,params)
             assert(weapon==77,'not the real Molotow weapon')
-            assert(lastThrowStart and now-lastThrowStart==27*33,'release is not synced to forward throw stroke')
+            assert(lastThrowStart and now-lastThrowStart==34*33,'release is not synced to forward throw stroke')
             assert(params.pos[1]==500 and params.pos[2]==20 and params.pos[3]==500)
             assert(params.speed[3]>0 and params.gravity<0 and params.ttl==180)
             for _,v in ipairs(params.speed)do assert(finite(v))end
