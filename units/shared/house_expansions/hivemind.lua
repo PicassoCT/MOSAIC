@@ -60,7 +60,8 @@ local Hivemind = Building:New{
 		"icon_cybercrime",
 		"icon_bribe",
 		"icon_emc",
-		"icon_cameradeception"
+		"icon_cameradeception",
+		"icon_honeypot"
 	},
 
 	customparams = {
@@ -90,6 +91,10 @@ local AICore = Building:New{
 	MetalMake 			= 0,	
 	
 	acceleration 		= 0,
+	Builder 			= true,
+	workerTime 			= 1,
+	CanReclaim			= false,
+	YardMap 			= "yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy",
 	
 	explodeAs			= "none",
 	buildingMask 		= 8,
@@ -131,7 +136,8 @@ local AICore = Building:New{
 		"icon_blackout",	
 		"icon_bribe",
 		"icon_emc",
-		"icon_cameradeception"
+		"icon_cameradeception",
+		"icon_honeypot"
 	},
 	
 }

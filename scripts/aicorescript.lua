@@ -81,6 +81,9 @@ end
 
 function script.Create()
     Spring.SetUnitBlocking(unitID, false, false, false)
+    -- Software production needs no opening animation, including between queued icons.
+    SetUnitValue(COB.INBUILDSTANCE, 1)
+    Spring.SetUnitNanoPieces(unitID, {Icon})
 
     instantiate()
     generatepiecesTableAndArrayCode(unitID)
@@ -90,6 +93,10 @@ function script.Create()
     StartThread(wiggleEye)
     StartThread(showState)
     StartThread(integrateNewMembers)
+end
+
+function script.QueryBuildInfo()
+    return Icon
 end
 
 function wiggleEye()
@@ -158,13 +165,24 @@ function setPassiv()
     instantiate().boolActive = false
 end
 
+-- Recoil also calls Activate/Deactivate when the factory yard opens/closes.
+-- Only an actual change of the on/off switch controls temporal dilation.
+local temporalSwitchOn = false
+local spGetUnitIsActive = Spring.GetUnitIsActive
+
 function script.Activate()
-    setActive()
+    if not temporalSwitchOn and spGetUnitIsActive(unitID) then
+        temporalSwitchOn = true
+        setActive()
+    end
     return 1
 end
 
 function script.Deactivate()
-    setPassiv()
+    if temporalSwitchOn and not spGetUnitIsActive(unitID) then
+        temporalSwitchOn = false
+        setPassiv()
+    end
     return 0
 end
 

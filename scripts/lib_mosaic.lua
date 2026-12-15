@@ -1199,8 +1199,9 @@ end
             [UnitDefNames["icon_hijacksatellite"].id] = true,
             [UnitDefNames["icon_emc"].id] = true,
             [UnitDefNames["icon_cameradeception"].id] = true,
+            [UnitDefNames["icon_honeypot"].id] = true,
         }
-    end      
+    end
 
 
     function getCivilianVTOLTypes(UnitDefs)

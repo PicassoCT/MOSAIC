@@ -101,6 +101,7 @@ local ignoredUnitDefs = {
 [UnitDefNames["icon_hijacksatellite"].id]= true,
 [UnitDefNames["icon_blackout"].id]= true,
 [UnitDefNames["icon_emc"].id]= true,
+[UnitDefNames["icon_honeypot"].id]= true,
 [UnitDefNames["icon_cameradeception"].id]= true,
 [UnitDefNames["recruitcivilian"].id]= true,
 [UnitDefNames["icon_cybercrime"].id]= true,
@@ -136,7 +137,6 @@ local ignoredUnitDefs = {
 [UnitDefNames["house_asian_hologram_buisness"].id]= true,
 [UnitDefNames["advertising_blimp_hologram"].id]= true,
 [UnitDefNames["advertising_blimp"].id]= true,
-[UnitDefNames["house_vtol"].id]= true,
 [UnitDefNames["house_spinner"].id]= true,
 [UnitDefNames["gullswarm"].id]= true,
 [UnitDefNames["ravenswarm"].id]= true,
@@ -335,6 +335,7 @@ end
 local unitCache={}
 local colorCache={}
 local gaiaTeamID=Spring.GetGaiaTeamID()
+local taxiDefID = UnitDefNames["house_vtol"].id
 
 function widget:UnitDestroyed(unitID)
   unitCache[unitID] = nil
@@ -368,7 +369,8 @@ function widget:DrawWorldPreUnit()
 			unitCache[unitID].defID=udid
 		end
 
-    if not ignoredUnitDefs[udid] then
+    -- Only player-controlled taxis need a team marker.
+    if not ignoredUnitDefs[udid] and (udid ~= taxiDefID or teamID ~= gaiaTeamID) then
 	
         local radius = GetUnitDefRealRadius(udid)
         if (radius) then

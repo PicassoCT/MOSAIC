@@ -338,7 +338,9 @@ local function KillResignedTeams()
     end
 end
 
-local wreckageTypeTable = getScrapheapTypeTable(UnitDefs)
+-- Launch cleanup bypasses UnitPreDamaged. Only a rival Honeypot can remove one.
+local launchCleanupExemptDefIDs = getScrapheapTypeTable(UnitDefs)
+launchCleanupExemptDefIDs[UnitDefNames.icon_honeypot.id] = true
 function constantCheck(frame)
     if GG.Launchers then
         for teamID, launchersT in pairs(GG.Launchers) do
@@ -364,7 +366,7 @@ function constantCheck(frame)
                             foreach(getAllNearUnit(launcherID, 200), function(nearbyID)
                                 local nearbyDefID = spGetUnitDefID(nearbyID)
                                 if nearbyID ~= rocketID and nearbyID ~= launcherID
-                                    and not wreckageTypeTable[nearbyDefID] then
+                                    and not launchCleanupExemptDefIDs[nearbyDefID] then
                                     spDestroyUnit(nearbyID, true, false)
                                 end
                             end)

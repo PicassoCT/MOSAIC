@@ -11,31 +11,32 @@ function script.HitByWeapon(x, z, weaponDefID, damage)
 end
 
 
-function script.Create()
-    -- generatepiecesTableAndArrayCode(unitID)
-    TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
-    StartThread(lifeTime, unitID,  math.random(1,2)* 60 * 1000, true, false,
-                  function()
-                    Spring.MoveCtrl.Enable(unitID, true)
-                    for i=1, 200 do
-                        x,y,z = Spring.GetUnitPosition(unitID)
-                        h = Spring.GetGroundHeight(x,z)
-                        y = y -3 
-                        if h + 10 > y then
-                            break
-                        end
-                        Spring.MoveCtrl.SetPosition(unitID, x,y,z)
-                        Sleep(30)
-                    end
-                    Spring.MoveCtrl.Enable(unitID, false)
-                  end)
-
-    -- Spring.MoveCtrl.Enable(unitID,true)
-    -- x,y,z =Spring.GetUnitPosition(unitID)
-    -- Spring.MoveCtrl.SetPosition(unitID, x,y+500,z)
-    -- StartThread(AnimationTest)
+-- A crash owns the remaining lifetime, including any interrupted descent.
+local function retire(delay)
+    Sleep(delay)
+    local gaia = Spring.GetGaiaTeamID()
+    -- A captured taxi has left civilian service permanently.
+    if Spring.GetUnitTeam(unitID) ~= gaia then return end
+    local getRulesParam = Spring.GetUnitRulesParam
+    if getRulesParam(unitID, "aircraft_crash_deadline") then return end
+    Spring.MoveCtrl.Enable(unitID)
+    for i = 1, 200 do
+        if getRulesParam(unitID, "aircraft_crash_deadline") then return end
+        local x, y, z = Spring.GetUnitPosition(unitID)
+        y = y - 3
+        if Spring.GetGroundHeight(x,z) + 10 > y then break end
+        Spring.MoveCtrl.SetPosition(unitID, x,y,z)
+        Sleep(30)
+    end
+    if getRulesParam(unitID, "aircraft_crash_deadline") then return end
+    Spring.MoveCtrl.Disable(unitID)
+    Spring.DestroyUnit(unitID, true, false)
 end
 
+function script.Create()
+    TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
+    StartThread(retire, math.random(1,2) * 60 * 1000)
+end
 
 function script.Killed(recentDamage, _)
 

@@ -51,6 +51,42 @@ Decisions run once per 90 simulation frames per team. Unit/site iteration is
 sorted and no random strategy choice is introduced. Identical observed state
 produces identical choices; the AI remains hosted by its team leader client.
 
+## Optional electronic warfare
+
+Every strategy pass checks the existing establishment thresholds of 5,400
+frames (three game minutes) and two propaganda servers. Both servers, a
+faction assembly and a safehouse must be operational. Construction orders,
+stunned buildings and safehouses converting into another facility do not
+qualify. Debt or a shortfall in the safehouse replacement budget pauses new
+orders. Existing construction, passive contacts and committed flights can
+finish when the manager pauses.
+
+The economy, security and containment managers spend first. Prometheus
+protects their reserves plus the price of a safehouse (2,000 money and
+2,000 material). It defers purchases during an attack near home, while a
+core upgrade is wanted or when normal production is blocked for funds.
+An observed opportunity can justify converting a spare safehouse into an
+AI Core (Protagon) or Hivemind (Antagon). With only one safehouse it first
+checks that it could afford the extra site and the conversion together.
+The seven-minute upgrade uses normal game prices and menus.
+
+Prometheus orders at most one new software unit per minute and aims to keep
+one Honeypot and either one ECM or one captured taxi. Enemy software draws
+a Honeypot first. It approaches hostile ECMs threatening the network and
+otherwise trades with an opposing Honeypot. Conventional units ignore both
+software icons. A visible captured enemy taxi counts as an air threat.
+
+An ECM needs both a visible, empty civilian taxi and a visible enemy ground
+target. It checks its route against visible Honeypots and leads moving
+traffic. It issues Manual Fire only when the taxi is expected to stay in
+range through the lock. After the game confirms ownership, the normal
+attack order triggers Impact. A visible target stays selected throughout
+the approach. The game still decides capture, interruption and damage.
+
+The `electronic warfare` field in Prometheus diagnostics reports the
+current decision. Run `tests/prometheus_orders_test.lua` and
+`tests/prometheus_ew_factories_test.lua` through the external test harness.
+
 ## Trace and diagnostics
 
 `main.lua` resolves the faction from side, startUnit or an existing operative and

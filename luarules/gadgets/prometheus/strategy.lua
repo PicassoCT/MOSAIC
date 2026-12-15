@@ -38,6 +38,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     }
     local morphs=VFS.Include("luarules/configs/side_morph_defs/"..(side=="antagon" and "Antagon" or "Protagon")..".lua")
     local morphOptions=morphs[safe] or {}
+    local ew=VFS.Include("luarules/gadgets/prometheus/electronic_warfare.lua")(side,allyTeamID,objectivePolicy,morphOptions)
     local materialPolicy=VFS.Include('luarules/configs/material_economy.lua')
     local helionPolicy=VFS.Include('luarules/configs/helion.lua')
     local standoffPolicy=VFS.Include("luarules/configs/eye_for_an_eye.lua")
@@ -64,10 +65,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local nextReport=0
     local home={x=Game.mapSizeX/2,z=Game.mapSizeZ/2}
     local economicNames={[safe]=true,propagandaserver=true,[assembly]=true,[materialPolicy.smuggler.name]=true}
+    economicNames[ew.producer]=true
     for name in pairs(objectivePolicy.infrastructure) do economicNames[name]=true end
     local specialistNames={[operative]=true,operativeasset=true,civilianagent=true,air_copter_scoutlett=true}
     specialistNames[objectivePolicy.transport]=true
     specialistNames[objectivePolicy.payload]=true
+    for name in pairs(ew.software) do specialistNames[name]=true end
+    specialistNames[ew.taxi]=true
     local function definition(id) return UnitDefs[Spring.GetUnitDefID(id) or -1] end
     local function alive(id) return id and Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) end
     local function position(id)
@@ -220,6 +224,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if ready[id] and economicNames[definition(id).name] then home=position(id) or home;break end
         end
         houses,targets,threats={}, {}, {}
+        ew.Begin(frame,debt,budgetM,budgetE,owned,ready,pending,definition)
         local all=Spring.GetAllUnits() or {};table.sort(all)
         for _,id in ipairs(all) do
             local t=spGetUnitTeam(id)
@@ -230,16 +235,26 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             local visible=los==true or (type(los)=="table" and los.los)
             if neutral or visible then
                 local def=definition(id)
-                local pos=position(id)
+                local neutralTaxi=neutral and def and def.name==ew.taxi
+                local pos
+                if neutralTaxi then
+                    if ew.active then ew.ObserveTaxi(id,position) end
+                else
+                    pos=position(id)
+                end
                 if def and pos then
                     if neutral and house(def) then houses[#houses+1]={id=id,pos=pos,def=def} end
-                    if visible and not Spring.GetUnitIsCloaked(id) then
+                    if visible and ew.software[def.name] then
+                        -- Software cannot be countered by ordinary combat orders.
+                        if ew.active and not Spring.GetUnitIsCloaked(id) then ew.ObserveSoftware(def.name,pos) end
+                    elseif visible and not Spring.GetUnitIsCloaked(id) then
+                        local hijacked=ew.active and ew.Hijacked(id,def.name)
                         local power=math.max(1,(def.metalCost or 100)/500)
-                        if #(def.weapons or {})>0 then threats[#threats+1]={id=id,pos=pos,power=power,def=def} end
+                        if hijacked or #(def.weapons or {})>0 then threats[#threats+1]={id=id,pos=pos,power=power,def=def} end
                         local value=economicNames[def.name] and 8 or (def.name:find("safehouse") and 10 or 3)
                         value=objectivePolicy.productionValues[def.name] or value
                         if def.name:find("operative") then value=10 end
-                        targets[#targets+1]={id=id,pos=pos,value=value,def=def,kind="enemy"}
+                        targets[#targets+1]={id=id,pos=pos,value=hijacked and 12 or value,def=def,kind="enemy",hijacked=hijacked}
                     elseif neutral then
                         local defender=spGetUnitRulesParam(id,"objective_protagon")
                         local destroyed=spGetUnitRulesParam(id,"objective_destroyed")==1
@@ -723,6 +738,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
             end
         end
+        return wantedUpgrade
     end
     local function scout(id)
         local p=position(id)
@@ -787,7 +803,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         return best
     end
-    local function fortify()
+    local function homeThreatened()
+        for _,t in ipairs(threats) do
+            if distance(t.pos,home)<900^2 and spGetUnitTeam(t.id)~=gaia then return true end
+        end
+        return false
+    end
+    local function fortify(emergency)
         if side~='protagon' then return end
         local context={frame=frame,home=home,houses=houses,targets=targets,servers=count('propagandaserver'),
             metal=budgetM,energy=budgetE,reserveMetal=diagnostics.reserveMetal or 0,
@@ -812,9 +834,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
             end
         end
-        for _,t in ipairs(threats) do
-            if distance(t.pos,home)<900^2 and spGetUnitTeam(t.id)~=gaia then context.emergency=true;break end
-        end
+        context.emergency=emergency
         containment.Update(context)
         diagnostics.containment=containment.status
     end
@@ -955,11 +975,23 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         frame=f;diagnostics.ticks=diagnostics.ticks+1
         scan()
         reviewWalkers()
-        adaptation.Observe(targets,home,frame)
+        adaptation.Observe(targets,home,frame,ew.active)
         adaptation.Update(frame)
         caps=adaptation.Caps()
         security.Prepare(securityContext())
-        economy();recon();fortify();tactics()
+        local priority=economy()
+        local emergency=(ew.active or side=="protagon") and homeThreatened()
+        recon();fortify(emergency)
+        if ew.active then
+            ew.Update({frame=frame,home=home,owned=owned,targets=targets,pending=pending,orders=orders,
+                priority=priority or diagnostics.economyBlocker,emergency=emergency,
+                metal=budgetM,energy=budgetE,reserveMetal=diagnostics.reserveMetal,reserveEnergy=diagnostics.reserveEnergy,
+                count=count,definition=definition,position=position,available=available,busy=busy,
+                productionBusy=productionBusy,reserved=security.Reserved,site=site,materialCost=materialCost,
+                build=build,upgrade=upgrade,send=send,move=move})
+        end
+        diagnostics.electronicWarfare=ew.status
+        tactics()
         if frame>=nextReport then
             nextReport=frame+900
             local readyCount=0
@@ -974,6 +1006,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .."; containment="..(diagnostics.containment or containment.status)
                 ..(diagnostics.smuggling and "; smuggling="..diagnostics.smuggling or "")
                 .."; security="..security.status
+                .."; electronic warfare="..ew.status
                 .."; response_tier="..adaptation.tier.." opponent_victories="..adaptation.opponentVictories
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
                 .." metal="..math.floor(Spring.GetTeamResources(teamID,"metal") or 0)

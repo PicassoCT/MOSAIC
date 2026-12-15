@@ -135,3 +135,12 @@ __pycache__/
 !luaui/widgets_mosaic/gui_minimap_restore.lua
 !luarules/gadgets/include/police_near_misses.lua
 !luarules/gadgets/include/civilian_recovery.lua
+
+# Electronic warfare
+!objects3d/honeypot.dae.lua
+!scripts/honeypotscript.lua
+!luarules/configs/electronic_warfare.lua
+!luarules/gadgets/game_honeypot.lua
+!luarules/gadgets/game_vtol_hijack.lua
+!weapons/ecmvtolhack.lua
+!luarules/gadgets/prometheus/electronic_warfare.lua

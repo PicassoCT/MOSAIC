@@ -381,13 +381,22 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
         end
         if #candidates>0 then return candidates[math.random(1,#candidates)] end
     end
+    local gaia = Spring.GetGaiaTeamID()
+    local getTeam, getRulesParam = Spring.GetUnitTeam, Spring.GetUnitRulesParam
+    local function crashing(id) return getRulesParam(id, "aircraft_crash_deadline") end
+    -- A successful hack ends this route. Never issue another pad or
+    -- evacuation order to a converted aircraft, even after a long flight.
+    local function onCivilianRoute(planeID)
+        return doesUnitExistAlive(planeID) and getTeam(planeID) == gaia and not crashing(planeID)
+    end
     local function evacuate(planeID)
-        if not doesUnitExistAlive(planeID) then return false end
+        if not onCivilianRoute(planeID) then return false end
         local x,y,z = Spring.GetUnitPosition(planeID)
         local ex,ey,ez = transit.Exit(x,y,z)
         Command(planeID,'go',{x=ex,y=ey,z=ez})
-        while doesUnitExistAlive(planeID) do
+        while true do
             Sleep(1000)
+            if not onCivilianRoute(planeID) then return false end
             x,y,z = Spring.GetUnitPosition(planeID)
             if x and (x-ex)^2+(z-ez)^2<128^2 then
                 Spring.DestroyUnit(planeID,false,true)
@@ -397,7 +406,7 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
         return false
     end
     local function flyToPad(planeID, index)
-        while doesUnitExistAlive(planeID) do
+        while onCivilianRoute(planeID) do
             local location = padPosition(pads[index])
             if not location or not transit.Safe(pads[index].unitID) then return evacuate(planeID) end
             Command(planeID, "go", location)
@@ -411,7 +420,7 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
                     local sx,sy,sz = Spring.GetUnitPosition(planeID)
                     for i=1,steps do
                         location = padPosition(pads[index])
-                        if not doesUnitExistAlive(planeID) or not location
+                        if not onCivilianRoute(planeID) or not location
                             or not transit.Safe(pads[index].unitID) then return false end
                         local t = i/steps
                         t = t*t*(3-2*t)
@@ -425,7 +434,7 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
                 -- Align over the roof, then descend vertically to the exact
                 -- anchor. The final sample is t=1, with no center fallback.
                 local landed = leg(60,false) and leg(140,true)
-                if doesUnitExistAlive(planeID) then
+                if onCivilianRoute(planeID) then
                     Spring.MoveCtrl.Disable(planeID)
                     if landed and transit.Safe(pads[index].unitID) then
                         Spring.DestroyUnit(planeID,false,true)
@@ -441,13 +450,13 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
     end
     local config = getGameConfig()
     local vtolTypes = getCivilianVTOLTypes(UnitDefs)
-    local gaia = Spring.GetGaiaTeamID()
     local vtolDefs = {}
     for defID in pairs(vtolTypes) do vtolDefs[#vtolDefs+1]=defID end
     table.sort(vtolDefs)
     local function activeFlights()
         -- A building's threads disappear when it dies. Count actual aircraft
         -- so that losing a departure building cannot permanently consume a slot.
+        -- Captures leave civilian traffic and free their slots.
         GG.VTOLCounter = #(Spring.GetTeamUnitsByDefs(gaia,vtolDefs) or {})
         return GG.VTOLCounter
     end
@@ -476,7 +485,9 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
                     GG.VTOLCounter = GG.VTOLCounter+1
                     Spring.SetUnitAlwaysVisible(planeID,true)
                     Spring.SetUnitNeutral(planeID,true)
-                    Spring.SetUnitNoSelect(planeID,true)
+                    -- NoSelect makes Recoil's Manual Fire cursor pass through the
+                    -- taxi. Gaia ownership still prevents direct player orders.
+                    Spring.SetUnitNoSelect(planeID,false)
                     if not transit.Safe() then evacuationSent=true end
                     if target then flyToPad(planeID,target) else evacuate(planeID) end
                     activeFlights()
