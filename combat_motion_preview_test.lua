@@ -15,6 +15,8 @@ local weaponDrops,withKnives={},false
 local winnerRestorations=0
 local impactClocks=0
 local impactFrames={[18]=15,[19]=18,[20]=12,[21]=15}
+for style,frame in pairs({[24]=21,[25]=24,[26]=24,[27]=18,[28]=24,[29]=27}) do impactFrames[style]=frame end
+local exhaustedTravel=0
 local unpack = unpack or table.unpack
 local function finite(n) return type(n)=='number' and n==n and math.abs(n)<math.huge end
 local function overlap(a,b)
@@ -186,7 +188,7 @@ local function environment(id,defID)
         GetUnitPieceMatrix=function(who,p)
             local name=units[who].reverse[p]
             local x=name:find('LowArm') and 4 or name:find('Hand') and 8 or 0
-            local y=name:find('Head') and 24 or 0
+            local y=name:find('Head') and 24 or name:find('UpLeg') and -2 or name:find('LowLeg') and -8 or name:find('Feet') and -16 or 0
             return 1,0,0,0,0,1,0,0,0,0,1,0,x,y,0,1
         end,
         GetUnitPiecePosDir=function(who,p)
@@ -239,10 +241,21 @@ local function environment(id,defID)
             if parent then
                 local channel=parent.channels.moves[actor.attachmentMove]
                 local height=sample(channel and channel[2])
-                return 500,height,500
+                return (parent.x or 500),height,(parent.z or 500)
             end
-            return 500,0,500
+            return actor.x or 500,0,actor.z or 500
         end,
+        GetUnitsInRectangle=function()return {}end,
+        MoveCtrl={Enable=function(who)units[who].moveControlled=true end,
+            Disable=function(who)units[who].moveControlled=false end,
+            SetVelocity=function()end,
+            SetPosition=function(who,x,y,z)
+                local actor=units[who]
+                assert(actor.moveControlled,'arena moved without motion ownership')
+                assert(actor.rules.melee_style==17,'unexpected travel outside exhausted clinch')
+                exhaustedTravel=exhaustedTravel+math.sqrt((x-(actor.x or 500))^2+(z-(actor.z or 500))^2)
+                actor.x,actor.z=x,z
+            end},
         GetUnitVectors=function()return {0,0,1},{0,1,0},{-1,0,0}end,
         GetUnitHeight=function()return 28 end,
         GetUnitTransporter=function(who)return units[who].parent end,
@@ -330,11 +343,15 @@ runUntil(function()
     end
     return cycles==2
 end)
-assert(now<360000,'a complete four-style preview cycle took too long')
+assert(now<480000,'expanded four-style preview cycle took too long')
+assert(exhaustedTravel>40,'exhausted clinches failed to carry the arenas across the ground')
 assert(#projectiles==3,'expected one real projectile for each of three throws')
 local cases={}
 for _,entry in ipairs(announcements)do cases[entry.text:match('%] (.*)')]=true end
 for _,kind in ipairs({'Civilian','Operative asset','Propagator','Investigator'}) do
+    for _,name in ipairs({'slipping straight','raking body hook','driving palm','body-check assault','grounded body kick','elbow drop'}) do
+        for role=1,2 do assert(cases[kind..' close combat — '..name..' — attacker '..role],'missing parametric duet: '..name) end
+    end
     for _,name in ipairs({'jab','cross','hook','elbow','shove','body','clinch','chokehold','throw','elbow check','heavy hook','driving kick'})do
         for role=1,2 do assert(cases[kind..' close combat — '..name..' — attacker '..role])end
     end
@@ -380,7 +397,7 @@ for _,fixture in ipairs({{mode=true,knives=8},{mode='one',knives=4}}) do
         end
         return cycles==2
     end)
-    assert(now-started<360000,'armed four-style preview cycle stalled')
+    assert(now-started<480000,'expanded armed four-style preview cycle stalled')
     local knives,guns=0,0
     for i=firstDrop,#weaponDrops do
         if weaponDrops[i].name=='Knife' then knives=knives+1 else guns=guns+1 end
@@ -429,4 +446,24 @@ for name,def in pairs(previewDefinitions)do
         local f=assert(io.open(path),path);f:close()
     end
 end
-print('PASS: full cycles, encounter-scoped disarms, both/mixed knives, ground recovery, winner/sniper restoration, bottle flight, cleanup')
+-- Focused preview enters the new moves immediately. A heavier second actor
+-- initiates the tackle, and removing the stage during the travelling clinch
+-- relinquishes MoveCtrl and stops every actor/support coroutine.
+unitDefs[1].customParams={combat_motion_focus='parametric'}
+local focused=create('combat_motion_test')
+unitDefs[1].customParams=nil
+runUntil(function()return units[focused].rules.melee_style==24 end)
+local pair={}
+for id,actor in pairs(units)do if actor.parent==focused then pair[#pair+1]=id end end
+table.sort(pair)
+units[pair[2]].rules.combat_motion_mass=160
+runUntil(function()return units[focused].rules.melee_style==27 end)
+assert(units[focused].rules.melee_attacker==pair[2],'lighter actor initiated the mass-driven assault')
+runUntil(function()return units[focused].rules.melee_style==17 end)
+assert(units[focused].moveControlled,'exhausted clinch did not own arena movement')
+units[focused].env.script.Killed()
+assert(not units[focused].moveControlled,'interrupted clinch retained MoveCtrl')
+destroy(focused)
+assert(next(units)==nil and next(threads)==nil,'focused preview leaked after interrupted clinch')
+assert(previewDefinitions.combat_motion_test_parametric.customParams.combat_motion_focus=='parametric')
+print('PASS: full/focused cycles, mass-driven tackles, both/mixed knives, grounded assaults, travelling clinch, winner/sniper restoration, bottle flight, cleanup')

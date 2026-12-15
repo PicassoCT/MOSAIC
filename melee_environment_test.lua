@@ -108,4 +108,16 @@ frame=1122;predicted:Step(frame)
 assert(units[1].x<31,'fast body expansion was not anticipated')
 predicted:Stop()
 env:Stop();assert(not units[1].controlled,'movement ownership leaked')
+-- Exhausted clinches can request quicker travel, but retain swept clearance
+-- and use the actual attachment origin rather than a mesh emitter vertex.
+units[10]={x=50,z=50,def=3,sx=10,sy=30,sz=40}
+units[1].x,units[1].z=10,50
+for _,id in ipairs({2,3})do units[id].x,units[id].z=10,50 end
+local stumble=E.new(S,G,defs,1,{[4]=true},{500,500})
+stumble:Start(2,3,{[2]=1,[3]=1});stumble:Goal(150,50,1000)
+frame=1200;stumble:Step(frame)
+assert(units[1].x<=10+40/30+.001,'stumble speed exceeded its cap')
+for i=1201,1290 do frame=i;stumble:Step(frame)end
+assert(units[1].x<37,'fast exhausted drift crossed the wall')
+stumble:Stop();assert(not units[1].controlled)
 print('PASS: swept pair clearance, rotated walls, asymmetric bounds, wall/car contacts, target invalidation, terrain/map limits, cleanup')
