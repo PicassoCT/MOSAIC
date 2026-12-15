@@ -91,6 +91,10 @@ local AICore = Building:New{
 	MetalMake 			= 0,	
 	
 	acceleration 		= 0,
+	Builder 			= true,
+	workerTime 			= 1,
+	CanReclaim			= false,
+	YardMap 			= "yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy yyyyyyyy",
 	
 	explodeAs			= "none",
 	buildingMask 		= 8,

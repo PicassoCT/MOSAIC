@@ -16,13 +16,13 @@ return function(teamID, gaia, baseCaps)
         conflicts[team].last=frame
         return conflicts[team]
     end
-    function self.Observe(targets,home,frame)
+    function self.Observe(targets,home,frame,ewActive)
         self.visible,self.material=0,0
         for _,t in ipairs(targets) do
             if t.kind=='enemy' then
                 local team=Spring.GetUnitTeam(t.id)
                 if hostile(team) then
-                    observed[t.id]={def=t.def,team=team,pos={x=t.pos.x,z=t.pos.z},seen=frame}
+                    observed[t.id]={def=t.def,team=team,pos={x=t.pos.x,z=t.pos.z},seen=frame,hijacked=t.hijacked}
                     self.visible=self.visible+1
                     self.material=self.material+value(t.def)
                 end
@@ -33,7 +33,7 @@ return function(teamID, gaia, baseCaps)
             if frame-o.seen>2700 then observed[id]=nil
             else
                 local def=o.def
-                if def.canFly and #(def.weapons or {})>0 then air=air+1 end
+                if def.canFly and ((ewActive and o.hijacked) or #(def.weapons or {})>0) then air=air+1 end
                 if not def.canFly and (def.metalCost or 0)>2000 and #(def.weapons or {})>0 then armor=armor+1 end
                 if #(def.weapons or {})>0 then
                     if (o.pos.x-home.x)^2+(o.pos.z-home.z)^2<900^2 then raids=raids+1 end
