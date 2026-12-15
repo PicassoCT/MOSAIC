@@ -1,5 +1,6 @@
 -- Exercise the real generated banks, role selection, cancellation and arena loop.
 x_axis,y_axis,z_axis=1,2,3
+include=function(path)return dofile('scripts/'..path)end
 local exchange=dofile('scripts/animations_melee_exchanges.lua')
 local bank={FIGHTING={legacy=true}}
 exchange.register(bank)

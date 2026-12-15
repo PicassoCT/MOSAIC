@@ -75,7 +75,7 @@ drawFrame=drawFrame+1;lights,flames=s:Collect()
 assert(#lights==1 and #flames==2,'Molotov ground streams added duplicate lights or failed to appear')
 local stream
 for _,f in ipairs(flames)do if f.mode=='ground_fire' then stream=f end end
-assert(stream and stream.strands==3 and stream.length<100 and stream.width<12)
+assert(stream and stream.strands==3 and stream.length<100 and stream.width>=14 and stream.width<20)
 assert(stream.terrainGuard and stream.colorStart[1]>stream.colorStart[3],'missing terrain clearance or warm fuel colour')
 local terrain=s.fires[1].streamTerrain
 s:SetFire(1,200,0,200,30,480,2)
