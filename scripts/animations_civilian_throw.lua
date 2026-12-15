@@ -1,5 +1,5 @@
 -- Native rig-space overarm throw for the isolated motion preview.
-local M = {releaseKey=5, releaseFrame=34}
+local M = {releaseKey=18, releaseFrame=34}
 local mathAbs,mathMax,mathMin = math.abs,math.max,math.min
 local mathSqrt,mathSin,mathCos = math.sqrt,math.sin,math.cos
 local mathAcos,mathAtan2,mathDeg,mathRad = math.acos,math.atan2,math.deg,math.rad
@@ -36,8 +36,7 @@ function M.create(id)
         {time=72,upper={.30,-.25,-.92},lower={-.10,-.38,.92},torso={0,0,0},
             offUpper={-.3,-.25,-.92},offLower={.1,-.65,.75},feet={3.8,1.8},shift=2,height=.97},
     }
-    local function pose(index)
-        local p=poses[index]
+    local function pose(p)
         local upper,lower=retarget(2,p.upper,p.lower)
         local leftUpper,leftLower=retarget(1,p.offUpper,p.offLower)
         local values = {UpArm2=upper,LowArm2=lower,UpArm1=leftUpper,LowArm1=leftLower,
@@ -76,14 +75,28 @@ function M.create(id)
         end
         return out
     end
-    local previous,previousMove=pose(1)
+    local previous,previousMove=pose(poses[1])
     local initial=commands(previous,previousMove,previous,previousMove,1)
     local clip={}
     for index=2,#poses do
-        local target,move=pose(index)
-        local time=poses[index-1].time
-        clip[#clip+1]={time=time,commands=commands(target,move,previous,previousMove,(poses[index].time-time)*.033)}
-        previous,previousMove=target,move
+        local from,to=poses[index-1],poses[index]
+        -- Interpolate the intended limb directions, then solve native angles.
+        -- A single long interpolation between Euler keys swung the arm out to
+        -- the side even though the endpoint skeletons looked like an overarm throw.
+        for frame=from.time,to.time-2,2 do
+            local weight=(frame+2-from.time)/(to.time-from.time)
+            local sample={}
+            for _,name in ipairs({'upper','lower','torso','offUpper','offLower','feet'}) do
+                sample[name]={}
+                for axis=1,#from[name] do sample[name][axis]=from[name][axis]+(to[name][axis]-from[name][axis])*weight end
+            end
+            for _,name in ipairs({'shift','height','lift','liftBack'}) do
+                sample[name]=(from[name] or 0)+((to[name] or 0)-(from[name] or 0))*weight
+            end
+            local target,move=pose(sample)
+            clip[#clip+1]={time=frame,commands=commands(target,move,previous,previousMove,2*.033)}
+            previous,previousMove=target,move
+        end
     end
     clip[#clip+1]={time=poses[#poses].time,commands={}}
     return clip,initial
