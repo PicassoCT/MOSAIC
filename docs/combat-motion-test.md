@@ -22,6 +22,8 @@ The ordered preview sequences retain all seven ordinary exchanges and each
 operative's original fight variation. In live arenas, identity weights the
 choice of existing exchanges without removing any move or allowing immediate
 repeats. Both partners share the attacker's tempo so reactions stay in phase.
+Exchange playback is 25% faster: civilian 1.25x, survivor 1.275x, military
+1.40x and asset 1.60x. The same tempo drives paired preview carrier movement.
 The live operative banks also receive the character-specific posture and
 arm-direction treatment. The extended ground/heavy-impact demonstration is
 still preview-only; these changes do not replace the live arena controller.
@@ -125,7 +127,8 @@ finish their normal flight. The helper actor definitions are not build options
 and do not belong to civilian or operative gameplay type sets.
 
 Molotov impacts also emit three smaller ground-fed FlamePainter streams using
-the landing-flame renderer. They spread radially, curl upward in warm yellow,
+the landing-flame renderer. The streams are 14 units wide, with a matching
+terrain sampling footprint. They spread radially, curl upward in warm yellow,
 orange and red, follow a sampled terrain envelope and expire with the existing
 15-second fire. They share the existing visibility and 64-ribbon budget and add
 no extra damage, lights, units or synced per-frame jobs.

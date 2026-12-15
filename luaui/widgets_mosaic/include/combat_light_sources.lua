@@ -180,7 +180,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
                         local distance=70*.65*((band-1+step*.5)/8)
                         local dx,dz=math.cos(angle),math.sin(angle)
                         for side=-1,1 do
-                            local sx,sz=x+dx*distance-dz*side*5,z+dz*distance+dx*side*5
+                            local sx,sz=x+dx*distance-dz*side*10,z+dz*distance+dx*side*10
                             top=math.max(top,groundHeight and groundHeight(sx,sz) or y)
                         end
                     end
@@ -378,7 +378,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
                 if light and r.streamTerrain then
                     local spread=flame(r.x,r.y+1.2,r.z,1,id,false,0,0,0,fade)
                     spread.mode='ground_fire'
-                    spread.length=70;spread.width=7;spread.strands=3
+                    spread.length=70;spread.width=14;spread.strands=3
                     spread.speed=2.7;spread.curl=.45
                     spread.colorStart={1,.72,.16,.9};spread.colorEnd={1,.13,.015,0}
                     spread.emission={3.5,.4};spread.windInfluence=.08;spread.trailTime=.15

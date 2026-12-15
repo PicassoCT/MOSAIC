@@ -179,7 +179,7 @@ function M.chooseStyle(id,previous)
 end
 function M.tempo(id)
  local key=M.identity(id)
- return key and getFightingStyles().profiles[key].tempo or 1
+ return key and getFightingStyles().profiles[key].tempo or getFightingStyles().defaultTempo
 end
 function M.speed(arena,speed)
  return (speed or 1)*(Spring.GetUnitRulesParam(arena,'melee_speed') or 1)

@@ -399,7 +399,7 @@ local function paired(kind,label)
     spawn(kind,2)
     local identity=FightingStyles.forName(kind)
     local fightingStyle=identity and FightingStyles.profiles[identity]
-    encounterSpeed=fightingStyle and fightingStyle.tempo or 1
+    encounterSpeed=fightingStyle and fightingStyle.tempo or FightingStyles.defaultTempo
     encounterActive=true
     supportUntil=nil
     spSetUnitRulesParam(unitID,'melee_speed',encounterSpeed,{public=true})
