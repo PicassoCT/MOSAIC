@@ -16,7 +16,7 @@ local function world()
             gameOver='gameover',pacification='pacification'},
         phaseTimers={interceptionFrames=30,panicSpreadFrames=30,pacificationFrames=30},
     }}
-    local e={gadget={},GG={},UnitDefs={},VFS={Include=noop},
+    local e={gadget={},GG={},UnitDefs={},UnitDefNames={icon_honeypot={id=99}},VFS={Include=noop},
         getGameConfig=function() return config end,
         getScrapheapTypeTable=function() return {} end,
         getVictoryStillPossibleTypeSets=function() return {{[1]=true}} end,
@@ -40,6 +40,7 @@ local function world()
             GetTeamUnitsSorted=function() return {[1]={100}} end,
             KillTeam=function() error('unexpected elimination during missile test') end,
             GetUnitDefID=function(id) return id==200 and 2 or 1 end,
+            GetUnitIsStunned=function(id) return w.stunned and w.stunned[id] or false end,
             DestroyUnit=function(id) w.missiles[id]=nil end,
             Echo=noop,PlaySoundFile=noop,
         },
@@ -131,6 +132,10 @@ test('successful ignition registers reply before removing launcher; blast exclud
     e.GG.LaunchRetaliation={Register=function(launcher,rocket,frame)
         assert(launcher==100 and rocket==300 and frame==32 and w.missiles[launcher].alive);calls=calls+1
     end}
+    w.stunned={[100]=true}
+    e.constantCheck(16)
+    assert(calls==0 and e.GG.Launchers[3][100] and not w.missiles[300],'stunned armed launcher must wait')
+    w.stunned[100]=false
     e.constantCheck(32)
     assert(calls==1 and w.missiles[300].alive and not w.missiles[100] and not w.missiles[200])
     assert(e.LaunchedRockets[3][300]==32 and e.GG.GlobalGameState=='postlaunch')

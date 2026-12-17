@@ -128,6 +128,7 @@ local function world(side)
         GetUnitPosition=function(id) local u=w.units[id];if u then return u.x,0,u.z end end,
         GetUnitRulesParam=function(id,k) return w.units[id] and w.units[id].rules[k] end,
         GetUnitIsCloaked=function(id) return w.units[id] and w.units[id].cloaked or false end,
+        GetUnitIsStunned=function(id) return w.units[id] and w.units[id].stunned or false end,
         GetUnitLosState=function(id) return {los=w.units[id] and w.units[id].los} end,
         GetUnitTransporter=function(id) return w.units[id] and w.units[id].carrier end,
         GetUnitIsTransporting=function(id) local r={};for u,v in pairs(w.units) do if v.carrier==id then r[#r+1]=u end end;return r end,
@@ -821,6 +822,73 @@ do
         local released=w.has(50,id)
         assert(released and released.params[1]==1,'guard released after site/cargo loss')
     end
+end
+-- Actual attacks on cargo/carriers permit a focused response to neutral police,
+-- through the real damage callback, LOS snapshot and walker command veto.
+do
+    local w=world('antagon')
+    w.add(32,'truck_western0',1,3000,2048)
+    w.add(33,'physicspayload',1,3000,2048);w.units[33].carrier=32
+    w.add(34,'truck_western0',1,3000,2048)
+    w.add(40,'ground_walker_mg',1,2888,2048)
+    w.add(41,'ground_walker_mg',1,3112,2048)
+    w.add(90,'security_truck',0,3100,2048)
+    w.add(91,'security_truck',0,3150,2048)
+    local function hit(victim,attacker,damage)
+        local v,a=w.units[victim],w.units[attacker]
+        w.server.gadget:UnitDamaged(victim,v.def,v.team,damage,false,1,1,attacker,a.def,a.team)
+    end
+    local function attacked(id)
+        for _,o in ipairs(w.orders) do
+            if o.cmd==20 and o.params[1]==id then return true end
+        end
+        return false
+    end
+    w.tick(2);assert(not attacked(90),'nearby neutral police are not automatically enemies')
+    w.orders={};hit(34,90,10);hit(33,91,0);w.tick(92)
+    assert(not attacked(90) and not attacked(91),'empty trucks and zero damage do not authorize convoy retaliation')
+    w.orders={};hit(32,90,10);w.tick(182)
+    assert(attacked(90),'walkers must defend their loaded carrier against neutral police')
+    assert(not attacked(91),'uninvolved police remain neutral')
+    w.units[40].x=2400;w.units[41].x=2400
+    w.orders={};w.units[90].los=false;w.tick(272)
+    assert(not attacked(90),'damage callback does not grant hidden attacker targeting')
+    assert(not w.has(0,32),'recent hostile fire must prevent a regrouping stop even after shooter leaves LOS')
+    w.orders={};w.units[90].los=true;w.units[90].cloaked=true;w.tick(362)
+    assert(not attacked(90),'cloaked attackers cannot be targeted')
+    w.orders={};w.units[90].cloaked=false;w.tick(1082)
+    assert(not attacked(90),'old incident must not create permanent hostility to police')
+    w.units[40].x=2888;w.units[41].x=3112
+    w.orders={};hit(33,40,10);w.tick(1172)
+    assert(not attacked(40),'friendly splash must not turn escorts against each other')
+    w.orders={};hit(33,90,10);w.tick(1262)
+    assert(attacked(90),'direct warhead damage also authorizes defence')
+    w.server.gadget:UnitDestroyed(90,w.units[90].def,0);w.units[90]=nil
+    w.add(90,'security_truck',0,3100,2048);w.orders={};w.tick(1352)
+    assert(not attacked(90),'destroyed attackers cannot leave hostility on reused IDs')
+    eq(w.server.gadget.commandAudit[1].rejected,0)
+end
+-- ECMs use explicit attacks against exposed launch production and do not pile
+-- multiple sacrifices onto one target, chase fog or charge through Honeypots.
+do
+    local w=world('protagon')
+    w.add(10,'protagonsafehouse',1,500,500)
+    w.add(11,'propagandaserver',1,500,600);w.add(12,'propagandaserver',1,500,700)
+    w.add(13,'protagonassembly',1,500,800)
+    w.add(14,'icon_emc',1,500,500);w.add(15,'icon_emc',1,500,550)
+    w.add(20,'launcher',2,800,500)
+    w.tick(6002)
+    local attacks=0
+    for _,o in ipairs(w.orders) do
+        if o.cmd==20 and o.params[1]==20 and (o.id==14 or o.id==15) then attacks=attacks+1 end
+    end
+    eq(attacks,1,'one ECM assigned to exposed launcher')
+    w.orders={};w.units[20].los=false;w.tick(6092)
+    assert(w.has(0,14),'lost sight cancels the shutdown approach')
+    w.orders={};w.units[20].los=true;w.units[20].stunned=true;w.tick(6182)
+    assert(not w.has(20,14) and not w.has(20,15),'do not spend ECM on an already stunned factory')
+    w.orders={};w.units[20].stunned=false;w.add(21,'icon_honeypot',2,700,500);w.tick(6272)
+    assert(not w.has(20,14) and not w.has(20,15),'respect visible Honeypot interception')
 end
 -- Dedicated guards are recruited even if the existing air roster fills the
 -- skirmish cap; the security complement remains finite and uses real menus.
