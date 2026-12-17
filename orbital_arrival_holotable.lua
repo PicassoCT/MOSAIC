@@ -6,9 +6,9 @@ local noop = function() end
 local function near(a, b, message)
   assert(math.abs(a - b) < 0.00001, message or (tostring(a) .. ' ~= ' .. tostring(b)))
 end
-assert(A.blendSeconds == 0.5 and A.stepSeconds == 0.5 and A.revealSeconds == 0.9,
+assert(A.blendSeconds == 0.5 and A.stepSeconds == 0.5 and A.revealSeconds == 2.3,
   'accepted arrival timing changed')
-near(A.descentSeconds, 3.4)
+near(A.descentSeconds, 4.8)
 
 local function scene(options)
   options = options or {}
@@ -228,7 +228,7 @@ end
 near(WG.MosaicArrival.elapsed,A.revealStart)
 s.tick(.4)
 assert(A.cloudDescent(WG.MosaicArrival.descent)>0)
-s.tick(.5)
+s.tick(A.revealSeconds-.4)
 -- Absolute timer subtraction can round just below the terminal frame.
 if WG.MosaicArrival then near(WG.MosaicArrival.elapsed,A.descentSeconds); s.tick(1/60) end
 assert(not WG.MosaicArrival and WG.MosaicArrivalFinished and not s.isHidden())

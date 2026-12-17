@@ -1,7 +1,6 @@
 """Render the production orbital shaders using headless EGL/Mesa.
 
-No Python GL packages are required. Numpy is required; Pillow is needed only
-for PNG previews or image inputs. Examples:
+No Python GL packages are required. NumPy and Pillow are required for the cloud atlas and image checks. Examples:
   python3 tests/orbital_arrival_gpu.py --preview-dir /tmp/arrival-preview
   python3 tests/orbital_arrival_gpu.py --width 1920 --height 1080 --region 19.25 41.5
   python3 tests/orbital_arrival_gpu.py --survey-image survey.png --live-image game.png
@@ -138,7 +137,7 @@ def image_texture(path,screen_texture=False,resize=True):
  from PIL import Image
  with Image.open(path) as source:
   source=source.convert('RGBA')
-  if resize:source=source.resize((W,H),Image.Resampling.LANCZOS)
+  if resize:source=source.resize((W,H),getattr(Image,'Resampling',Image).LANCZOS)
   pixels=np.asarray(source,dtype='f4')/255.
  # Image files start at their top row. Screen render targets and framebuffer
  # copies start at their bottom row; raw SMF minimaps start at world Z=0.
@@ -215,6 +214,9 @@ if args.minimap_image:
  raw_minimap=image_texture(args.minimap_image,resize=False)
  preview_survey,preview_survey_data=project_survey(raw_minimap,args.survey_rows)
 
+cloud=image_texture(root.parent/'images/arrival_cloud.png',resize=False)
+uniform(earth,'arrivalCloud',1,True)
+uniform(earth,'hasCloud',1,True)
 uniform(earth,'aspect',W/H)
 uniform(earth,'surveyTex',0,True)
 for n,v in [('orbitTex',0),('artworkTex',1),('liveTex',2),('hasArtwork',1),('hasLive',1)]:uniform(composite,n,v,True)
@@ -225,6 +227,7 @@ def render(descent,cloud_descent=0.,live_input=live,fade=1.,region=REGION,
  uniform(earth,'regionOffset',tuple(region))
  uniform(earth,'hasSurvey',int(has_survey),True)
  gl.glActiveTexture(0x84C0);gl.glBindTexture(0x0DE1,survey_input)
+ gl.glActiveTexture(0x84C1);gl.glBindTexture(0x0DE1,cloud)
  e=quad(earth,orbit)
  for unit,tex in enumerate((orbit,artwork_input,live_input)):gl.glActiveTexture(0x84C0+unit);gl.glBindTexture(0x0DE1,tex)
  uniform(composite,'descent',cloud_descent);uniform(composite,'fade',fade)
@@ -337,9 +340,27 @@ for index,(dx,dy) in enumerate([(19.25,41.5),(-31.75,7.125),(73.875,-18.625)],1)
   'Transit cloud density changed without camera descent or regional movement')
 print('Region mean RGB differences (Earth, cloud):',region_differences,flush=True)
 
+# Check the cinematic volume, missing-atlas path and the centre-first veil.
+gold=render(1.,.38)[0][:,:,:3]
+assert np.mean((gold[:,:,0]>.78)&(gold[:,:,0]-gold[:,:,2]>.12))>.04
+assert np.mean(gold[:,:,2]-gold[:,:,0]>.06)>.04
+uniform(earth,'hasCloud',0,True)
+fallback=render(1.,.38)[0]
+assert np.mean(abs(fallback[:,:,:3]-gold))>.02 and np.all(fallback[:,:,3]==1.)
+uniform(earth,'hasCloud',1,True)
+# No single 30 Hz frame should jump from sunlit cream to deep shadow.
+previous=render(1.,.55)[1][:,:,:3]
+for step in range(1,11):
+ current=render(1.,.55+step/69.)[1][:,:,:3]
+ assert np.abs(current-previous).mean()<.085, 'Cloud-to-smog color step too large'
+ previous=current
+veil=render(1.,.82)[0]
+assert veil[H//2,W//2,3]<.3 and veil[0,0,3]>.7
+assert np.max(render(1.,.74)[0][:,:,:3])<.4
+assert np.all(render(1.,.96)[0][:,:,3]==0.)
 # Only after the final planetary snapshot do near-camera clouds take over and
 # open onto the live framebuffer. Optical magnification stays at its last stop.
-for index,cloud_descent in enumerate([0.16,0.34,0.43,0.52,0.65,0.8,0.96,1.],5):
+for index,cloud_descent in enumerate([0.16,0.34,0.43,0.52,0.60,0.65,0.74,0.8,0.85,0.96,1.],5):
  e,result=render(1.,cloud_descent=cloud_descent)
  assert result[:,:,:3].min()>=0 and result[:,:,:3].max()<=1.5
  if 0.42<=cloud_descent<=0.55:

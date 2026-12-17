@@ -34,15 +34,17 @@ local noop=function() end
 local blend = true
 local renderCount = 0
 local textureSizes = {}
+local atlas = ':lc:luaui/widgets_mosaic/images/arrival_cloud.png'
+local atlasFree, removals = 0, 0
 gl = {CreateShader=function() if not shaderFailure then return id() end end,
  DeleteShader=function(n) deleted[n]=true end, GetShaderLog=function() return '' end,
  CreateTexture=function(w,h)
   if not textureFailure then local n=id(); textureSizes[n]={w,h}; return n end
  end,
- DeleteTexture=function(n) deleted[n]=true end, TextureInfo=function() return {xsize=1920,ysize=1080} end,
+ DeleteTexture=function(n) if n==atlas then atlasFree=atlasFree+1 end; deleted[n]=true end, TextureInfo=function() return {xsize=1920,ysize=1080} end,
  GetUniformLocation=function(_,n) return n end, Uniform=function(n, ...) draws[n]={...} end,
  UniformInt=function(n, ...) draws[n]={...} end,
- UseShader=noop, Texture=noop, Color=noop, TexRect=noop, Text=noop,
+ UseShader=noop, Texture=function(unit,name) return unit==1 and name==atlas end, Color=noop, TexRect=noop, Text=noop,
  BeginEnd=function(_,fn) fn() end, Vertex=noop, LineWidth=noop,
  Clear=noop, MatrixMode=noop, PushMatrix=noop, PopMatrix=noop, LoadIdentity=noop,
  Blending=function(v) blend=v end,
@@ -72,8 +74,8 @@ assert(A.introPhase()=='finished','LuaIntro did not mark its informational shutd
 assert(A.loadingState(0)==0)
 local f,d=A.loadingState(60); assert(f==1 and d==0,'loading screen must never advance descent')
 assert(A.snapDescent(0)==0 and A.snapDescent(1)==1)
-assert(A.blendSeconds==0.5 and A.stepSeconds==0.5 and A.descentSeconds==3.4)
-assert(A.snapshotCount==4 and A.revealSeconds==0.9)
+assert(A.blendSeconds==0.5 and A.stepSeconds==0.5 and A.descentSeconds==4.8)
+assert(A.snapshotCount==4 and A.revealSeconds==2.3)
 local shots={0,0.30,0.64,1}
 for i,optical in ipairs(shots) do
  local start=A.blendSeconds+(i-1)*A.stepSeconds
@@ -185,7 +187,7 @@ for stage=2,4 do
  local sampleAge=25+stage*0.01
  assert(r:draw(1920,1080,'art.png',sampleAge,1,progress,'live.png'))
  assert(renderCount==previous+1 and r.lastStage==stage,
-   '12 Hz cache swallowed a planetary snapshot')
+   '30 Hz cache swallowed a planetary snapshot')
  assert(draws.descent[1]==0 and draws.hasLive[1]==0,
    'a planetary snapshot started the live-city compositor')
  assert(r:draw(1920,1080,'art.png',sampleAge,1,progress,'live.png'))
@@ -195,14 +197,15 @@ end
 local function revealProgress(x) return (A.revealStart+x*A.revealSeconds)/A.descentSeconds end
 previous=renderCount
 assert(r:draw(1920,1080,'art.png',25.05,1,revealProgress(0.01),'live.png'))
+assert(draws.hasCloud[1]==1 and r.width==960 and r.height==540)
 assert(renderCount==previous+1,'Entering the cloud reveal did not invalidate the cache')
 assert(r:draw(1920,1080,'art.png',25.2,1,revealProgress(0.3),'live.png'))
 previous=renderCount
-assert(r:draw(1920,1080,'art.png',25.24,1,revealProgress(0.6),'live.png'))
+assert(r:draw(1920,1080,'art.png',25.22,1,revealProgress(0.6),'live.png'))
 assert(renderCount==previous and draws.hasLive[1]==0,
   'compositor exposed the live projection before its cached clouds were ready')
 assert(r:draw(1920,1080,'art.png',25.3,1,revealProgress(0.61),'live.png'))
-assert(renderCount==previous+1,'Moving cloud descent did not refresh at the bounded 12 Hz rate')
+assert(renderCount==previous+1,'Moving cloud descent did not refresh at the bounded 30 Hz rate')
 assert(draws.hasLive[1]==1,'cloud reveal did not enable the captured city')
 previous=renderCount
 assert(r:draw(1920,1080,'art.png',25.31,1,1,'live.png'))
@@ -212,9 +215,10 @@ assert(r:draw(1920,1080,'art.png',30,1,1,'live.png'))
 assert(renderCount==previous+1,'Completed cloud frame needlessly repeated procedural work')
 assert(sameRegion(draws.regionOffset,rendererRegion), 'cloud reveal changed the selected planet region')
 r:destroy(); r:destroy()
+assert(atlasFree==1,'the renderer must release the cloud atlas exactly once')
 math.random,math.randomseed=random,randomseed
 local function newWidget()
- WG={}; widget={}; widgetHandler={RemoveWidget=function(_,w) if w.Shutdown then w:Shutdown() end end}
+ WG={}; widget={}; widgetHandler={RemoveWidget=function(_,w) removals=removals+1; if w.Shutdown then w:Shutdown() end end}
  assert(loadstring(VFS.LoadFile('luaui/widgets_mosaic/gfx_orbital_arrival.lua')))()
  widget:Initialize(); return widget
 end
@@ -255,7 +259,11 @@ time=A.revealStart+0.3; w:DrawScreenEffects()
 assert(WG.MosaicArrival and draws.descent[1]>0,'cloud reveal did not follow the four snapshots')
 time=A.descentSeconds; w:DrawScreenEffects()
 assert(not hidden and not WG.MosaicArrival and WG.MosaicArrivalFinished,
-  'four half-second snapshots plus clouds must finish in nominal 3.4s without city readiness')
+  'four half-second snapshots plus clouds must finish in nominal 4.8s without city readiness')
+assert(removals==1 and atlasFree==2,'completed widget or atlas still resident')
+local completed=renderCount
+w:DrawScreenEffects(); w:DrawScreenPost()
+assert(renderCount==completed,'cloud renderer ran after release')
 A.finishIntro(); assert(A.introPhase()=='played','late LuaIntro shutdown clobbered completion')
 assert(settings.FullscreenEdgeMove==0 and settings.WindowedEdgeMove==1)
 assert(settings[A.configKey]==''); assert(cameraCalls==0)
@@ -290,13 +298,13 @@ assert(not WG.MosaicArrival,'midgame reload replayed arrival')
 A.beginHandoff(); frame=1; time=50; w=newWidget()
 assert(WG.MosaicArrival and WG.MosaicArrival.active)
 w:DrawScreenEffects(); assert(hidden)
-for i=1,80 do time=50+i/20; w:DrawScreenEffects() end
+for i=1,105 do time=50+i/20; w:DrawScreenEffects() end
 assert(not hidden and not WG.MosaicArrival, 'late-initialized arrival did not finish')
 -- Even multi-second startup stalls must show every planetary shot. Simulation
 -- frame stays fixed: progress is still driven by rendered wall time when paused.
 A.beginHandoff(); frame=1; time=60; w=newWidget(); w:DrawScreenEffects()
 local seen={1}
-for i=1,16 do
+for i=1,18 do
  time=60+i; w:DrawScreenEffects(); w:DrawScreenPost()
  if WG.MosaicArrival then
   local _,stage=A.snapDescent(WG.MosaicArrival.descent)
@@ -324,7 +332,7 @@ widgetHandler.WG.MosaicArrival={active=true,skip=function() skipped=true end}
 assert(widgetHandler:KeyPress(65,{},false)); assert(widgetHandler:TextInput('a'))
 assert(widgetHandler:MouseWheel(true,1)); assert(widgetHandler:CommandNotify(10,{},{}))
 assert(widgetHandler:KeyPress(27,{},false) and skipped)
-print('PASS: static loading bridge, stable generated Earth region, native 1080p stationary snapshot cache, bounded 12Hz cloud reveal and live handoff, four cuts, resize, stall-safe timing, input/cleanup, no camera writes')
+print('PASS: static loading bridge, stable generated Earth region, native 1080p stationary snapshot cache, bounded 30Hz cloud reveal and live handoff, four cuts, resize, stall-safe timing, input/cleanup, no camera writes')
 -- Exercise the real location widget on both map spellings, including resize.
 Spring.SendLuaRulesMsg=function(s) assert(s:match('City: Dubai')); end
 Spring.PlaySoundFile=function() end

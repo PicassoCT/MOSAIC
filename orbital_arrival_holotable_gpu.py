@@ -167,15 +167,31 @@ def main():
         assert np.isfinite(data).all() and np.all(data[:, :, 3] == 1), 'Invalid output pixels'
         return data
 
-    # Loading/art endpoints, absence of artwork, every cloud/reveal stage,
-    # alternate crops and terminal live texels are compared bit for bit.
+    # Compare unchanged frames bit for bit. Match the production cover during
+    # cloud transit, then independently check the cool reveal grade below.
+    covered = orbit.copy()
+    covered[:,:,3] = 1.
+    covered_inputs = [texture(covered), *textures[1:]]
     comparisons = 0
     for scale in ((1., 1.), (.72, 1.), (1., .63)):
         for fade in (0., 1.):
             for descent in (0., .16, .43, .52, .65, .80, .96, .985, 1.):
                 for has_live in (0, 1):
-                    assert np.array_equal(render(production, fade, descent, art_scale=scale, has_live=has_live),
-                                          render(baseline, fade, descent, art_scale=scale, has_live=has_live)), 'Changed an accepted endpoint/zoom/reveal frame'
+                    inputs = covered_inputs if .43 <= descent <= .69 else textures
+                    actual = render(production, fade, descent, art_scale=scale, has_live=has_live, inputs=inputs)
+                    if fade == 1 and has_live and .69 < descent < .98:
+                        def ramp(start, end):
+                            v = np.clip((descent-start)/(end-start), 0., 1.)
+                            return v*v*(3.-2.*v)
+                        rgb = live[:,:,:3]
+                        grey = (rgb @ [.2126,.7152,.0722])[:,:,None]
+                        filtered = (.62*grey+.38*rgb)*.82 + np.array([.207,.214,.228])*.18
+                        ground = filtered+(rgb-filtered)*ramp(.73,.98)
+                        expected = orbit[:,:,:3]+(ground-orbit[:,:,:3])*(.69*ramp(.43,.98))
+                        assert np.allclose(actual[:,:,:3],expected,atol=2e-5), 'Unexpected color in parting smog'
+                        continue
+                    assert np.array_equal(actual, render(baseline, fade, descent, art_scale=scale,
+                                          has_live=has_live, inputs=inputs)), 'Changed endpoint/zoom frame'
                     comparisons += 1
         for fade in (.12, .45, .82):
             assert np.array_equal(render(production, fade, has_art=0, art_scale=scale),
