@@ -741,7 +741,9 @@ function widget:Initialize()
     if propagation then
         WG.NeonRadiance = propagation
         local windowOK,windowFactory=pcall(VFS.Include,"luaui/widgets_mosaic/include/window_lighting.lua")
-        if windowOK and type(windowFactory)=="function" then windowLighting=windowFactory()
+        if windowOK and type(windowFactory)=="function" then
+            windowLighting=windowFactory()
+            if windowLighting and windowLighting.RebuildHouses then windowLighting:RebuildHouses() end
         else Spring.Echo("Direct window prototype unavailable: "..tostring(windowFactory)) end
         local detailOK, detailModule=pcall(VFS.Include,"luaui/widgets_mosaic/include/radiance_local.lua")
         if detailOK and type(detailModule)=="table" then localDetail=detailModule.New()
@@ -1032,19 +1034,24 @@ local function emitDebugLines(building, x0, y0, z0, x1, y1, z1)
     emitBoxLines(modelVertex, building, x0, y0, z0, x1, y1, z1)
 end
 
-function widget:UnitCreated(id)
+function widget:UnitCreated(id,def)
+    if windowLighting and windowLighting.TrackHouse then windowLighting:TrackHouse(id,def) end
     if mobileShadows then mobileShadows.collector:UnitCreated(id);mobileShadows:Invalidate() end
 end
 function widget:UnitDestroyed(id)
+    if windowLighting and windowLighting.ForgetHouse then windowLighting:ForgetHouse(id) end
     if mobileShadows then mobileShadows.collector:UnitDestroyed(id);mobileShadows:Invalidate() end
 end
-function widget:UnitEnteredLos()
+function widget:UnitEnteredLos(id)
+    if windowLighting then windowLighting:TrackHouse(id) end
     if mobileShadows then mobileShadows:Invalidate() end
 end
-function widget:UnitLeftLos()
+function widget:UnitLeftLos(id)
+    if windowLighting and windowLighting.ForgetHouse then windowLighting:ForgetHouse(id) end
     if mobileShadows then mobileShadows:Invalidate() end
 end
 function widget:PlayerChanged()
+    if windowLighting and windowLighting.RebuildHouses then windowLighting:RebuildHouses() end
     if mobileShadows then mobileShadows:Invalidate() end
 end
 

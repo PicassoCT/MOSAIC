@@ -20,13 +20,17 @@ local function clean()
     gl.DepthMask(false);gl.DepthTest(false);gl.Blending(false);gl.Culling(false)
     gl.Color(1,1,1,1)
 end
+local spGetUnitDefID = Spring.GetUnitDefID
+local function supported(def)
+    local definition=def and UnitDefs and UnitDefs[def]
+    if not definition then return false end
+    local base=definition.customParams and definition.customParams.house_asian_base
+    return SUPPORTED[definition.name] or base=='house_asian0'
+end
 local function valid(id)
     if not id or not Spring.ValidUnitID(id) or Spring.GetUnitIsDead(id) then return end
-    local def=Spring.GetUnitDefID(id)
-    local definition=def and UnitDefs and UnitDefs[def]
-    if not definition then return end
-    local base=definition.customParams and definition.customParams.house_asian_base
-    if not SUPPORTED[definition.name] and base~='house_asian0' then return end
+    local def=spGetUnitDefID(id)
+    if not supported(def) then return end
     if Spring.GetUnitIsCloaked and Spring.GetUnitIsCloaked(id) then return end
     if Spring.GetUnitLosState then
         local spectator,full=Spring.GetSpectatingState()
@@ -42,6 +46,20 @@ return function()
     local self={enabled=true,test=false,automatic=true,preview=false,strength=1,range=640,
         cutoff=0.002,clock=0,records={},units={},generation=1,fieldVersion=0,ready=false,
         stats={captures=0,bakeChunks=0,blockerPacks=0,atlasUpdates=0}}
+    -- The owning widget maintains this index. Standalone renderers without
+    -- unit call-ins discover candidates on demand. Visibility stays live.
+    local houses
+    function self:TrackHouse(id,def)
+        if houses then houses[id] = supported(def or spGetUnitDefID(id)) and id or nil end
+    end
+    function self:ForgetHouse(id)
+        if houses then houses[id] = nil end
+    end
+    function self:RebuildHouses()
+        if not Spring.GetAllUnits then houses = nil; return end
+        houses = {}
+        for _,id in ipairs(Spring.GetAllUnits() or {}) do self:TrackHouse(id) end
+    end
     local ownedTex,ownedFBO,ownedLists,programs,loc={},{},{},{},{}
     local function echo(s) Spring.Echo('Window light: '..s) end
     local function tex(w,h,format,linear)
@@ -391,7 +409,8 @@ return function()
             local candidates={}
             local cx,cy,cz=0,0,0
             if Spring.GetCameraPosition then cx,cy,cz=Spring.GetCameraPosition() end
-            for _,id in ipairs(self.automatic and (Spring.GetAllUnits and Spring.GetAllUnits() or {}) or {self.unitID}) do
+            local ids = self.automatic and (houses or (Spring.GetAllUnits and Spring.GetAllUnits()) or {}) or {self.unitID}
+            for _,id in pairs(ids) do
                 if valid(id) then
                     local rev=revision(id)
                     if rev==nil or rev>0 then
