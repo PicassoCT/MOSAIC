@@ -414,6 +414,10 @@ local function refreshMarker(root,n)
         if complete(id) then
             local def=UnitDefs[spGetUnitDefID(id)]
             description[#description+1]=(def.humanName or def.name).." #"..id
+            if def.name=="launcher" and GG.MaterialEconomy then
+                local observer=spGetUnitAllyTeam(n.icon)
+                if observer then GG.MaterialEconomy.RevealUnit(def.id,n.owner,observer) end
+            end
         end
     end
     local text="Turn "..#description.." surviving units:\n"..table.concat(description,"\n")

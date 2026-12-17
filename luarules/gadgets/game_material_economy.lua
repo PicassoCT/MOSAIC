@@ -8,6 +8,9 @@ local economy
 function gadget:UnitCreated(id,defID,team,builder)
     economy.Track(id,defID,team,builder)
 end
+function gadget:UnitEnteredLos(id,team,allyTeam,defID)
+    if economy and allyTeam then economy.RevealUnit(defID,team,allyTeam) end
+end
 function gadget:Initialize()
     GG.Propgandaservers={}
     economy=VFS.Include('luarules/gadgets/include/material_economy.lua').New(Spring,GG,UnitDefs,UnitDefNames,policy)

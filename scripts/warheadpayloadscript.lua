@@ -227,6 +227,7 @@ function script.Create()
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
     showTypeDependantWarhead()
     Spring.SetUnitAlwaysVisible(unitID, true)
+    if GG.MaterialEconomy then GG.MaterialEconomy.RevealUnit(unitDefID,myTeamID) end
     showTypeDependantWarhead()
     -- Spring.MoveCtrl.Enable(unitID,true)
     -- x,y,z =Spring.GetUnitPosition(unitID)

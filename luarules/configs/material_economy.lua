@@ -4,10 +4,11 @@ local military = {}
 for name in pairs(doctrine.mobileMilitary) do military[name] = true end
 for name in pairs(doctrine.carriedWeapons) do military[name] = true end
 for name in pairs({satelliteanti=true, ground_turret_cm_transport=true,
-    air_copter_scoutlett=true, helion=true}) do military[name] = true end
+    air_copter_scoutlett=true, helion=true, protagon_morph_armybase_helion=true}) do military[name] = true end
 return {
     militaryNames = military,
-    protagonMaterialMultiplier = 2,
+    warheadNames = doctrine.payloads,
+    protagonMaterialMultiplier = 1.4,
     protagonEscalationIncomeMultiplier = 2,
     crisisIncomeMultiplier = 0.1,
     checkpointConfiscation = {

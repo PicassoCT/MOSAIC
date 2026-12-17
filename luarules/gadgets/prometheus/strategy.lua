@@ -335,9 +335,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         return best
     end
-    local function materialCost(def)
-        return (def.energyCost or 0)*(side=='protagon' and materialPolicy.militaryNames[def.name]
-            and materialPolicy.protagonMaterialMultiplier or 1)
+    local function materialCost(def,base)
+        local cost=base or def.energyCost or 0
+        if side~='protagon' or not materialPolicy.militaryNames[def.name] then return cost end
+        return cost*(spGetTeamRulesParam(teamID,'military_material_multiplier') or materialPolicy.protagonMaterialMultiplier)
     end
     local function build(id,name,h)
         if debt>0 and name~=trade.sell and name~="icon_cybercrime" then return false end
@@ -367,7 +368,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local spec
         local sourceName=definition(id).name
         for _,opt in ipairs(morphs[sourceName] or {}) do if opt.into==name then spec=opt;break end end
-        if not spec or not afford(spec.metal,spec.energy) then
+        local energy=spec and materialCost(dest,spec.energy)
+        if not spec or not afford(spec.metal,energy) then
             diagnostics.economy="waiting: upgrade resources for "..name;diagnostics.economyBlocker=diagnostics.economyBlocker or diagnostics.economy;return false
         end
         -- Use the command descriptor installed by UnitMorph. No assumptions
@@ -381,7 +383,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             pending[id]={target=name,source=definition(id).id,morph=true,expires=frame+(spec.time+60)*30}
             counts[name]=count(name)+1
             counts[sourceName]=math.max(0,count(sourceName)-1) -- conversion consumes its source building
-            reserve(spec.metal,spec.energy)
+            reserve(spec.metal,energy)
             diagnostics.economy="upgrading "..name
             return true
         end

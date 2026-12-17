@@ -11,6 +11,7 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spSetGameRulesParam = Spring.SetGameRulesParam
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spSetUnitCloak = Spring.SetUnitCloak
@@ -23,6 +24,7 @@ local function revealLauncher(id)
     if not id or spGetUnitDefID(id) ~= launcherDefID then return false end
     exposedLaunchers[id] = true
     spSetUnitRulesParam(id, 'launcher_fired', 1, {public=true})
+    if GG.MaterialEconomy then GG.MaterialEconomy.RevealUnit(launcherDefID,spGetUnitTeam(id)) end
     spSetUnitCloak(id, false)
     spSetUnitTooltip(id, 'Launcher — permanently exposed after launch; cannot cloak again')
     return true
