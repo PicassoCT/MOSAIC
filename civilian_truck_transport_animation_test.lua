@@ -259,6 +259,9 @@ do
     env.setHumanShieldCarrier=function() end
     env.dropLoot=function() end
     env.bagAlignment.remove=function() end
+    env.COB={MAX_SPEED=42}
+    env.SetUnitValue=function(key,value) assert(key==42 and value==0) end
+    env.Spring.SetUnitVelocity=function(id,x,y,z) assert(id==42 and x==0 and y==0 and z==0) end
     env.deathAnimation=function()
         assert(not w.helper:IsActive(),'death takes ownership after passenger cleanup')
         w.deathWrites=w.writes

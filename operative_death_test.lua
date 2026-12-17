@@ -20,6 +20,7 @@ for _,spec in ipairs(scripts) do
    boolHasPonyTail=true,
    math=setmetatable({random=function()return choice end},{__index=math}),
    doesUnitExistAlive=function()return true end,
+   ownsCivilianDisguise=function(owner,decoy) return owner==77 and decoy==88 end,
    Spring={DestroyUnit=function(id,selfd,reclaim)assert(id==88 and selfd and reclaim)end},
    releaseHumanShield=function()released=released+1 end,
    setHumanShieldActive=function(active)assert(not active)end,

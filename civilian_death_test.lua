@@ -139,3 +139,33 @@ for _,path in ipairs({'scripts/civilianscript.lua','scripts/civilianagentscript.
  assert(source:find("include('lib_civilian_death.lua')",1,true))
 end
 print('PASS: operative pelvis-root topology, seven death variations, inherited poses, bounded joints/motion, finite settling, floor contact and both civilian scripts')
+
+-- Stop both commanded motion and existing momentum before any cleanup or fall.
+for _,path in ipairs({'scripts/civilianscript.lua','scripts/civilianagentscript.lua'}) do
+ local f=assert(io.open(path));local source=f:read('*a');f:close()
+ local killed=assert(source:match('(function script.Killed%([^\n]*\n.-\nend)'))
+ for _,bomber in ipairs(path:find('agent') and {false,true} or {false}) do
+  local speed,velocity,animated,cooked=30,{2,0,3},false,false
+  local function stopped()
+   assert(speed==0 and velocity[1]==0 and velocity[2]==0 and velocity[3]==0,'death cleanup ran before motion stopped')
+  end
+  local env=setmetatable({script={},unitID=7,COB={MAX_SPEED=42},boolIsBomberMan=bomber,
+   SIG_ANIM=1,SIG_UP=2,SIG_LOW=4,SIG_COVER_WALK=8,SIG_BEHAVIOUR_STATE_MACHINE=16,
+   SIG_PISTOL=32,SIG_MOLOTOW=64,SIG_INTERNAL=128,SIG_STOP=256,SIG_PARADE=512,SIG_RPG=1024,
+   SIG_HUMAN_SHIELD=2048,SIG_TRANSPORT=4096,
+   SetUnitValue=function(key,v)assert(key==42 and v==0);speed=v end,
+   Spring={SetUnitVelocity=function(id,x,y,z)assert(id==7);velocity={x,y,z} end},
+   setSpeedEnv=function()error('clamped speed helper used for death')end,
+   passengerTransport={Stop=stopped},setHumanShieldCarrier=stopped,
+   gatheringParticipation={Stop=stopped},paradeParticipation={Stop=stopped},
+   SetSignalMask=function()end,Signal=function()end,dropLoot=stopped,
+   deathAnimation=function()stopped();animated=true end,
+   startCookingOff=function()stopped();cooked=true end,
+  },{__index=_G})
+  if setfenv then setfenv(assert(loadstring(killed)),env)()
+  else assert(load(killed,path,'t',env))()end
+  env.script.Killed(100,100)
+  assert(env.boolDying and animated~=bomber and cooked==bomber,'wrong death/cook-off branch')
+ end
+end
+print('PASS: both civilian death callbacks stop speed and velocity before cleanup, falls and bomber cook-off')
