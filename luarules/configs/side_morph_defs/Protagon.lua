@@ -1,5 +1,4 @@
 local helion = VFS.Include('luarules/configs/helion.lua')
-local economy = VFS.Include('luarules/configs/material_economy.lua')
 
 local protagonDefs = {
    	protagonsafehouse = {
@@ -56,7 +55,8 @@ local protagonDefs = {
 protagonDefs[helion.morphFrom] = {{
     into = helion.name,
     metal = helion.buildMoney,
-    energy = helion.buildMaterial * economy.protagonMaterialMultiplier,
+    -- The generated factory product pays the team's live military price.
+    energy = helion.buildMaterial,
     time = helion.buildTime,
     name = 'Helion Laser Airspace Blockade',
     text = 'Convert this military base into an uncloaked airspace defence. Starts with no intercepts; manufacture them afterward.',

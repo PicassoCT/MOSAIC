@@ -2,7 +2,15 @@ local M = {}
 function M.New(S, G, defs, names, policy)
     local api, producers, servers, counted = {}, {}, {}, {}
     local batches, completed = {}, {}
-    local lastFactors, lastSides, lastReasons, costDefs = {}, {}, {}, {}
+    local lastFactors, lastPrices, lastReasons, costDefs = {}, {}, {}, {}
+    local threatKnown = {}
+    local threatDefIDs = {[names.launcher.id]=true}
+    for name in pairs(policy.warheadNames) do
+        if names[name] then threatDefIDs[names[name].id]=true end
+    end
+    for _,team in ipairs(S.GetTeamList()) do
+        threatKnown[team]=S.GetTeamRulesParam(team,'strategic_threat_known')==1
+    end
     local lastBlockade
     local gaia = S.GetGaiaTeamID()
     local factions = {protagon=true, antagon=true}
@@ -25,8 +33,30 @@ function M.New(S, G, defs, names, policy)
             if names[name] and names[name].id==start then return faction end
         end
     end
-    function api.Restriction(team)
-        local side=api.Side(team)
+    -- Public announcements reach every opponent. A private sighting only
+    -- reaches the observing alliance. Losing sight never undoes discovery.
+    function api.RevealUnit(defID,owner,observerAlly)
+        if not threatDefIDs[defID] or not owner or owner==gaia then return end
+        local teams
+        if observerAlly==nil then
+            teams=S.GetTeamList()
+        else
+            teams=S.GetTeamList(observerAlly)
+            if not teams then return end
+        end
+        for _,team in ipairs(teams) do
+            if not threatKnown[team] and team~=owner and api.Side(team)=='protagon'
+                and not S.AreTeamsAllied(team,owner) then
+                threatKnown[team]=true
+                S.SetTeamRulesParam(team,'strategic_threat_known',1,{allied=true})
+            end
+        end
+    end
+    local function militaryMultiplier(team,side)
+        return side=='protagon' and not threatKnown[team] and policy.protagonMaterialMultiplier or 1
+    end
+    function api.Restriction(team,side)
+        side=side or api.Side(team)
         if side=='protagon' then
             if S.GetGameRulesParam('standoff_active')==1 or (G.GlobalGameState and G.GlobalGameState~='normal') then
                 return 'mobilization'
@@ -47,8 +77,12 @@ function M.New(S, G, defs, names, policy)
     end
     function api.MaterialCost(team, defID)
         local def = defs[defID]
-        return (def.energyCost or 0) * (api.Side(team)=='protagon' and policy.militaryNames[def.name]
-            and policy.protagonMaterialMultiplier or 1)
+        return (def.energyCost or 0) * (policy.militaryNames[def.name] and militaryMultiplier(team,api.Side(team)) or 1)
+    end
+    local function setCost(id,defID,team)
+        local cost=api.MaterialCost(team,defID)
+        S.SetUnitCosts(id,{energyCost=cost})
+        S.SetUnitRulesParam(id,'material_cost',cost,{allied=true})
     end
     function api.Remove(id)
         local team = counted[id]
@@ -63,8 +97,7 @@ function M.New(S, G, defs, names, policy)
         if defID==serverDef then servers[id]=true end
         if policy.militaryNames[def.name] then
             costDefs[id]=defID
-            S.SetUnitCosts(id,{energyCost=api.MaterialCost(team,defID)})
-            S.SetUnitRulesParam(id,'material_cost',api.MaterialCost(team,defID),{allied=true})
+            setCost(id,defID,team)
         end
         if base>0 then S.SetUnitResourcing(id,'ume',base*api.Factor(team)) end
         if products[defID] then
@@ -118,17 +151,24 @@ function M.New(S, G, defs, names, policy)
         end
         -- Re-evaluate the blockade every frame; native income must not leak on
         -- the engine's staggered slow-update tick when a crisis starts.
-        local factors,sides,reasons={},{},{}
+        local factors,prices,reasons={},{},{}
+        local pricesChanged=false
         for _,team in ipairs(S.GetTeamList()) do
-            reasons[team]=api.Restriction(team)
+            local side=api.Side(team)
+            reasons[team]=api.Restriction(team,side)
             factors[team]=incomeFactors[reasons[team]]
-            sides[team]=api.Side(team)
-            if lastFactors[team]~=factors[team] or lastSides[team]~=sides[team] or lastReasons[team]~=reasons[team] then
+            prices[team]=militaryMultiplier(team,side)
+            if lastPrices[team]~=prices[team] then
+                pricesChanged=true
+                S.SetTeamRulesParam(team,'military_material_multiplier',prices[team],{allied=true})
+                if G.morphHandler and G.morphHandler.RefreshMaterialPrices then
+                    G.morphHandler.RefreshMaterialPrices(team)
+                end
+            end
+            if lastFactors[team]~=factors[team] or lastReasons[team]~=reasons[team] then
                 S.SetTeamRulesParam(team,'material_income_factor',factors[team],{allied=true})
                 S.SetTeamRulesParam(team,'material_income_reason',reasons[team],{allied=true})
                 S.SetTeamRulesParam(team,'material_buy_return',api.BuyMaterialReturn(team),{allied=true})
-                S.SetTeamRulesParam(team,'military_material_multiplier',sides[team]=='protagon'
-                    and policy.protagonMaterialMultiplier or 1,{allied=true})
             end
         end
         for id,base in pairs(producers) do
@@ -137,15 +177,15 @@ function M.New(S, G, defs, names, policy)
                 S.SetUnitResourcing(id,'ume',base*(factors[team] or 1))
             end
         end
-        for id,defID in pairs(costDefs) do
-            local team=S.GetUnitTeam(id)
-            if alive(id) and lastSides[team]~=sides[team] then
-                local cost=api.MaterialCost(team,defID)
-                S.SetUnitCosts(id,{energyCost=cost})
-                S.SetUnitRulesParam(id,'material_cost',cost,{allied=true})
+        if pricesChanged then
+            for id,defID in pairs(costDefs) do
+                local team=S.GetUnitTeam(id)
+                if prices[team] and lastPrices[team]~=prices[team] and alive(id) then
+                    setCost(id,defID,team)
+                end
             end
         end
-        lastFactors,lastSides,lastReasons=factors,sides,reasons
+        lastFactors,lastPrices,lastReasons=factors,prices,reasons
         if frame%30~=0 then return end
         -- Complete, owned servers count toward the network, including captures.
         for id in pairs(servers) do

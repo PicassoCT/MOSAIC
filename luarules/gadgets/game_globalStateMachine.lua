@@ -110,6 +110,7 @@ local GameStateMachine = {
                             step > GameConfig.military.launcher.preLaunchLeakSteps then
                             echo("Launcher "..launcherID.." is over PreLaunchLeakSteps going to launchleak")
                             Spring.SetUnitAlwaysVisible(launcherID, true)
+                            if GG.MaterialEconomy then GG.MaterialEconomy.RevealUnit(spGetUnitDefID(launcherID),teamID) end
                             GG.GameStateMachine.Timer = frame
                             return GameConfig.game.states.launchLeak
                         end

@@ -257,6 +257,7 @@ end
 
 local unitBuildPic = {}
 local materialPolicy = VFS.Include("luarules/configs/material_economy.lua")
+local militaryMultiplier = 1
 local unitEnergyCost = {}
 local unitMetalCost = {}
 local unitGroup = {}
@@ -1251,9 +1252,11 @@ local function drawCell(cellRectID, usedZoom, cellColor, progress, highlightColo
 
 	-- price
 	if showPrice then
-		--doCircle(x, y, z, radius, sides)
-		font2:Print("\255\245\245\245" .. unitMetalCost[uDefID] .. "\n\255\255\255\000" .. (unitEnergyCost[uDefID] * (materialPolicy.militaryNames[UnitDefs[uDefID].name] and
-            (spGetTeamRulesParam(myTeamID, "military_material_multiplier") or 1) or 1)), cellRects[cellRectID][1] + cellPadding + (cellInnerSize * 0.05), cellRects[cellRectID][2] + cellPadding + (priceFontSize * 1.38), priceFontSize, "o")
+		local material = unitEnergyCost[uDefID]
+		if materialPolicy.militaryNames[UnitDefs[uDefID].name] then
+			material = math_floor(material * militaryMultiplier * 10 + 0.5) / 10
+		end
+		font2:Print("\255\245\245\245" .. unitMetalCost[uDefID] .. "\n\255\255\255\000" .. material, cellRects[cellRectID][1] + cellPadding + (cellInnerSize * 0.05), cellRects[cellRectID][2] + cellPadding + (priceFontSize * 1.38), priceFontSize, "o")
 	end
 
 	-- debug order value
@@ -1547,6 +1550,11 @@ function widget:DrawScreen()
 	else
 		local x, y, b, b2, b3 = spGetMouseState()
 		local now = os_clock()
+		local price = spGetTeamRulesParam(myTeamID, "military_material_multiplier") or 1
+		if price ~= militaryMultiplier then
+			militaryMultiplier = price
+			doUpdate = true
+		end
 		if doUpdate or (doUpdateClock and now >= doUpdateClock) then
 			if doUpdateClock and now >= doUpdateClock then
 				doUpdateClock = nil

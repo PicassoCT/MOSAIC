@@ -107,6 +107,8 @@ local function GetMorphingUnits()
   return morphUnits
 end
 
+local militaryNames = VFS.Include('luarules/configs/material_economy.lua').militaryNames
+local militaryMorphSources = {}
 local upgradeDefs = {} -- mapping between the auto generated units and the morph defs.
 local upgradeUnits = {} -- similar to morphUnits, all factories being upgraded at the moment. made global in Initialize()
 
@@ -158,6 +160,7 @@ local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
 local spGetAllUnits = Spring.GetAllUnits
 local spGetFullBuildQueue = Spring.GetFullBuildQueue
 local spGetTeamUnits = Spring.GetTeamUnits
+local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local spGetUnitBasePosition = Spring.GetUnitBasePosition
 local spGetUnitCmdDescs = Spring.GetUnitCmdDescs
 local spGetUnitCommands = Spring.GetUnitCommands
@@ -288,6 +291,10 @@ local function BuildMorphDef(udSrc, morphData)
             return
         end
         newData.upgradeUnit = upgradeDef.id
+        if militaryNames[upgradeName] then
+            militaryMorphSources[#militaryMorphSources+1] = udSrc.id
+            newData.militaryUpgrade = true
+        end
         upgradeDefs[newData.upgradeUnit] = newData
     end
 	isAMorphCmdID[newData.cmd] = true
@@ -365,8 +372,12 @@ local function GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, un
   if (morphDef.metal > 0) then
   	tt = tt .. CyanStr   .. 'metal: '  .. morphDef.metal    .. '\n'
   end
-  if (morphDef.energy > 0) then
-    tt = tt .. YellowStr .. 'energy: ' .. morphDef.energy   .. '\n'
+  local energy = morphDef.energy
+  if morphDef.militaryUpgrade and GG.MaterialEconomy then
+    energy = GG.MaterialEconomy.MaterialCost(teamID, morphDef.upgradeUnit)
+  end
+  if energy > 0 then
+    tt = tt .. YellowStr .. 'energy: ' .. energy .. '\n'
   end
   if (morphDef.tech > teamTech) or
      (morphDef.xp > unitXP) or
@@ -382,11 +393,11 @@ local function GetMorphToolTip(unitID, unitDefID, teamID, morphDef, teamTech, un
   return tt
 end
 
-local function UpdateMorphReqs(teamID)
+local function UpdateMorphReqs(teamID, teamUnits)
   local morphCmdDesc = {}
 
   local teamTech  = teamTechLevel[teamID] or 0
-  local teamUnits = spGetTeamUnits(teamID)
+  teamUnits = teamUnits or spGetTeamUnits(teamID)
   for n=1,#teamUnits do
     local unitID   = teamUnits[n]
     local unitXP   = spGetUnitExperience(unitID)
@@ -922,7 +933,8 @@ local function UpdateMorph(unitID, morphData)
   if GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(unitID) then return true end
   if spGetUnitTransporter(unitID) then return true end
 	
-  if (spUseUnitResource(unitID, morphData.def.resTable)) then
+  -- The factory already paid the live military price through its build queue.
+  if not morphData.def.militaryUpgrade and spUseUnitResource(unitID, morphData.def.resTable) then
     morphData.progress = morphData.progress + morphData.increment
   end
   if (morphData.progress >= 1.0) then
@@ -951,6 +963,11 @@ function gadget:Initialize()
   GG['morphHandler'].GetMorphingUnits = GetMorphingUnits
   GG['morphHandler'].IsAMorphCommand = IsAMorphCommand
   GG['morphHandler'].StopMorph = StopMorph
+  GG['morphHandler'].RefreshMaterialPrices = function(teamID)
+    if #militaryMorphSources > 0 then
+      UpdateMorphReqs(teamID, spGetTeamUnitsByDefs(teamID, militaryMorphSources))
+    end
+  end
 
   if (type(GG.UnitRanked)~="table") then GG.UnitRanked = {} end
   tableInsert(GG.UnitRanked, UnitRanked)

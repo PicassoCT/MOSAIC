@@ -9,8 +9,12 @@ The unit definition references `building_helion_normal.png`.
 ## Military-base prerequisite
 
 The Investigator cannot build Helion directly. Convert a military base through
-its morph menu: the conversion costs 3,000 money and 6,000 material and takes
-ninety seconds. It consumes the base and starts with an empty magazine. The
+its morph menu. Conversion takes ninety seconds and costs 3,000 money.
+Protagon pays 4,200 material (1.4×) until it discovers an enemy warhead or
+launcher. After discovery, the base rate of 3,000 material applies to all
+remaining work, including conversions in progress.
+
+The conversion consumes the base and starts with an empty magazine. The
 existing safehouse-to-military-base prerequisite remains in place. Prometheus
 follows this chain and reserves resources for the prerequisite base.
 

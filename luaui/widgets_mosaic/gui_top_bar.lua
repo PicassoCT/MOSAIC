@@ -1192,7 +1192,8 @@ end
 local function drawMaterialStatus(mx,my)
     local area=resbarArea.energy
     if not area then return end
-    local label,text,color=materialStatus(spGetTeamRulesParam(myTeamID,'material_income_reason'))
+    local label,text,color=materialStatus(spGetTeamRulesParam(myTeamID,'material_income_reason'),
+        spGetTeamRulesParam(myTeamID,'military_material_multiplier'))
     if not label then return end
     local bottom,top=area[2]-20*widgetScale,area[2]-2*widgetScale
     glColor(.035,.045,.04,.94)

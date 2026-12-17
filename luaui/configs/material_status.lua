@@ -1,17 +1,22 @@
 local policy=VFS.Include('luarules/configs/material_economy.lua')
 local descriptions={
-    unrestricted={'SUPPLY NORMAL','Protagon material income is normal. Escalation or a standoff doubles ordinary material income and unlocks emergency exchange prices. Military units cost twice the base material price.',{.65,1,.7,1}},
-    mobilization={'SUPPLY 200%: MOBILIZATION','Escalation has doubled Protagon ordinary material income. Money income is unchanged. Military units still cost twice the base material price.',{.45,1,.85,1}},
+    unrestricted={'SUPPLY NORMAL','Protagon material income is normal. Escalation or a standoff doubles ordinary material income and unlocks emergency exchange prices.',{.65,1,.7,1}},
+    mobilization={'SUPPLY 200%: MOBILIZATION','Escalation has doubled Protagon ordinary material income. Money income is unchanged.',{.45,1,.85,1}},
     normal={'SUPPLY NORMAL','Antagon material income is normal. Crisis reduces ordinary income to 10%; border guards or a standoff stop it entirely.',{.65,1,.7,1}},
     crisis={'SUPPLY 10%: CRISIS','Crisis has reduced Antagon ordinary material income to 10%. Money income is unchanged.',{1,.75,.3,1}},
     blockade={'SUPPLY 0%: BORDER BLOCKADE','Military border guards have stopped Antagon ordinary material income. Money income is unchanged.',{1,.4,.3,1}},
     standoff={'SUPPLY 0%: STANDOFF','The active standoff has stopped Antagon ordinary material income, even if the city phase is otherwise normal. Money income is unchanged.',{1,.4,.3,1}},
 }
-return function(reason)
+return function(reason,multiplier)
     local entry=descriptions[reason]
     if not entry then return end -- no private state available for the viewed team
     local text=entry[2]
     if reason=='mobilization' or reason=='unrestricted' then
+        if multiplier==1 then
+            text=text..'\nEnemy warhead or launcher discovered. Military units now cost the base material price.'
+        else
+            text=text..'\nMilitary units cost '..policy.protagonMaterialMultiplier..'x base material until an enemy warhead or launcher is discovered.'
+        end
         local t=policy.trade
         local receive=reason=='mobilization' and t.protagonEscalationReceive or t.receive
         text=text..'\n\nSafehouse: queue Buy material ('..t.spend..' money for '..receive..

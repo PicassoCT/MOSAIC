@@ -159,6 +159,7 @@ local function updateLocationData(frame)
                     data.pos = {x=x,y=y,z=z}
                     data.teamID = spGetUnitTeam(id)
                     data.defID = spGetUnitDefID(id)
+                    if GG.MaterialEconomy then GG.MaterialEconomy.RevealUnit(data.defID,data.teamID) end
                     anyAlive = true
                 end
             end
