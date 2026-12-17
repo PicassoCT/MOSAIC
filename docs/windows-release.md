@@ -102,7 +102,9 @@ Manual dispatch of **Windows release artifacts** builds the selected ref with an
 explicit expected game version. Disabling `portable` builds only the game archive.
 
 After uploading a candidate to a draft GitHub release, dispatch **Windows release
-smoke** on that same source commit with its `candidate_tag` and `expected_version`.
+smoke** with its `candidate_tag`, `expected_version` and exact `source_commit`.
+The workflow checks out that source, allowing verification workflow fixes without
+changing the packaged candidate.
 It downloads the portable archive (or its numbered parts), verifies the source
 commit and all payload checksums, and extracts into a fresh path with spaces.
 Native Windows checks execute bundled Java, the lobby command-line help and the
@@ -111,8 +113,10 @@ through the bundled unitsync library. Evidence is uploaded separately.
 Interactive lobby sign-in, joining a room, rendered gameplay and the GTX 1050 Ti
 performance capture still require their own runtime checks.
 
-Uploads are Actions artifacts with 14-day retention. The workflow has
-`contents: read`; it creates no release, tag or repository push. Publishing is a
+Uploads are Actions artifacts with 14-day retention. The packaging workflow has
+`contents: read`. The smoke job needs `contents: write` because GitHub hides draft
+releases from tokens without push access; it performs no release, tag or repository
+mutation. Publishing is a
 separate maintainer operation after reviewing the checksums and runtime evidence.
 
 ## Qualify the performance gate

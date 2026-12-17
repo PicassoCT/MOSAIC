@@ -6,6 +6,10 @@ on:
         description: 'Existing draft release tag containing the candidate assets'
         required: true
         type: string
+      source_commit:
+        description: 'Exact 40-character game source commit recorded in the candidate manifest'
+        required: true
+        type: string
       expected_version:
         description: 'Exact packaged version'
         required: true
@@ -14,10 +18,17 @@ permissions:
   contents: read
 jobs:
   native-windows:
+    # GitHub hides draft releases from tokens without repository push access.
+    # The job only downloads; publication remains a separate maintainer action.
+    permissions:
+      contents: write
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -34,13 +45,14 @@ jobs:
         shell: pwsh
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
-          python "$env:RUNNER_TEMP/mosaic-validation/tests/windows_portable_smoke.py" --downloads "$env:RUNNER_TEMP/candidate" --output "$env:RUNNER_TEMP/smoke-evidence" --version $env:EXPECTED_VERSION --commit $env:GITHUB_SHA
+          python "$env:RUNNER_TEMP/mosaic-validation/tests/windows_portable_smoke.py" --downloads "$env:RUNNER_TEMP/candidate" --output "$env:RUNNER_TEMP/smoke-evidence" --version $env:EXPECTED_VERSION --commit $env:SOURCE_COMMIT
       - name: Preserve verification report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-smoke-${{ github.sha }}
+          name: windows-smoke-${{ inputs.source_commit }}
           path: ${{ runner.temp }}/smoke-evidence/windows-smoke.json
           if-no-files-found: warn
           retention-days: 14
