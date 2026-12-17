@@ -182,7 +182,9 @@ do
     local found
     for _,m in pairs(morphs) do if m.into==w.names.helion.id then found=m end end
     assert(found and found.upgradeUnit==w.names.protagon_morph_armybase_helion.id)
-    assert(found.time==90 and found.metal==3000 and found.energy==6000)
+    -- Base material price; the team's live military multiplier is applied by
+    -- MaterialEconomy when the generated upgrade product is built.
+    assert(found.time==90 and found.metal==3000 and found.energy==3000)
     w.add(20,'armybase',2000,2000)
     w.button(20,'helion')
     assert(#w.units[20].queue==1 and w.units[20].queue[1].id==-found.upgradeUnit)
