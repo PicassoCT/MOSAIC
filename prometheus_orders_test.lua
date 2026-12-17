@@ -1361,3 +1361,29 @@ for _,side in ipairs({'protagon','antagon'}) do
     end
 end
 print('PASS Prometheus geographic construction orders: both factions prefer usable islands, diversify investment and avoid enemy starts')
+
+-- A wealthy undefeated team must actually request a second assembly through
+-- the real bridge, ahead of another income building once capacity grows.
+for _,scenario in ipairs({'wealthy','debt','lowMaterials'}) do
+    local w=established('protagon')
+    w.metal=39500;w.energy=18500
+    w.add(14,'propagandaserver',1,2600,500)
+    w.add(20,'protagonsafehouse',1,3100,500)
+    w.units[20].queue={{id=-1}}
+    if scenario=='debt' then w.rules.collateral_debt=10000 end
+    if scenario=='lowMaterials' then w.energy=7000 end
+    w.tick(5402)
+    assert(not w.has(1000+names.protagonassembly.id),'do not expand on a one-tick stockpile')
+    w.tick(6302)
+    w.units[20].queue={};w.orders={};w.tick(6392)
+    local order=w.has(1000+names.protagonassembly.id,20)
+    assert((order~=nil)==(scenario=='wealthy'),'second assembly eligibility: '..scenario)
+    if scenario=='wealthy' then
+        local report=table.concat(w.logs,'\n')
+        assert(report:find('production_tier=3',1,true) and report:find('assembly_limit=2',1,true))
+        assert(report:find('response_tier=0 opponent_victories=0',1,true),'growth must not require defeats')
+        assert(not w.has(1000+names.propagandaserver.id,20),'production bottleneck takes priority over another income server')
+    end
+    eq(w.server.gadget.commandAudit[1].rejected,0,'growth orders must pass the real command bridge')
+end
+print('PASS: funded undefeated AI expands real assembly production; debt and low materials block growth; diagnostic ceilings and income priority verified')
