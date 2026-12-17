@@ -6,6 +6,7 @@ if not gadgetHandler:IsSyncedCode() then return false end
 local config = VFS.Include('luarules/configs/civilian_vehicle_dynamics.lua')
 local carriers,payloads,dirty,parents,ownership,hijacks,builders = {},{},{},{},{},{},{}
 local capturable,boarding = {},{}
+local loadedPassengers = {}
 local warheads, walkingSpeed = {}, nil
 local gaia = Spring.GetGaiaTeamID()
 local private = {private=true}
@@ -160,13 +161,16 @@ function gadget:UnitCreated(id,def,team,builder)
 end
 function gadget:UnitLoaded(id,def,team,transport)
     if def == refugeePayloadDef then setRefugeeTruck(id, transport) end
+    loadedPassengers[id] = true
     parents[id]=transport;mark(transport)
 end
 function gadget:UnitUnloaded(id,def,team,transport)
     if def == refugeePayloadDef then setRefugeeTruck(id, nil) end
+    loadedPassengers[id] = nil
     parents[id]=nil;mark(transport)
 end
 function gadget:UnitDestroyed(id)
+    loadedPassengers[id] = nil
     local payload = refugeeByTruck[id]
     if payload then
         refugeeByTruck[id] = nil
@@ -183,7 +187,23 @@ end
 function gadget:UnitGiven(id,def,newTeam)
     if capturable[def] then ownership[id]=newTeam end
 end
+-- A boarding callback can run inside another unit script. Start passenger
+-- animation in its own unit context once attachment has settled.
+local function wakePassengers()
+    local pending = loadedPassengers
+    loadedPassengers = {}
+    for _,id in ipairs(sorted(pending)) do
+        if alive(id) and spGetUnitTransporter(id) then
+            local env = Spring.UnitScript.GetScriptEnv(id)
+            if env and env.onCivilianBoarded then
+                Spring.UnitScript.CallAsUnit(id,env.onCivilianBoarded)
+            end
+        end
+    end
+end
+
 function gadget:GameFrame()
+    if next(loadedPassengers) then wakePassengers() end
     if next(detachedLoads) then removeDetachedLoads() end
     if not next(boarding) and not next(hijacks) and not next(ownership) and not next(dirty) then return end
     -- Never transfer units or run boarding callbacks inside CommandFallback,

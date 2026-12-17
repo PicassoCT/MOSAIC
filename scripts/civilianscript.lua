@@ -248,11 +248,18 @@ passengerTransport = include("lib_civilian_transport.lua")(unitID, {
     end,
 })
 
+function onCivilianBoarded()
+    if not boolDying then StartThread(civilianTransportLoop) end
+end
+
 function civilianTransportLoop()
     Signal(SIG_TRANSPORT)
     SetSignalMask(SIG_TRANSPORT)
     while not boolDying do
-        passengerTransport:Update(spGetGameFrame())
+        -- One final update restores the pose after detachment. Keep polling
+        -- while carried even if another pose temporarily takes ownership.
+        if not passengerTransport:Update(spGetGameFrame()) and
+            not Spring.GetUnitTransporter(unitID) then return end
         Sleep(100)
     end
 end
@@ -509,7 +516,7 @@ function script.Create()
     StartThread(headAnimationLoop)
     StartThread(speedControl)
     StartThread(noCapesControl, LowArm1, LowArm2)
-    StartThread(civilianTransportLoop)
+    if Spring.GetUnitTransporter(unitID) then onCivilianBoarded() end
   
     orgHousePosTable = sharedComputationResult("orgHousePosTable",
                                                computeOrgHouseTable, UnitDefs,
