@@ -15,7 +15,7 @@ on:
       - .github/actions/external-tests/**
       - '.github/workflows/prometheus-orders.yml'
   push:
-    branches: ['feat/prometheus-strategic-play-*']
+    branches: ['master', 'feat/prometheus-strategic-play-*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,7 +49,7 @@ jobs:
           python -c "from pathlib import Path; from lupa.lua51 import LuaRuntime;
           [LuaRuntime().execute(Path(p).read_text(encoding='utf-8')) for p in
           ['tests/prometheus_startup_test.lua','tests/prometheus_orders_test.lua',
-          'tests/prometheus_expansion_test.lua',
+          'tests/prometheus_expansion_test.lua','tests/prometheus_production_capacity_test.lua',
           'tests/prometheus_ew_factories_test.lua','tests/prometheus_adaptation_test.lua',
           'tests/prometheus_betrayal_test.lua','tests/civilian_dialogue_test.lua',
           'tests/civic_objectives_test.lua',

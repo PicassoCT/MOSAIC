@@ -1,9 +1,10 @@
 -- Engagement learning uses our own combat losses and recently observed enemy
 -- casualties. It never reads a hidden enemy roster or grants free resources.
+local mathMax,mathMin,mathFloor=math.max,math.min,math.floor
 return function(teamID, gaia, baseCaps)
     local self={tier=0,opponentVictories=0,won=0,drawn=0,mode='balanced',visible=0,material=0}
     local observed,hits,conflicts={},{},{}
-    local function value(def) return math.max(100,def and def.metalCost or 100) end
+    local function value(def) return mathMax(100,def and def.metalCost or 100) end
     local function relevant(def)
         return def and (#(def.weapons or {})>0 or def.name:find('operative')
             or def.name:find('safehouse') or def.name:find('assembly') or def.name=='propagandaserver')
@@ -75,7 +76,7 @@ return function(teamID, gaia, baseCaps)
                 local result='draw'
                 if c.lost>c.won*1.1 then
                     self.opponentVictories=self.opponentVictories+1
-                    self.tier=math.min(6,self.tier+1)
+                    self.tier=mathMin(6,self.tier+1)
                     result='opponent victory'
                 elseif c.won>c.lost*1.1 then self.won=self.won+1;result='AI victory'
                 else self.drawn=self.drawn+1 end
@@ -86,11 +87,12 @@ return function(teamID, gaia, baseCaps)
         end
         for id,hit in pairs(hits) do if frame-hit.frame>900 then hits[id]=nil end end
     end
-    function self.Caps()
-        local t=self.tier
-        return {servers=baseCaps.servers+math.min(3,t),operatives=baseCaps.operatives+math.floor(t/2),
-            assets=baseCaps.assets+math.floor(t/3),scouts=baseCaps.scouts+math.floor(t/3),
-            combat=baseCaps.combat+t*3,agents=baseCaps.agents+math.floor(t/3)}
+    function self.Caps(productionTier)
+        local t=mathMax(self.tier,mathMin(6,productionTier or 0))
+        return {tier=t,assemblies=1+mathFloor(t/3),counterPerType=2+mathFloor(t/2),
+            rosterPerType=3+mathFloor(t/2),servers=baseCaps.servers+mathMin(3,t),operatives=baseCaps.operatives+mathFloor(t/2),
+            assets=baseCaps.assets+mathFloor(t/3),scouts=baseCaps.scouts+mathFloor(t/3),
+            combat=baseCaps.combat+t*3,agents=baseCaps.agents+mathFloor(t/3)}
     end
     return self
 end

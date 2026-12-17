@@ -24,6 +24,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local spGetTeamRulesParam=Spring.GetTeamRulesParam
     local caution=VFS.Include("luarules/gadgets/prometheus/unit_caution.lua")(allyTeamID)
     local adaptation=VFS.Include("luarules/gadgets/prometheus/adaptation.lua")(teamID,gaia,caps)
+    local productionCapacity=VFS.Include("luarules/gadgets/prometheus/production_capacity.lua")()
     local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side)
     local objectivePolicy=VFS.Include("luarules/configs/prometheus/objectives.lua")
     local launchProgram=VFS.Include("luarules/gadgets/prometheus/launch_program.lua")(side,objectivePolicy)
@@ -608,9 +609,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if side=="antagon" then diagnostics.smuggling="waiting: collateral debt" end
             diagnostics.economyBlocker="waiting: collateral debt"
         end
-        local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,adaptation.tier))
-        local wantedUpgrade=launchProgram.Upgrade(count,frame) or count("propagandaserver")<desiredServers and "propagandaserver"
-            or (count(assembly)<1+math.floor(adaptation.tier/3) and count("propagandaserver")>=2 and assembly or nil)
+        local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,caps.tier))
+        local wantsAssembly=count(assembly)<caps.assemblies and count("propagandaserver")>=2
+        local wantedUpgrade=launchProgram.Upgrade(count,frame)
+            or (wantsAssembly and count(assembly)>=1 and assembly or nil)
+            or count("propagandaserver")<desiredServers and "propagandaserver"
+            or (wantsAssembly and assembly or nil)
             or (wantsAirspaceDefense() and count(helionPolicy.morphFrom)==0 and helionPolicy.morphFrom or nil)
         -- Keep one active recruitment hub while another converts. Upgrades
         -- require separate city buildings, not stacking everything at home.
@@ -692,6 +696,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             local def=UnitDefNames[p.target]
             if def and mobile(def) and not specialistNames[p.target] and #(def.weapons or {})>0 then combatCount=combatCount+1 end
         end
+        diagnostics.combatCount=combatCount
+        diagnostics.productionCapped=combatCount>=caps.combat or count(operative)>=caps.operatives
+            or count("operativeasset")>=caps.assets or count("air_copter_scoutlett")>=caps.scouts
+            or count("civilianagent")>=caps.agents
         -- Bank the next economy step before optional replacements consume
         -- it. Otherwise one income server can be trapped funding small losses
         -- forever, without ever affording the next 2,000-metal safehouse.
@@ -720,8 +728,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if t.def.canFly then airborne=airborne+1 end
             if (t.def.metalCost or 0)>2000 then armored=armored+1 end
         end
+        diagnostics.productionBusy=false
         for _,id in ipairs(owned) do
             local def=definition(id)
+            if def.name==assembly and ready[id] and not diagnostics.productionBusy then
+                diagnostics.productionBusy=busy(id)
+            end
             if debt<=0 and available(id) and def.isFactory and not busy(id) then
                 local choices={}
                 -- Keep essential builders/scouting, then counter observed forces
@@ -737,7 +749,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
                 if combatCount<caps.combat and count("propagandaserver")>=1 then
                     for _,name in ipairs(counters[adaptation.mode]) do
-                        if count(name)<2+math.floor(adaptation.tier/2) then choices[#choices+1]=name end
+                        if count(name)<caps.counterPerType then choices[#choices+1]=name end
                     end
                 end
                 if count(operative)<caps.operatives then choices[#choices+1]=operative end
@@ -749,7 +761,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         or {"ground_walker_mg","ground_truck_mg","air_copter_mg","air_copter_antiarmor"}
                     if armored>0 then table.insert(roster,1,"air_copter_antiarmor") end
                     if airborne>0 then table.insert(roster,1,"ground_truck_rocket") end
-                    for _,name in ipairs(roster) do if count(name)<3+math.floor(adaptation.tier/2) then choices[#choices+1]=name end end
+                    for _,name in ipairs(roster) do if count(name)<caps.rosterPerType then choices[#choices+1]=name end end
                 end
                 local materialShortfall=budgetE<reserveEnergy
                 for _,name in ipairs(choices) do
@@ -1033,7 +1045,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         reviewWalkers()
         adaptation.Observe(targets,home,frame,ew.active)
         adaptation.Update(frame)
-        caps=adaptation.Caps()
+        productionCapacity.Update(frame,{metal=budgetM,energy=budgetE,debt=debt,
+            reserveMetal=diagnostics.reserveMetal,reserveEnergy=diagnostics.reserveEnergy,
+            servers=count('propagandaserver'),assemblies=count(assembly),
+            busy=diagnostics.productionBusy,capped=diagnostics.productionCapped,
+            strategicThreat=(diagnostics.productionLeads or 0)>0})
+        caps=adaptation.Caps(productionCapacity.tier)
         security.Prepare(securityContext())
         local priority=economy()
         local emergency=(ew.active or side=="protagon") and homeThreatened()
@@ -1064,6 +1081,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 ..(diagnostics.smuggling and "; smuggling="..diagnostics.smuggling or "")
                 .."; security="..security.status
                 .."; electronic warfare="..ew.status
+                .."; production_tier="..caps.tier.." growth_reason="..(adaptation.tier>productionCapacity.tier and "combat response" or productionCapacity.reason)
+                .." assembly_limit="..caps.assemblies.." combat_limit="..caps.combat
+                .." combat_units="..(diagnostics.combatCount or 0)
+                .." producers_busy="..tostring(diagnostics.productionBusy)
+                .." roster_limited="..tostring(diagnostics.productionCapped)
                 .."; response_tier="..adaptation.tier.." opponent_victories="..adaptation.opponentVictories
                 .." counter="..adaptation.mode.." visible_enemies="..adaptation.visible.." visible_material="..adaptation.material
                 .." metal="..math.floor(Spring.GetTeamResources(teamID,"metal") or 0)
