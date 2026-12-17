@@ -103,11 +103,12 @@ explicit expected game version. Disabling `portable` builds only the game archiv
 
 After uploading a candidate to a draft GitHub release, dispatch **Windows release
 smoke** with its `candidate_tag`, `expected_version` and exact `source_commit`.
-The workflow checks out that source, allowing verification workflow fixes without
-changing the packaged candidate.
+The workflow uses its own pinned test revision and checks the downloaded
+manifest against `source_commit`, allowing test fixes without changing the
+packaged candidate.
 It downloads the portable archive (or its numbered parts), verifies the source
 commit and all payload checksums, and extracts into a fresh path with spaces.
-Native Windows checks execute bundled Java, the lobby command-line help and the
+Native Windows checks execute bundled Java, the lobby argument parser and the
 headless engine, then verify game/map discovery and data-directory isolation
 through the bundled unitsync library. Evidence is uploaded separately.
 Interactive lobby sign-in, joining a room, rendered gameplay and the GTX 1050 Ti
