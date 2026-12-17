@@ -5,6 +5,8 @@ uniform vec2 regionOffset; // fixed per match; weather has no time input
 uniform float aspect;
 uniform sampler2D surveyTex;
 uniform int hasSurvey;
+uniform sampler2D arrivalCloud;
+uniform int hasCloud;
 
 float clamp01(float x) { return clamp(x, 0.0, 1.0); }
 vec4 lattice(vec2 p) {
@@ -368,7 +370,7 @@ vec3 orbitalEarth(vec2 screen) {
     return displayColor(scene * 0.90);
 }
 
-vec3 passingClouds(vec2 screen) {
+vec3 fallbackClouds(vec2 screen) {
     // The camera advances through a frozen volume. No animated noise offsets
     // or weather morphs: scale alone changes as the optical path approaches.
     float scale = exp2(mix(1.0, -0.75, cloudDescent));
@@ -381,19 +383,97 @@ vec3 passingClouds(vec2 screen) {
     return displayColor(color);
 }
 
-void main() {
-    vec2 screen = (gl_TexCoord[0].st - 0.5) * vec2(aspect, 1.0);
-    float cloudScene = smoothstep(0.25, 0.40, cloudDescent);
-    vec3 scene;
-    if (cloudScene >= 1.0) {
-        scene = passingClouds(screen);
-    } else {
-        scene = orbitalEarth(screen);
-        if (cloudScene > 0.0) scene = mix(scene, passingClouds(screen), cloudScene);
+// 96 slices packed in 12 columns. Clamp inside each tile, including the
+// last half texel, so adjacent slices never bleed through the filter.
+vec2 atlasUV(vec2 pixel, float slice) {
+    return (pixel + vec2(mod(slice, 12.0), floor(slice / 12.0))
+        * vec2(128.0, 96.0)) / vec2(1536.0, 768.0);
+}
+vec3 cumulus(vec3 p) {
+    vec3 voxel = clamp(p * 64.0 + vec3(64.0, 48.0, 0.0),
+                       vec3(0.0), vec3(127.0, 95.0, 95.0));
+    vec2 pixel = voxel.xy + 0.5;
+    float slice = floor(voxel.z);
+    return mix(textureLod(arrivalCloud, atlasUV(pixel, slice), 0.0).rgb,
+               textureLod(arrivalCloud, atlasUV(pixel, min(95.0,slice+1.0)), 0.0).rgb,
+               fract(voxel.z));
+}
+
+vec3 sunlitPass(vec2 screen, vec3 behind) {
+    float t = cloudDescent;
+    float dive = smoothstep(.40,.73,t);
+    vec2 seed = vec2(noise(regionOffset),noise(regionOffset.yx + 5.3)) - .5;
+    // The eye descends through a gap between the high western crown and
+    // the low near bank. Only the virtual eye moves.
+    vec3 eye = vec3(.09 - .16*t, .10 - .11*t - .235*dive,
+                    -.94 + .82*t + 1.05*dive);
+    eye.xy += seed * vec2(.15,.09);
+    vec3 ray = vec3(screen * .78, 1.);
+    float start = max(.08,eye.z);
+    float dz = min(1.34-start, 1.1) / 56.;
+    float jitter = .35 + .30 * lattice(floor(gl_FragCoord.xy)).x;
+    float forward = max(0.,dot(normalize(ray),vec3(.943,.225,.245)));
+    vec3 light = vec3(0.);
+    float clear = 1.;
+    for (int i=0; i<56; ++i) {
+        float z = start + (float(i)+jitter)*dz;
+        vec3 p = eye + ray*(z-eye.z);
+        if (abs(p.x) >= .99 || abs(p.y) >= .74) continue;
+        vec3 v = cumulus(p);
+        if (v.r < .30) continue;
+        float edge = v.r + .105*(volumeNoise(p*54.)-.5)
+                         + .052*(volumeNoise(p*121.)-.5);
+        float density = smoothstep(.36,.60,edge);
+        float opacity = 1.-exp(-density * dz * 43.);
+        // Low direct sun, apricot light scattered through folds, blue sky fill.
+        float beam = pow(v.g,5.) * (.92+1.6*pow(forward,6.));
+        vec3 color = vec3(.028,.031,.061) + vec3(.085,.094,.132)*v.b
+                   + vec3(.485,.19,.068)*v.g*v.g + vec3(1.,.61,.26)*beam;
+        light += clear * opacity * color;
+        clear *= 1.-opacity;
+        if (clear < .009) break;
     }
-    // This alpha is the compositor's projection cover, not planetary clouds.
-    // Preserve its fully opaque handoff until the shared compositor advances.
-    float cover = smoothstep(0.23, 0.39, cloudDescent)
-                * (1.0 - smoothstep(0.55, 0.98, cloudDescent));
-    gl_FragColor = vec4(scene, cover);
+    vec3 air = mix(vec3(.48,.35,.32),vec3(.105,.156,.29),smoothstep(-.4,.48,screen.y));
+    air += vec3(.76,.44,.19)*pow(forward,9.);
+    vec3 background = mix(behind,displayColor(air),smoothstep(.08,.38,t));
+    return mix(displayColor(light/max(.001,1.-clear)),background,clear);
+}
+
+void main() {
+    vec2 screen = (gl_TexCoord[0].st - .5) * vec2(aspect,1.);
+    float t = cloudDescent;
+    if (t <= 0.) {
+        gl_FragColor = vec4(orbitalEarth(screen),0.);
+        return;
+    }
+    vec3 scene = vec3(0.);
+    if (t < .605) {
+        vec3 district = t < .38 ? orbitalEarth(screen) : vec3(0.);
+        vec3 clouds = hasCloud != 0 ? sunlitPass(screen,district) : fallbackClouds(screen);
+        // The first billows inherit the survey's dusty amber. Let sky blue
+        // enter the shadows gradually, keeping the sunlit crown at full color.
+        float daylight = smoothstep(.015,.36,t);
+        float value = dot(clouds,vec3(.2126,.7152,.0722));
+        vec3 dust = value*vec3(1.055,.978,.835);
+        vec3 approach = mix(dust,clouds,.22+.78*daylight);
+        scene = mix(district,approach*(.79+.21*daylight),smoothstep(0.,.18,t));
+    }
+    // A cold underside gives way to a single parting veil. No secondary
+    // fire layer or smoke columns are drawn over the captured game.
+    float part = smoothstep(.69,.98,t);
+    vec2 p = screen / (1. + part*.8);
+    float mist = fbm(p*3.8 + regionOffset + vec2(.12*t,.29*t));
+    float folds = fbm(p*8. + mist*1.6 + regionOffset.yx);
+    float haze = mist*.68 + folds*.32;
+    vec3 smog = mix(vec3(.065,.071,.085),vec3(.36,.365,.37),haze);
+    // As the eye enters the bank, attenuate the direct beam before its
+    // last lit samples disappear. Diffuse light cools through pearl grey.
+    float inside = smoothstep(.475,.605,t);
+    float shadow = smoothstep(.47,.765,t);
+    vec3 pearl = vec3(.79,.715,.65) + (haze-.5)*.24;
+    vec3 underside = mix(pearl,smog,shadow);
+    scene = mix(scene,underside,inside);
+    float radius = length(screen/vec2(aspect,1.)) + (haze-.5)*.51;
+    float cover = smoothstep(.20,.38,t) * smoothstep(-.22,.25,radius-mix(-.42,1.22,part));
+    gl_FragColor = vec4(scene,cover);
 }

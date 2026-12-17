@@ -106,12 +106,15 @@ void main() {
     // rotation. CopyToTexture is an unflipped OpenGL framebuffer copy; every
     // renderer pass supplies explicit bottom-left UVs to avoid TexRect defaults.
     vec3 live = texture2D(liveTex, uv).rgb;
-    float grade = 1.0 - smoothstep(0.78, 0.98, descent);
-    float luma = dot(live, vec3(0.299, 0.587, 0.114));
-    vec3 muted = mix(live, vec3(luma), 0.24);
-    vec3 amber = muted * vec3(1.08, 0.92, 0.68);
-    amber += vec3(0.025, 0.017, 0.007) * (1.0 - luma);
-    live = mix(live, clamp(amber, 0.0, 1.0), grade);
+    // The parting veil filters the map's own colors. Cool the shadows
+    // slightly in the same grey as the smog, then restore full saturation.
+    if (descent > .69 && descent < .98 && hasLive != 0) {
+        float luma = dot(live, vec3(.2126, .7152, .0722));
+        float mist = 1.0 - smoothstep(.73, .98, descent);
+        vec3 filtered = mix(vec3(luma),live,.38);
+        filtered = mix(filtered,vec3(.207,.214,.228),.18);
+        live = mix(live,filtered,mist);
+    }
 
     // Native-resolution texels and a complete grade/overlay release make the
     // final image identical to the captured game framebuffer, including edges.
@@ -127,7 +130,7 @@ void main() {
         }
     }
     float reveal = smoothstep(0.43, 0.98, descent) * (1.0 - orbit.a) * float(hasLive);
-    // A 12 Hz cloud cache can trail this display-rate frame. Release its last
+    // A 30 Hz cloud cache can trail this display-rate frame. Release its last
     // residual alpha too, so .98..1 remains exact even between cloud refreshes.
     if (descent >= 0.98) reveal = float(hasLive);
     vec3 scene = mix(orbit.rgb, live, reveal);

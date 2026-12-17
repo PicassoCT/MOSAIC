@@ -4,7 +4,7 @@ local M = {}
 M.configKey = "MosaicOrbitalArrivalHandoff"
 M.phaseKey = "MosaicOrbitalArrivalPhase"
 M.artSeconds, M.fadeSeconds = 3, 1.25
-M.blendSeconds, M.stepSeconds, M.revealSeconds = 0.5, 0.5, 0.9
+M.blendSeconds, M.stepSeconds, M.revealSeconds = 0.5, 0.5, 2.3
 M.maxBlendFrameSeconds = 0.05 -- preserve the handover through slow startup draws
 M.latestStartFrame = 300 -- late LuaUI initialization is OK; mid-game reloads are not
 M.holdDescent = 0.16
@@ -133,7 +133,7 @@ function M.snapDescent(x)
   return snapStops[stage], stage
 end
 function M.cloudDescent(x)
-  if x >= 1 then return 1 end -- preserve an exact terminal state despite 0.9 rounding
+  if x >= 1 then return 1 end -- preserve an exact terminal state despite duration rounding
   return M.clamp((M.clamp(x) * M.descentSeconds - M.revealStart) / M.revealSeconds)
 end
 
@@ -293,7 +293,9 @@ end
 
 function M.newRenderer()
   local r = {uniforms = {}, regionOffset = {M.regionOffset()}}
+  local atlas = ":lc:luaui/widgets_mosaic/images/arrival_cloud.png"
   function r:destroy()
+    if self.cloudAtlas then gl.DeleteTexture(atlas); self.cloudAtlas = nil end
     if self.earth then gl.DeleteShader(self.earth); self.earth = nil end
     if self.composite then gl.DeleteShader(self.composite); self.composite = nil end
     if self.survey then gl.DeleteShader(self.survey); self.survey = nil end
@@ -307,7 +309,7 @@ function M.newRenderer()
   ]]
   r.earth = gl.CreateShader({vertex = vertex,
     fragment = VFS.LoadFile("luaui/widgets_mosaic/shaders/orbital_arrival_earth.frag"),
-    uniformInt = {surveyTex = 0}})
+    uniformInt = {surveyTex = 0, arrivalCloud = 1}})
   r.composite = gl.CreateShader({vertex = vertex,
     fragment = VFS.LoadFile("luaui/widgets_mosaic/shaders/orbital_arrival_composite.frag"),
     uniformInt = {orbitTex = 0, artworkTex = 1, liveTex = 2}})
@@ -315,7 +317,7 @@ function M.newRenderer()
     Spring.Echo("[MOSAIC arrival] Shader unavailable: " .. (gl.GetShaderLog() or ""))
     r:destroy(); return
   end
-  for _, name in ipairs({"descent", "cloudDescent", "regionOffset", "aspect", "hasSurvey"}) do
+  for _, name in ipairs({"descent", "cloudDescent", "regionOffset", "aspect", "hasSurvey", "hasCloud"}) do
     r.uniforms[name] = gl.GetUniformLocation(r.earth, name)
   end
   for _, name in ipairs({"descent", "fade", "hasArtwork", "hasLive", "artScale"}) do
@@ -383,6 +385,9 @@ function M.newRenderer()
     local visualDescent, stage = M.snapDescent(descent)
     local cloudDescent = M.cloudDescent(descent)
     local factor = math.min(1, M.maxRenderWidth / width, M.maxRenderHeight / height)
+    -- Keep the survey at its original resolution. The moving volume uses
+    -- at most 960x540, with the live framebuffer still sampled at native size.
+    if cloudDescent > 0 then factor = math.min(factor, 960 / width, 540 / height) end
     local rw = math.max(1, math.floor(width * factor))
     local rh = math.max(1, math.floor(height * factor))
     if rw ~= self.width or rh ~= self.height then
@@ -402,13 +407,13 @@ function M.newRenderer()
     end
     -- Earth and its cloud pattern are stationary at this distance: render
     -- each high-resolution snapshot only once, including the artwork blend.
-    -- The cloud descent alone changes continuously, at a bounded 12 Hz.
+    -- The cloud descent alone changes continuously, at a bounded 30 Hz.
     -- Cuts, resize, age resets and the first/final cloud frames invalidate
     -- immediately. Composite artwork and the clean live image every frame.
     local aspect = width / height
     local rerender = self.lastAge == nil or age < self.lastDrawAge
       or (cloudDescent > 0 and cloudDescent ~= self.lastCloudDescent
-        and (age - self.lastAge) >= (1 / 12))
+        and (age - self.lastAge) >= (1 / 30 - 1e-7))
       or self.lastAspect ~= aspect
       or self.lastStage ~= stage
       or (cloudDescent > 0 and self.lastCloudDescent == 0)
@@ -420,7 +425,13 @@ function M.newRenderer()
       gl.Clear(0, 0, 0, 0)
       gl.Blending(false)
       if self.surveyTexture then gl.Texture(0, self.surveyTexture) end
+      local useCloud = cloudDescent > 0 and cloudDescent < 0.605
+      if useCloud then
+        useCloud = gl.Texture(1, atlas)
+        self.cloudAtlas = self.cloudAtlas or useCloud
+      end
       gl.UseShader(self.earth)
+      gl.UniformInt(self.uniforms.hasCloud, useCloud and 1 or 0)
       gl.UniformInt(self.uniforms.hasSurvey, self.surveyTexture and 1 or 0)
       gl.Uniform(self.uniforms.descent, visualDescent)
       gl.Uniform(self.uniforms.cloudDescent, cloudDescent)
@@ -430,6 +441,7 @@ function M.newRenderer()
       gl.TexRect(-1, -1, 1, 1, 0, 0, 1, 1)
       gl.UseShader(0)
       gl.Texture(0, false)
+      gl.Texture(1, false)
       gl.Blending(true)
       gl.PopMatrix()
       gl.MatrixMode(GL.PROJECTION); gl.PopMatrix()

@@ -14,7 +14,7 @@ local holotableDraws, handoverReported = 0, false
 local savedEdges = {}
 local finished = false
 
-local function finish()
+local function finish(shuttingDown)
   if finished then return end
   finished = true
   if modal then modal.active = false end
@@ -34,6 +34,8 @@ local function finish()
   WG.MosaicArrivalFinished = true
   Spring.Echo("[MOSAIC arrival] finished; released live map (started=" ..
       tostring(started) .. ")")
+  -- Unregister draw and input call-ins as well as releasing GPU resources.
+  if not shuttingDown then widgetHandler:RemoveWidget(widget) end
 end
 
 function widget:Initialize()
@@ -44,12 +46,12 @@ function widget:Initialize()
   end
   -- Arm the screen-covering overlay NOW, but defer expensive shader creation
   -- until the game frame counter actually starts advancing.
-  modal = {active = true, skip = finish}
+  modal = {active = true, skip = function() finish() end}
   WG.MosaicArrival = modal
   Spring.Echo("[MOSAIC arrival] armed; holding loading artwork until gameframe > 0")
 end
 
-function widget:Shutdown() finish() end
+function widget:Shutdown() finish(true) end
 
 local function readArtwork()
   -- LuaUI can initialize before LuaIntro displays its final slide. Follow

@@ -15,7 +15,7 @@ It never changes the game camera, simulation speed, pause state, or sun angle.
 | Snapshot 2: region and destination acquisition | 1.00–1.50 seconds |
 | Snapshot 3: city fabric and map geography | 1.50–2.00 seconds |
 | Snapshot 4: district and the same selected footprint | 2.00–2.50 seconds |
-| Cloud passage and live map reveal | 2.50–3.40 seconds |
+| Cloud passage and live map reveal | 2.50–4.80 seconds |
 
 Each snapshot holds its scale for half a second. The presentation clock lands
 on every snapshot boundary in an actual draw; display-frame rounding or a slow
@@ -26,16 +26,32 @@ after the initial game-frame trigger, including while simulation is paused.
 The opening fills most of the screen with Earth and a curved atmospheric limb.
 The four optical stops are `0`, `0.30`, `0.64`, and `1`, expanding the apparent
 planet diameter by about 9.7 times around the same surface point. A fixed local
-**noon** sun illuminates every stage. The sickly golden treatment comes from
+**noon** sun illuminates the four orbital snapshots. The sickly golden treatment comes from
 polluted amber light, grey cloud interiors, industrial aerosol, subdued ground
 colors, and dark water. It does not imply a sunrise or elapsed game time.
 
-Clouds use bounded integration through a density volume, replacing the former
+Orbital clouds use bounded integration through a density volume, replacing the former
 height sheet with gradient-lit wrinkles. Extinction and overhead-light density
 samples give the billows internal shading. Regional fronts, detached cloud
 banks, thin cirrus, haze, and seeded smoke/ash/dust incidents remain separate
-layers. None receives an elapsed-time or wind offset. The cloud passage changes
-viewing scale through a frozen field; weather does not race over the ground.
+layers. None receives an elapsed-time or wind offset.
+
+## Golden hour and the smog reveal
+
+After the district hold, a virtual eye travels through a separate cumulus
+volume in 56 steps per ray. Its light comes from 13 degrees above the horizon.
+The match seed shifts the flight path slightly. The approaching cloud inherits the amber survey
+colors before the golden highlights and blue shadows emerge. The district's existing fires
+and smoke show briefly through openings, then disappear with the ground image.
+Pearl-grey light fades into a single layer of cool smog that parts
+from the centre out. No incident effects are added to the live capture.
+
+Run `python3 tools/bake_arrival_cloud.py` from the game root with NumPy, SciPy
+and Pillow to regenerate `luaui/widgets_mosaic/images/arrival_cloud.png`.
+The packed slices store the cloud boundary, direct transmission and sky
+visibility. The renderer interpolates between slices and adds fine erosion.
+The original procedural transit remains available if the atlas cannot bind.
+The game itself needs no Python dependencies.
 
 ## Ground imagery and continuity
 
@@ -110,8 +126,8 @@ Planetary optical descent and cloud transit are separate shader values. The
 fourth snapshot cannot accidentally reveal the live scene. At cloud descent
 `0.42–0.55`, the cloud image fully covers the transition. The display-rate
 compositor waits until the cached cloud pass has reached the covered scene
-before exposing the clean live capture. Thinning clouds then reveal it at its
-native screen scale, with a restrained amber grade that vanishes before release.
+before exposing the clean live capture. Thinning smog then reveals it at its
+native screen scale, with saturation returning gradually as the cool haze clears.
 There is no additional three-times zoom of the live image.
 
 The widget captures before interface drawing and reuses that clean texture in
@@ -135,14 +151,15 @@ The engine interface is temporarily hidden and edge scrolling is disabled via
 runtime-only settings. Escape returns control immediately. Completion, shutdown,
 shader failure and texture-allocation failure restore prior interface and edge
 settings; an interface hidden before arrival remains hidden. Resources owned by
-the renderer are deleted. The shared VFS artwork texture is never deleted.
+the renderer are deleted, including its private cloud atlas. The widget
+unregisters after completion or skip. The shared VFS artwork texture is never deleted.
 
 The Earth and survey render targets use native resolution up to **1920×1080**.
 Each of the four stationary Earth snapshots renders once and is reused through
 its hold. The optional survey is cached once per viewport and reused throughout
 the sequence. Resize/aspect changes and clock resets refresh the cached views
 without changing the selected region. Cloud passage alone updates at a bounded
-**12 Hz**; cuts, reveal entry and the last frame refresh immediately. Empty
+**30 Hz** at up to **960×540**; cuts, reveal entry and the last frame refresh immediately. Empty
 weather columns skip volume integration, and uniform branches skip the unused
 planet or transit path. The compositor and telemetry draw at display rate.
 There is no full-resolution volume march every display frame during a held shot.
@@ -184,8 +201,8 @@ cloud transit, file-artwork orientation, finite output, and bit-identical final
 captured RGB pixels. These checks establish correctness, not visual fidelity.
 Actual shader PNGs must also be inspected against the visual direction.
 
-`--preview-dir` writes production snapshots and reveal samples; PNG output needs
-Pillow in addition to NumPy. `--region X Y` chooses a procedural seed to inspect.
+`--preview-dir` writes production snapshots and reveal samples. The GPU harness
+requires Pillow and NumPy to load the baked atlas. `--region X Y` chooses a procedural seed to inspect.
 `--live-image` supplies a recorded-frame preview fixture. `--survey-image`
 supplies an already projected clean map image, or `--minimap-image` and nine
 `--survey-rows` values exercise the production raw-map projector. Optional
