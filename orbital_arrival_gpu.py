@@ -340,7 +340,7 @@ for index,(dx,dy) in enumerate([(19.25,41.5),(-31.75,7.125),(73.875,-18.625)],1)
   'Transit cloud density changed without camera descent or regional movement')
 print('Region mean RGB differences (Earth, cloud):',region_differences,flush=True)
 
-# Check the cinematic volume, missing-atlas path and the centre-first veil.
+# Check the cinematic volume, missing-atlas path and the centre-first cloud opening.
 gold=render(1.,.38)[0][:,:,:3]
 assert np.mean((gold[:,:,0]>.78)&(gold[:,:,0]-gold[:,:,2]>.12))>.04
 assert np.mean(gold[:,:,2]-gold[:,:,0]>.06)>.04
@@ -348,15 +348,19 @@ uniform(earth,'hasCloud',0,True)
 fallback=render(1.,.38)[0]
 assert np.mean(abs(fallback[:,:,:3]-gold))>.02 and np.all(fallback[:,:,3]==1.)
 uniform(earth,'hasCloud',1,True)
-# No single 30 Hz frame should jump from sunlit cream to deep shadow.
+# The sunlit cloud itself opens over ungraded live pixels.
 previous=render(1.,.55)[1][:,:,:3]
-for step in range(1,11):
- current=render(1.,.55+step/69.)[1][:,:,:3]
- assert np.abs(current-previous).mean()<.085, 'Cloud-to-smog color step too large'
+for step in range(1,28):
+ cloud_frame,composed=render(1.,.55+step/69.)
+ current=composed[:,:,:3]
+ assert np.abs(current-previous).mean()<.085, 'Cloud opening stepped too abruptly'
+ alpha=cloud_frame[:,:,3:]
+ expected_cloud=cloud_frame[:,:,:3]*alpha+live_data[:,:,:3]*(1-alpha)
+ assert np.allclose(current,expected_cloud,atol=2e-5), f'Extra layer over live scene: step {step}, max difference {np.max(np.abs(current-expected_cloud))}'
  previous=current
-veil=render(1.,.82)[0]
-assert veil[H//2,W//2,3]<.3 and veil[0,0,3]>.7
-assert np.max(render(1.,.74)[0][:,:,:3])<.4
+bank=render(1.,.76)[0]
+assert bank[H//2,W//2,3]<.1 and bank[0,0,3]>.7
+assert np.mean((bank[:,:,0]>.65)&(bank[:,:,0]>bank[:,:,2])&(bank[:,:,3]>.5))>.05
 assert np.all(render(1.,.96)[0][:,:,3]==0.)
 # Only after the final planetary snapshot do near-camera clouds take over and
 # open onto the live framebuffer. Optical magnification stays at its last stop.

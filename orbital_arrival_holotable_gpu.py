@@ -168,7 +168,7 @@ def main():
         return data
 
     # Compare unchanged frames bit for bit. Match the production cover during
-    # cloud transit, then independently check the cool reveal grade below.
+    # cloud transit, then independently check ungraded alpha blending below.
     covered = orbit.copy()
     covered[:,:,3] = 1.
     covered_inputs = [texture(covered), *textures[1:]]
@@ -177,18 +177,11 @@ def main():
         for fade in (0., 1.):
             for descent in (0., .16, .43, .52, .65, .80, .96, .985, 1.):
                 for has_live in (0, 1):
-                    inputs = covered_inputs if .43 <= descent <= .69 else textures
+                    inputs = covered_inputs if .43 <= descent <= .55 else textures
                     actual = render(production, fade, descent, art_scale=scale, has_live=has_live, inputs=inputs)
-                    if fade == 1 and has_live and .69 < descent < .98:
-                        def ramp(start, end):
-                            v = np.clip((descent-start)/(end-start), 0., 1.)
-                            return v*v*(3.-2.*v)
-                        rgb = live[:,:,:3]
-                        grey = (rgb @ [.2126,.7152,.0722])[:,:,None]
-                        filtered = (.62*grey+.38*rgb)*.82 + np.array([.207,.214,.228])*.18
-                        ground = filtered+(rgb-filtered)*ramp(.73,.98)
-                        expected = orbit[:,:,:3]+(ground-orbit[:,:,:3])*(.69*ramp(.43,.98))
-                        assert np.allclose(actual[:,:,:3],expected,atol=2e-5), 'Unexpected color in parting smog'
+                    if fade == 1 and has_live and .55 < descent < .98:
+                        expected = orbit[:,:,:3]*.31 + live[:,:,:3]*.69
+                        assert np.allclose(actual[:,:,:3],expected,atol=2e-5), 'Unexpected tint through clouds'
                         continue
                     assert np.array_equal(actual, render(baseline, fade, descent, art_scale=scale,
                                           has_live=has_live, inputs=inputs)), 'Changed endpoint/zoom frame'

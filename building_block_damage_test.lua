@@ -17,7 +17,7 @@ local function fixture(columnCount, floorCount, scale, id, baseHeight, ruinCount
     local stoppedSpins, retiredPieces = {}, {}
     local childUnits = {}
     local env = setmetatable({unitID=id, x_axis=1, y_axis=2, z_axis=3,
-        GG={InstanceCulture='international'}, VFS={}}, {__index=_G})
+        GG={InstanceCulture='international'}, Game={paralyzeOnMaxHealth=true, paralyzeDeclineRate=40}, VFS={}}, {__index=_G})
     env._G=env
     env.VFS.Include=function(path,scope)
         return loadEnv(path,scope or env)
