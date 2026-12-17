@@ -9,9 +9,13 @@ on:
       - 'luarules/gadgets/game_ProjectileImpacts.lua'
       - 'luarules/gadgets/game_counterintelligence.lua'
       - 'luarules/gadgets/game_civilians.lua'
+      - 'luarules/gadgets/gfx_raid_interiors.lua'
+      - 'luarules/gadgets/gfx_iconalphadraw.lua'
       - 'luarules/gadgets/include/civilian_daily_life.lua'
       - 'luarules/gadgets/unit_script.lua'
       - 'scripts/civilianscript.lua'
+      - 'scripts/civilianagentscript.lua'
+      - 'scripts/operativeInvestigatorScript.lua'
       - 'scripts/lib_human_shield_pose.lua'
       - 'scripts/lib_human_shield_carrier_animation.lua'
       - 'scripts/lib_civilian_transport.lua'
@@ -63,9 +67,20 @@ jobs:
               'operative_human_shield_pose_test.lua',
               'operative_human_shield_carrier_animation_test.lua',
               'civilian_truck_transport_animation_test.lua',
+              'human_fire_locomotion_test.lua',
+              'civilian_wounded_locomotion_test.lua',
+              'operative_rotation_security_test.lua',
               'civilian_death_test.lua',
               'civilian_daily_life_invalid_targets_test.lua',
               'counterintelligence_test.lua',
           ):
               LuaRuntime().execute(Path('tests', name).read_text(encoding='utf-8'))
+          PY
+      - name: Verify raid host and interior rendering on Lua 5.2
+        working-directory: ${{ runner.temp }}/mosaic-validation
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from lupa.lua52 import LuaRuntime
+          LuaRuntime().execute(Path('tests/raid_interior_visibility_test.lua').read_text(encoding='utf-8'))
           PY

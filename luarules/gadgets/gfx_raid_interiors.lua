@@ -1,7 +1,7 @@
 function gadget:GetInfo()
     return {
         name = 'Raid interior visibility',
-        desc = 'Keep the occupied building and its production model off the raid board',
+        desc = 'Keep host geometry, occupants and production models off the raid board',
         author = 'MOSAIC contributors', license = 'GPL3', layer = 1, enabled = true,
     }
 end
@@ -22,6 +22,9 @@ if gadgetHandler:IsSyncedCode() then
         local wanted = {}
         for house, icon in pairs(GG.HouseRaidIconMap or {}) do
             if alive(house) and alive(icon) then
+                -- Structural remnants deliberately resist script Hide calls.
+                -- Suppress the whole host render without changing its damage.
+                wanted[house] = true
                 local interior = (GG.houseHasSafeHouseTable or {})[house]
                 if alive(interior) then
                     wanted[interior] = true

@@ -1927,7 +1927,8 @@ function deferedOverrideAnimationState(AnimationstateUpperOverride,
             UpperAnimationState = AnimationstateUpperOverride
             StartThread(animationStateMachineUpper, UpperAnimationStateFunctions)
         end
-        if AnimationstateLowerOverride then
+        if AnimationstateLowerOverride and (AnimationstateUpperOverride ~= eAnimState.aiming
+            or AnimationstateLowerOverride ~= LowerAnimationState) then
             -- echo(unitID.." Starting new Animation State Machien Lower")
             LowerAnimationState = AnimationstateLowerOverride
             StartThread(animationStateMachineLower, LowerAnimationStateFunctions)
@@ -2293,7 +2294,8 @@ LowerAnimationStateFunctions = {
     end,
 
     [eAnimState.wounded] = function()
-        PlayAnimation(randT(lowerBodyAnimations[eAnimState.wounded]))
+        PlayAnimation(randT(lowerBodyAnimations[eAnimState.wounded]),
+                          conditionalFilterOutUpperBodyTable())
         return eAnimState.wounded
     end,
     [eAnimState.trolley] = function()
@@ -2304,11 +2306,11 @@ LowerAnimationStateFunctions = {
     end,
     [eAnimState.aiming] = function()
         AimDelay = AimDelay + 100
-        if boolWalking == true or AimDelay < 1000 then
+        if boolWalking == true then
             AimDelay = 0
             PlayAnimation(randT(lowerBodyAnimations[eAnimState.walking]),
                           upperBodyPieces)
-        elseif AimDelay > 1000 then
+        else
 
             PlayAnimation(randT(lowerBodyAnimations[eAnimState.standing]),
                           upperBodyPieces)
@@ -2398,7 +2400,8 @@ function delayedStop()
     Sleep(250)
     boolWalking = false
     -- Spring.Echo("Stopping")
-    local upper = internalBehaviourOwnsUpperBody() and eAnimState.slaved or eAnimState.standing
+    local upper = (boolAiming or UpperAnimationState == eAnimState.aiming) and eAnimState.aiming
+        or (internalBehaviourOwnsUpperBody() and eAnimState.slaved or eAnimState.standing)
     setOverrideAnimationState(upper, eAnimState.standing, true, nil, true)
 
     Sleep(2500)
@@ -2425,7 +2428,8 @@ function script.StartMoving()
     boolWalking = true
     if passengerTransport and passengerTransport:IsActive() then return end
     local walkingState = getWalkingState()
-    local upper = internalBehaviourOwnsUpperBody() and eAnimState.slaved or walkingState
+    local upper = (boolAiming or UpperAnimationState == eAnimState.aiming) and eAnimState.aiming
+        or (internalBehaviourOwnsUpperBody() and eAnimState.slaved or walkingState)
     setOverrideAnimationState(upper, walkingState, true, nil, true)
 end
 
@@ -2506,8 +2510,8 @@ function akAimFunction(weaponID, heading, pitch)
      end
 
     boolAiming = true
-    setOverrideAnimationState(eAnimState.aiming, eAnimState.standing, true, nil,
-                              false)
+    setOverrideAnimationState(eAnimState.aiming,
+        boolWalking and getWalkingState() or eAnimState.standing, true, nil, true)
     WTurn(center, y_axis, heading, 22)
     WaitForTurns(UpArm1, UpArm2, LowArm1, LowArm2)
     boolAiming = false
@@ -2531,7 +2535,8 @@ function rgpAimFunction(weaponID, heading, pitch)
 
     Show(RPG7Rocket)
     boolAiming = true
-    setOverrideAnimationState(eAnimState.aiming, eAnimState.standing, true, nil, false)
+    setOverrideAnimationState(eAnimState.aiming,
+        boolWalking and getWalkingState() or eAnimState.standing, true, nil, true)
     WTurn(center, y_axis, heading, 22)
     WaitForTurns(UpArm1, UpArm2, LowArm1, LowArm2)
     boolAiming = false
@@ -2636,6 +2641,9 @@ deathAnimation = include('lib_civilian_death.lua')(unitID, {
 
 function script.Killed(recentDamage, maxHealth)
     boolDying = true
+    -- Death must stop momentum too; setSpeedEnv deliberately clamps above zero.
+    SetUnitValue(COB.MAX_SPEED, 0)
+    Spring.SetUnitVelocity(unitID, 0, 0, 0)
     if passengerTransport then passengerTransport:Stop(false) end
     if humanShieldCarrier and GG.HumanShield and GG.HumanShield.Release then
         GG.HumanShield.Release(humanShieldCarrier)
@@ -2650,7 +2658,6 @@ function script.Killed(recentDamage, maxHealth)
     SetSignalMask(0)
     Signal(SIG_ANIM+SIG_UP+SIG_LOW+SIG_COVER_WALK+SIG_BEHAVIOUR_STATE_MACHINE+
         SIG_PISTOL+SIG_MOLOTOW+SIG_INTERNAL+SIG_STOP+SIG_PARADE+SIG_RPG+SIG_HUMAN_SHIELD+SIG_TRANSPORT)
-    setSpeedEnv(unitID, 0)
     dropLoot()
     boolStunImpact = false
     deathAnimation(recentDamage, maxHealth, lastDamageDirX, lastDamageDirZ)

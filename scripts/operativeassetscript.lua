@@ -335,6 +335,18 @@ end
     end
 end
 
+local spGetGameFrame = Spring.GetGameFrame
+manualAimFrame = -math.huge
+local manualAimPieces = {[Torso]=true, [center]=true}
+local manualAimLocomotionStates = {
+    [eAnimState.aiming]=true, [eAnimState.walking]=true,
+    [eAnimState.standing]=true, [eAnimState.slaved]=true,
+}
+function isManualAimActive()
+    if bodyDying or boolInClosedCombat or (swimming and swimming.Active()) then return false end
+    return spGetGameFrame() - manualAimFrame < 90
+end
+
 boolOldIsMoving = nil
 function externalAimFunction(targetPosT, remainderRotationRad, boolIsMoving)
     if swimming and swimming.Active() then return false end
@@ -345,15 +357,17 @@ function externalAimFunction(targetPosT, remainderRotationRad, boolIsMoving)
         humanShieldAnimation:Aim(remainderRotationRad, pitch)
         return
     end
+    manualAimFrame = spGetGameFrame()
     showFireArm()
+    Turn(center, y_axis, 0, 55)
     
     Turn(Torso, y_axis, remainderRotationRad, 55)
     local lowerState = boolIsMoving and eAnimState.walking or eAnimState.standing
     if boolOldIsMoving ~= boolIsMoving or upperMaskState ~= eAnimState.aiming
         or lowerMaskState ~= lowerState or not upperOverrideMask then
         boolOldIsMoving = boolIsMoving
-        local upperMask = mergeAnimationMasks(lowerBodyPieces, {[Torso] = true})
-        local lowerMask = mergeAnimationMasks(upperBodyPieces, {[Torso] = true})
+        local upperMask = mergeAnimationMasks(lowerBodyPieces, manualAimPieces)
+        local lowerMask = mergeAnimationMasks(upperBodyPieces, manualAimPieces)
         setOverrideAnimationState(eAnimState.aiming, lowerState, true, nil, false,
             upperMask, lowerMask)
     end
@@ -675,7 +689,8 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
 
             if not cmd.t then cmd.t = 0 end
 
-            if not piecesToFilterOutTable[cmd.p] then
+            if not piecesToFilterOutTable[cmd.p]
+                and not (manualAimFrame and manualAimPieces[cmd.p] and isManualAimActive()) then
                 animCmd[cmd.c](cmd.p, cmd.a,
                                axisSign[cmd.a] * (cmd.t + randoffset),
                                cmd.s * speedFactor)
@@ -776,7 +791,8 @@ function deferedOverrideAnimationState(AnimationstateUpperOverride,
             UpperAnimationState = AnimationstateUpperOverride
             StartThread(animationStateMachineUpper, UpperAnimationStateFunctions)
         end
-        if AnimationstateLowerOverride then
+        if AnimationstateLowerOverride and (AnimationstateUpperOverride ~= eAnimState.aiming
+            or AnimationstateLowerOverride ~= LowerAnimationState) then
             LowerAnimationState = AnimationstateLowerOverride
             StartThread(animationStateMachineLower, LowerAnimationStateFunctions)
         end
@@ -840,6 +856,11 @@ function setOverrideAnimationState(AnimationstateUpperOverride,
         "setOverrideAnimationState: argument 4 must be a callback or nil")
     assert(upperPieceMask == nil or type(upperPieceMask) == "table")
     assert(lowerPieceMask == nil or type(lowerPieceMask) == "table")
+    if manualAimFrame and isManualAimActive() and manualAimLocomotionStates[AnimationstateUpperOverride] then
+        AnimationstateUpperOverride = eAnimState.aiming
+        upperPieceMask = mergeAnimationMasks(upperPieceMask, upperOverrideMask)
+        lowerPieceMask = mergeAnimationMasks(lowerPieceMask, lowerOverrideMask)
+    end
     if AnimationstateUpperOverride then
         upperOverrideMask, upperMaskState = upperPieceMask, AnimationstateUpperOverride
     end
@@ -939,7 +960,7 @@ LowerAnimationStateFunctions = {
 
         if boolInClosedCombat then
             playMaskedAnimation(pieceMask, MeleeExchanges.footwork(closeCombat.arenaID, unitID, randT(lowerBodyAnimations[eAnimState.walking])), upperBodyPieces, 1.0)
-        elseif boolAiming == true then
+        elseif boolAiming or UpperAnimationState == eAnimState.aiming then
             playMaskedAnimation(pieceMask, randT(lowerBodyAnimations[eAnimState.walking]),
                           upperBodyPieces)
         else
@@ -959,11 +980,11 @@ LowerAnimationStateFunctions = {
     end,
     [eAnimState.aiming] = function(pieceMask)
         AimDelay = AimDelay + 100
-        if boolWalking == true or AimDelay < 1000 then
+        if boolWalking == true then
             AimDelay = 0
             playMaskedAnimation(pieceMask, randT(lowerBodyAnimations[eAnimState.walking]),
                           upperBodyPieces)
-        elseif AimDelay > 1000 then
+        else
 
             playMaskedAnimation(pieceMask, randT(lowerBodyAnimations[eAnimState.standing]),
                           upperBodyPieces)
@@ -1040,16 +1061,24 @@ end
 
 function delayedStop()
     if hasHumanShield() then boolWalking = false; return end
+    if isManualAimActive() then
+        Signal(SIG_STOP)
+        SetSignalMask(SIG_STOP)
+        Sleep(250)
+        boolWalking = false
+        setOverrideAnimationState(nil, eAnimState.standing, true, nil, false, nil, lowerOverrideMask)
+        return
+    end
     Turn(center,x_axis, math.rad(-10), 1)
     Signal(SIG_STOP)
     SetSignalMask(SIG_STOP)
     Sleep(250)
     if hasHumanShield() then return end
     if not GG.OperativeTurnTable then GG.OperativeTurnTable = {} end
-    GG.OperativeTurnTable[unitID] = nil
+    if not isManualAimActive() then GG.OperativeTurnTable[unitID] = nil end
     boolWalking = false
     -- Spring.Echo("Stopping")
-    setOverrideAnimationState(eAnimState.standing, eAnimState.standing, true, nil, true)
+    setOverrideAnimationState((boolAiming or UpperAnimationState == eAnimState.aiming) and eAnimState.aiming or eAnimState.standing, eAnimState.standing, true, nil, true)
     Turn(center,x_axis, math.rad(0), 12)
 end
 
@@ -1063,9 +1092,14 @@ function script.StartMoving()
     if rooftopMotion then return end
     Signal(SIG_STOP)
     boolWalking = true
-    Turn(center, y_axis, math.rad(5), 12)
+    if isManualAimActive() then
+        setOverrideAnimationState(nil, eAnimState.walking, true, nil, false, nil, lowerOverrideMask)
+        return
+    end
+    local aiming = boolAiming or UpperAnimationState == eAnimState.aiming
+    if not aiming then Turn(center, y_axis, math.rad(5), 12) end
 
-    setOverrideAnimationState(eAnimState.slaved, eAnimState.walking, true, nil,
+    setOverrideAnimationState(aiming and eAnimState.aiming or eAnimState.slaved, eAnimState.walking, true, nil,
                               false)
 end
 
@@ -1337,6 +1371,7 @@ local spGetUnitWeaponTarget = Spring.GetUnitWeaponTarget
 local loc_doesUnitExistAlive = doesUnitExistAlive
 
 function pistolAimFunction(weaponID, heading, pitch)
+    if isManualAimActive() then showFireArm(); return true end
     boolAiming = true
 	showFireArm()
     if boolWalking == true then
@@ -1353,6 +1388,7 @@ function pistolAimFunction(weaponID, heading, pitch)
 end
 
 function gunAimFunction(weaponID, heading, pitch)
+    if isManualAimActive() then showFireArm(); return true end
     boolAiming = true
 	showFireArm()
     if boolWalking == true then
@@ -1370,6 +1406,7 @@ end
 
 
 function sniperAimFunction(weaponID, heading, pitch)
+    if isManualAimActive() then showFireArm(); return true end
 
     boolAiming = true
 	showFireArm()
