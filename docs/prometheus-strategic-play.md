@@ -12,6 +12,13 @@ combat rules change. Runtime skirmish strength has **not** been validated in Rec
 - Establish safehouses in separate neutral city houses. Respect the game's build
   mask, avoid known threats and keep at least one finished recruitment hub while
   another converts. Do not treat a queued building as a completed hub.
+- Compare expansion districts by ground access, entrance count and width, usable
+  houses, objective access, travel distance and exposure to known enemy starts.
+  Narrow bridge entrances are attractive only when the district has usable
+  building capacity. Penalize both nearby infrastructure and accumulated
+  investment in the same district, including construction reservations. A strong
+  island must not absorb the entire economy. Preserve factory/launcher separation
+  and require a shared ground component for their convoy connection.
 - Build propaganda income before an assembly. Increase the server target over
   time, rebuild losses, reserve costs within each decision pass, and use existing
   finite cybercrime recovery when funds cannot establish an economy.
@@ -25,8 +32,9 @@ combat rules change. Runtime skirmish strength has **not** been validated in Rec
   mobile combat units. Individual escort types are limited to three.
 - Scouts and civilian agents explore different city blocks. Idle main operatives
   scout too, but economy work can reclaim a scouting operative. LOS checks apply
-  even to a spectator host. No reads of the hidden safehouse graph, enemy start
-  positions or hard-difficulty perfect intelligence.
+  even to a spectator host. Enemy starting coordinates are known from GameStart
+  and inform expansion risk; they do not reveal subsequent enemy positions,
+  hidden buildings or the hidden safehouse graph.
 - Raid exposed enemy network buildings. Approach cloaked, decloak to attack,
   and preserve an ongoing raid while waiting for its resolution. The existing
   synced raid minigame provides its normal AI fallback placement.
@@ -50,6 +58,17 @@ combat rules change. Runtime skirmish strength has **not** been validated in Rec
 Decisions run once per 90 simulation frames per team. Unit/site iteration is
 sorted and no random strategy choice is introduced. Identical observed state
 produces identical choices; the AI remains hosted by its team leader client.
+
+Expansion geography is shared between locally hosted teams. The survey uses
+terrain-only truck movement probes on a 64-unit grid (coarsened on maps wider
+than 10,240 units), with at most 144 probes per frame. District analysis and
+cached route searches advance by at most 1,024 cell operations per frame.
+Placement remains available while the survey runs. Routes account for bridge
+detours once their distance fields finish. This is a strategic approximation:
+it ignores dynamic obstacles, and passages smaller than a sample cell may be
+missed. Construction retries still handle actual local access failures.
+The expansion log reports the selected house, district, entrance count/width
+and existing investment. Tuning lives in `configs/prometheus/expansion.lua`.
 
 ## Optional electronic warfare
 
@@ -127,6 +146,7 @@ Run with Lua 5.1 (or `lupa.lua51`):
 ```
 lua tests/prometheus_startup_test.lua
 lua tests/prometheus_orders_test.lua
+lua tests/prometheus_expansion_test.lua
 lua tests/prometheus_betrayal_test.lua
 lua tests/civic_objectives_test.lua
 lua tests/objective_income_test.lua

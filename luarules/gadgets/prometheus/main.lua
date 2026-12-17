@@ -1,5 +1,6 @@
 -- Prometheus runs strategy on its owning client and submits orders through the
--- authenticated synced bridge. No economy bonuses or hidden enemy state.
+-- authenticated synced bridge. Starting positions are known; current hidden
+-- enemy units and economy remain private.
 function gadget:GetInfo()
     return {name="Prometheus", desc="Dispersed MOSAIC economy, reconnaissance and raids",
         author="Mosaic contributors", license="GNU GPL v2", layer=1, enabled=true}
@@ -42,6 +43,7 @@ if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(f)
         if f<2 or f==lastFrame then return end
         lastFrame=f
+        if gadget.expansionTerrain then gadget.expansionTerrain.Update() end
         for _,id in ipairs(Spring.GetTeamList()) do
             local _,leader,dead=Spring.GetTeamInfo(id)
             if not dead and not deadTeams[id] and leader==player and Spring.GetTeamLuaAI(id)=="Prometheus" then

@@ -1,5 +1,6 @@
 -- MOSAIC-specific managers. Decisions use owned units, visible enemies and
--- public objective state. All command submission goes through framework.lua.
+-- public objective state and known starting positions. All command submission
+-- goes through framework.lua.
 function CreateMosaicStrategy(teamID, allyTeamID, side)
     local S={}
     local difficulty=gadget.difficulty or "medium"
@@ -10,6 +11,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local operative=side=="antagon" and "operativepropagator" or "operativeinvestigator"
     local assembly=side.."assembly"
     local gaia=Spring.GetGaiaTeamID()
+    local expansionPolicy=VFS.Include("luarules/configs/prometheus/expansion.lua")
+    if not gadget.expansionTerrain then
+        gadget.expansionTerrain=VFS.Include("luarules/gadgets/prometheus/expansion_terrain.lua")(expansionPolicy)
+    end
+    local terrain=gadget.expansionTerrain
+    local expansion=VFS.Include("luarules/gadgets/prometheus/expansion.lua")(teamID,gaia,terrain,expansionPolicy)
     local spGetUnitCommands=Spring.GetUnitCommands
     local spGetUnitPosition=Spring.GetUnitPosition
     local spGetUnitTeam=Spring.GetUnitTeam
@@ -53,6 +60,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local pending,orders,settings,missions,visited,blockedSites={}, {}, {}, {}, {}, {}
     local siteRetryPolicy={baseDelay=1800,maxDelay=18000}
     local houses,targets,threats={}, {}, {}
+    local publicObjectives={}
     local surveyedSectors={}
     local sectorSize=math.max(512,math.max(Game.mapSizeX,Game.mapSizeZ)/6)
     local sectorPenalty=Game.mapSizeX^2+Game.mapSizeZ^2
@@ -224,6 +232,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if ready[id] and economicNames[definition(id).name] then home=position(id) or home;break end
         end
         houses,targets,threats={}, {}, {}
+        publicObjectives={}
         ew.Begin(frame,debt,budgetM,budgetE,owned,ready,pending,definition)
         local all=Spring.GetAllUnits() or {};table.sort(all)
         for _,id in ipairs(all) do
@@ -262,6 +271,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         local defender=spGetUnitRulesParam(id,"objective_protagon")
                         local destroyed=spGetUnitRulesParam(id,"objective_destroyed")==1
                         if defender~=nil then
+                            publicObjectives[#publicObjectives+1]=pos
                             local ours=(defender==1)==(side=="protagon")
                             -- The objective gadget flips the beneficiary when it creates a destroyed marker.
                             if not ours then
@@ -297,9 +307,20 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     end
     local function strategicSite(name,p)
         if not separated(name,p) then return false end
+        if terrain.ready and strategicSeparation.opposite[name] then
+            local hasPartner,reachable=false,false
+            for _,partner in ipairs(strategicSites) do
+                if partner.name==strategicSeparation.opposite[name] then
+                    hasPartner=true
+                    if terrain.Connected(p,partner)~=false then reachable=true end
+                end
+            end
+            if hasPartner and not reachable then return false end
+        end
         if not strategicPartners or not strategicSeparation.opposite[name] then return true end
         for _,partner in ipairs(strategicPartners) do
-            if distance(p,partner)>=strategicSeparation.minimumDistance^2 then return true end
+            if distance(p,partner)>=strategicSeparation.minimumDistance^2
+                and (not terrain.ready or terrain.Connected(p,partner)~=false) then return true end
         end
         return false
     end
@@ -316,23 +337,52 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function site(builder,upgradeName)
         local origin=position(builder)
         if not origin then return end
-        local best,score,bestFailures
+        local candidates,assets,partners={}, {}, {}
+        for _,id in ipairs(owned) do
+            local def=definition(id)
+            local p=def and economicNames[def.name] and position(id)
+            if p then assets[#assets+1]=p end
+        end
+        for _,id in ipairs(owned) do
+            local pendingSite=pending[id]
+            if pendingSite and pendingSite.house and pendingSite.pos then
+                local occupied=false
+                for _,p in ipairs(assets) do if distance(p,pendingSite.pos)<180^2 then occupied=true;break end end
+                if not occupied then assets[#assets+1]=pendingSite.pos end
+            end
+        end
+        for _,p in ipairs(strategicSites) do
+            if p.name==strategicSeparation.opposite[upgradeName] then partners[#partners+1]=p end
+        end
         for _,h in ipairs(houses) do
-            local failure=blockedSites[h.id]
             if houseAvailable(h) and strategicSite(upgradeName,h.pos) then
                 local y=Spring.GetGroundHeight(h.pos.x,h.pos.z)
                 local def=UnitDefNames[safe]
                 if def and Spring.TestBuildOrder(def.id,h.pos.x,y,h.pos.z,0)>0 then
-                    local s=distance(origin,h.pos)+risk(h.pos,1000)*500000
-                    local failures=failure and failure.failures or 0
-                    -- A cooldown alone alternates forever between the nearest
-                    -- two failures. Try untested sites before recycling either.
-                    if not score or failures<bestFailures or (failures==bestFailures and s<score) then
-                        best,score,bestFailures=h,s,failures
-                    end
+                    candidates[#candidates+1]=h
                 end
             end
         end
+        local scores,details=expansion.Evaluate(origin,candidates,assets,publicObjectives,partners)
+        local best,score,bestFailures
+        for _,h in ipairs(candidates) do
+            if scores[h.id] then
+                local failure=blockedSites[h.id]
+                local s=scores[h.id]+risk(h.pos,1000)*800
+                local failures=failure and failure.failures or 0
+                -- Try untested sites before recycling failed construction.
+                if not score or failures<bestFailures or (failures==bestFailures and s<score) then
+                    best,score,bestFailures=h,s,failures
+                end
+            end
+        end
+        if best then
+            diagnostics.expansionSite=details[best.id]
+            local detail=details[best.id]
+            diagnostics.expansion="house "..best.id..(detail and (" district="..detail.district
+                .." entrances="..detail.entrances.." width="..detail.width
+                .." investment="..detail.concentration) or " terrain pending")
+        else diagnostics.expansion="no reachable eligible house" end
         return best
     end
     local function materialCost(def,base)
@@ -973,6 +1023,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
     end
     function S.GameStart()
+        expansion.CaptureStarts()
         local x,_,z=Spring.GetTeamStartPosition(teamID)
         if x and x>=0 and z and z>=0 then home={x=x,z=z} end
     end
@@ -1009,6 +1060,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .." revealed_leads="..(diagnostics.revealedLeads or 0)
                 .." servers="..count('propagandaserver').." assemblies="..count(assembly)
                 .."; containment="..(diagnostics.containment or containment.status)
+                .."; expansion="..(diagnostics.expansion or terrain.status).." known_starts="..#expansion.enemyStarts
                 ..(diagnostics.smuggling and "; smuggling="..diagnostics.smuggling or "")
                 .."; security="..security.status
                 .."; electronic warfare="..ew.status
