@@ -69,10 +69,18 @@ def main():
         return result.stdout.strip()
     java_version = run([java, '--version'])
     engine_version = run([engine / 'spring-headless.exe', '--version'])
-    lobby_help = run([java, f'-Duser.home={home}', f'-Djava.io.tmpdir={temp}', '-jar',
-                      root / 'lobby/skylobby.jar', '--help'])
+    lobby_args = ['--skylobby-root', str(root / 'state/lobby'), '--spring-root', str(data),
+                  '--server-url', 'lobby.springrts.com:8200', '--filter-battles', 'MOSAIC', '--no-update-check']
+    # This pinned lobby has no --help option. Execute its actual argument parser
+    # with the launcher's arguments, without opening a GUI or signing in.
+    expression = "(require '[spring-lobby.main :as m] '[clojure.tools.cli :as cli]) "
+    expression += "(let [parsed (cli/parse-opts " + json.dumps(lobby_args) + " m/cli-options :in-order true)] "
+    expression += '(if (seq (:errors parsed)) (do (println (:errors parsed)) (System/exit 1)) '
+    expression += '(do (println "MOSAIC_LOBBY_CLI_OK") (System/exit 0))))'
+    lobby_check = run([java, f'-Duser.home={home}', f'-Djava.io.tmpdir={temp}', '-cp',
+                       root / 'lobby/skylobby.jar', 'clojure.main', '-e', expression])
+    assert 'MOSAIC_LOBBY_CLI_OK' in lobby_check
     for flag in ('--skylobby-root', '--spring-root', '--server-url', '--filter-battles', '--no-update-check'):
-        assert flag in lobby_help, flag
         assert flag in (root / 'Start-Mosaic.cmd').read_text(), flag
     os.environ.update({key: env[key] for key in ('SPRING_DATADIR', 'SPRING_WRITEDIR', 'SPRING_ISOLATED')})
     os.chdir(root)
