@@ -1076,7 +1076,7 @@ do
  for _,id in ipairs(names.operativeinvestigator.buildOptions) do assert(id~=names.helion.id,'direct Helion construction still available') end
  local cfg=loadIn('luarules/configs/helion.lua',configEnv)
  local specs=loadIn('luarules/configs/side_morph_defs/Protagon.lua',configEnv)
- eq(specs.armybase[1].into,'helion');eq(specs.armybase[1].energy,6000)
+ eq(specs.armybase[1].into,'helion');eq(specs.armybase[1].energy,3000)
  eq(cfg.chargeTime,90);eq(loadIn('luarules/configs/launcher_decoy.lua',configEnv).buildTime,60)
  local w=world('protagon');w.rules.material_income_factor=2
  w.add(10,'operativeinvestigator',1,500,500);w.add(20,'protagonsafehouse',1,800,800)

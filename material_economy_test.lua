@@ -1,7 +1,7 @@
 VFS={Include=function(path) return dofile(path) end}
 local policy=dofile('luarules/configs/material_economy.lua')
 local defs,names={},{}
-for i,name in ipairs({'protagonsafehouse','antagonsafehouse','propagandaserver','ground_walker_mg','operativepropagator','operativeinvestigator',policy.trade.buy,policy.trade.sell}) do
+for i,name in ipairs({'protagonsafehouse','antagonsafehouse','propagandaserver','ground_walker_mg','operativepropagator','operativeinvestigator',policy.trade.buy,policy.trade.sell,'launcher'}) do
  defs[i]={id=i,name=name,energyCost=100,customParams={}}
  names[name]=defs[i]
 end
@@ -34,7 +34,7 @@ local function add(id,def,team,built)
 end
 add(10,1,1);add(11,2,2);add(12,3,2);add(13,3,2,.5);add(14,3,1)
 add(20,4,1);add(21,4,2);add(22,5,1)
-assert(u[20].cost==200 and u[21].cost==100 and u[22].cost==nil,'faction military costs')
+assert(u[20].cost==140 and u[21].cost==100 and u[22].cost==nil,'faction military costs before threat discovery')
 assert(api.Factor(3)==1);api.Frame(30)
 assert(G.Propgandaservers[2]==1 and G.Propgandaservers[1]==1,'unfinished server counted')
 assert(u[12].income==10 and u[14].income==10)
@@ -87,7 +87,8 @@ local describe=dofile('luaui/configs/material_status.lua')
 local label,text=describe('blockade');assert(label:find('0%%') and text:find('border guards') and text:find('Safehouse'))
 label,text=describe('standoff');assert(label:find('STANDOFF') and text:find('otherwise normal'))
 label,text=describe('crisis');assert(label:find('10%%') and text:find('Smuggler Outpost'))
-label,text=describe('unrestricted');assert(text:find('Escalation') and text:find('twice'))
+label,text=describe('unrestricted');assert(text:find('Escalation') and text:find('1.4x',1,true))
+label,text=describe('unrestricted',1);assert(text:find('discovered') and text:find('base material price'))
 assert(describe(nil)==nil,'unavailable team state must not invent a restriction')
 print('PASS: player-facing restriction causes, recovery instructions, and same-rate blockade/standoff transitions')
 
