@@ -41,7 +41,14 @@ return function()
     local function add(p, v, amount)
         return {p[1] + v[1] * amount, p[2] + v[2] * amount, p[3] + v[3] * amount}
     end
-    function self:Forget(id) self.pieces[id] = nil end
+    local snapshotFrame, snapshotTypes, snapshotLights
+    local cameraX, cameraY, cameraZ, dirX, dirY, dirZ
+    local getDrawFrame, getCameraDirection = Spring.GetDrawFrame, Spring.GetCameraDirection
+    local getCameraPosition = Spring.GetCameraPosition
+    function self:Forget(id)
+        self.pieces[id] = nil
+        snapshotFrame = nil
+    end
     local function lamps(id, def, front, up, right)
         local sx0,sy0,sz0=Spring.GetUnitPosition(id)
         if not sx0 then return end
@@ -100,9 +107,8 @@ return function()
         lightTypes=types
         emissionStrength=enabled and math.max(0,strength) or 0
     end
-    local function collectLights(lightList)
+    local function collectLights(lightList,cx,cy,cz)
         local lights = {}
-        local cx,cy,cz = Spring.GetCameraPosition()
         for _, id in ipairs(Spring.GetVisibleUnits(-1, nil, false) or {}) do
             local defID = Spring.GetUnitDefID(id)
             local def = defID and UnitDefs[defID]
@@ -140,14 +146,26 @@ return function()
         gl.Vertex(p[1]+fx*range+fz*width,y,p[3]+fz*range-fx*width)
         gl.Vertex(p[1]+fx*range-fz*width,y,p[3]+fz*range+fx*width)
     end
-    local captureFrame, captureLights
-    local function refreshCaptureLights()
-        local frame=Spring.GetDrawFrame()
-        if captureFrame~=frame then captureLights=collectLights(lightTypes);captureFrame=frame end
+    -- Share only the sorted lamps. Occlusion, source ownership, fog and
+    -- surface passes still use their own targets, transforms and budgets.
+    local function visibleLights(types)
+        local frame = getDrawFrame and getDrawFrame()
+        local cx,cy,cz = getCameraPosition()
+        local x,y,z
+        if getCameraDirection then x,y,z = getCameraDirection() end
+        if frame and snapshotFrame == frame and snapshotTypes == types
+            and cameraX == cx and cameraY == cy and cameraZ == cz
+            and dirX == x and dirY == y and dirZ == z then
+            return snapshotLights
+        end
+        snapshotLights = collectLights(types,cx,cy,cz)
+        snapshotFrame, snapshotTypes = frame, types
+        cameraX,cameraY,cameraZ,dirX,dirY,dirZ = cx,cy,cz,x,y,z
+        return snapshotLights
     end
     fogSources=function()
         if not self.coneShader or emissionStrength<=0 then return nil end
-        refreshCaptureLights()
+        local captureLights = visibleLights(lightTypes)
         local sources={}
         for i=1,math.min(#captureLights,48) do sources[i]=captureLights[i] end
         return sources -- same visible lamps and budget as the cone emitter
@@ -155,7 +173,7 @@ return function()
     capture=function(bottom,top,gain,metadata)
         if not self.coneShader or emissionStrength<=0 then return end
         -- Whole-map and local captures use exactly the same vehicle snapshot.
-        refreshCaptureLights()
+        local captureLights = visibleLights(lightTypes)
         gl.AlphaTest(false) -- source height/owner data is not surface coverage
         gl.DepthTest(metadata and GL.LESS or false);gl.DepthMask(not not metadata)
         if metadata then gl.Blending(false) else gl.Blending(GL.ONE,GL.ONE) end
@@ -188,9 +206,9 @@ return function()
     if self.coneShader and WG.GetVehicleHeadlightFogSources==nil then WG.GetVehicleHeadlightFogSources=fogSources end
     function self:Draw(lightList, intensity, drawGlow, drawSurface)
         if intensity<=0 then return end
-        local lights=collectLights(lightList)
+        local lights=visibleLights(lightList)
         if #lights==0 then return end
-        local cx,cy,cz=Spring.GetCameraPosition()
+        local cx,cy,cz=getCameraPosition()
         if WG.IsVehicleHeadlightCascadeActive and WG.IsVehicleHeadlightCascadeActive() then
             drawSurface=false -- avoid duplicate road lighting and its scene depth copy
         end
