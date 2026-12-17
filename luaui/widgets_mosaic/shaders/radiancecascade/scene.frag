@@ -38,15 +38,8 @@ uniform int mobileDirectSourceActive=0;
 // MOBILE_SHADOWS
 // The two source fields share an atlas, but each discrete source is fetched
 // without filtering: interpolating XYZ would invent lamps between real ones.
-float mobileFieldVisibility(vec2 uv,bool direct,vec3 world,vec3 normal,float receiverMask)
+float mobileSourceVisibility(vec4 source,bool direct,vec3 world,vec3 normal,float receiverMask)
 {
-    if(mobileShadowActive==0 || (direct ? mobileDirectSourceActive : mobileCascadeSourceActive)==0)
-        return 1.0;
-    if(any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1))))return 1.0;
-    ivec2 size=textureSize(mobileSourceAtlas,0);size.x/=2;
-    ivec2 p=clamp(ivec2(uv*vec2(size)),ivec2(0),size-ivec2(1));
-    if(direct)p.x+=size.x;
-    vec4 source=texelFetch(mobileSourceAtlas,p,0);
     if(source.w<=0.0)return 1.0;
     float owner=direct && source.w>=1.0 ? source.w-1.0 : -1.0;
     // Actual surface height and a small world-space bias, independent of the
@@ -57,6 +50,45 @@ float mobileFieldVisibility(vec2 uv,bool direct,vec3 world,vec3 normal,float rec
     float response=mix(1.0,incidence,receiverMask);
     if(response<=0.0)return 0.0;
     return response*mobileVisibility(source.xyz,world+normal*0.35,owner);
+}
+
+float mobileFieldVisibility(vec2 uv,bool direct,vec3 world,vec3 normal,float receiverMask)
+{
+    if(mobileShadowActive==0 || (direct ? mobileDirectSourceActive : mobileCascadeSourceActive)==0)
+        return 1.0;
+    if(any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1))))return 1.0;
+
+    // Filter visibility across source boundaries like the light field. A
+    // nearest-source decision on blended light stamps square holes onto roads.
+    // Keep each ray's height and owner intact, including overlapping headlights.
+    ivec2 size=textureSize(mobileSourceAtlas,0);size.x/=2;
+    vec2 p=uv*vec2(size)-0.5;
+    ivec2 base=ivec2(floor(p));
+    vec2 w=fract(p);
+    ivec2 lo=clamp(base,ivec2(0),size-ivec2(1));
+    ivec2 hi=clamp(base+ivec2(1),ivec2(0),size-ivec2(1));
+    if(direct){lo.x+=size.x;hi.x+=size.x;}
+    vec4 a=texelFetch(mobileSourceAtlas,lo,0);
+    vec4 b=texelFetch(mobileSourceAtlas,ivec2(hi.x,lo.y),0);
+    vec4 c=texelFetch(mobileSourceAtlas,ivec2(lo.x,hi.y),0);
+    vec4 d=texelFetch(mobileSourceAtlas,hi,0);
+    // Fold duplicate lamp records before walking the caster grid.
+    vec4 weights=vec4((1.0-w.x)*(1.0-w.y),w.x*(1.0-w.y),(1.0-w.x)*w.y,w.x*w.y);
+    if(b==a){weights.x+=weights.y;weights.y=0.0;}
+    if(c==a){weights.x+=weights.z;weights.z=0.0;}
+    else if(c==b){weights.y+=weights.z;weights.z=0.0;}
+    if(d==a){weights.x+=weights.w;weights.w=0.0;}
+    else if(d==b){weights.y+=weights.w;weights.w=0.0;}
+    else if(d==c){weights.z+=weights.w;weights.w=0.0;}
+    float result=0.0;
+    for(int i=0;i<4;++i) {
+        if(weights.x>0.0)
+            result+=weights.x*mobileSourceVisibility(a,direct,world,normal,receiverMask);
+        if(dot(weights.yzw,vec3(1.0))<=0.0)break;
+        a=b;b=c;c=d;
+        weights=vec4(weights.yzw,0.0);
+    }
+    return result;
 }
 #else
 // A failed optional shadow shader must not remove the existing scene lighting.
