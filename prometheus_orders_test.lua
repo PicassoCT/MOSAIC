@@ -1312,3 +1312,52 @@ do
     eq(assert(w.has(w.cmd.ATTACK,50)).params[1],82,'retarget after LOS loss')
 end
 print('PASS Prometheus EW: established economy, reserves, both factions, Manual Fire and impact, loss of a server, LOS, interception and counterplay')
+
+-- Real terrain -> expansion choice -> authenticated construction order, both
+-- factions. Mature geography is injected, not a mocked placement decision.
+for _,side in ipairs({'protagon','antagon'}) do
+    for _,scenario in ipairs({'fresh','concentrated','enemyStart','parallel'}) do
+        local w=world(side)
+        w.client.Game.mapSizeX=3072;w.client.Game.mapSizeZ=2560
+        w.height=function(x,z)
+            local c,r=math.floor(x/64)+1,math.floor(z/64)+1
+            local land=(c>=2 and c<=18 and r>=2 and r<=31)
+                or (c>=26 and c<=45 and r>=2 and r<=31)
+                or (c>=19 and c<=25 and ((r>=10 and r<=11) or (r>=23 and r<=24)))
+            return land and 10 or -10
+        end
+        w.client.Spring.GetTeamStartPosition=function(t)
+            if t==1 then return 1120,0,672 end
+            if t==2 and scenario=='enemyStart' then return 1696,0,672 end
+            return -1,0,-1
+        end
+        local policy=w.client.VFS.Include('luarules/configs/prometheus/expansion.lua')
+        local terrain=w.client.VFS.Include('luarules/gadgets/prometheus/expansion_terrain.lua')(policy)
+        for _=1,1000 do if terrain.ready then break end;terrain.Update() end
+        assert(terrain.ready)
+        w.client.gadget.expansionTerrain=terrain
+        w.add(10,side=='protagon' and 'operativeinvestigator' or 'operativepropagator',1,1120,672)
+        if scenario=='parallel' then
+            w.add(11,side=='protagon' and 'operativeinvestigator' or 'operativepropagator',1,1120,672)
+        end
+        w.add(100,'house_asian1',0,1056,672)
+        w.add(101,'house_asian1',0,1696,672)
+        w.add(102,'house_asian1',0,1824,672)
+        w.add(103,'house_asian1',0,1824,800)
+        w.add(104,'house_asian1',0,1952,800)
+        if scenario=='concentrated' then
+            w.add(20,'propagandaserver',1,2100,1100)
+            w.add(21,'propagandaserver',1,2400,1100)
+        end
+        w.tick(2)
+        local order=assert(w.has(-names[side..'safehouse'].id,10),'geographic placement must dispatch construction')
+        eq(order.params[1],(scenario=='fresh' or scenario=='parallel') and 1696 or 1056,side..' expansion '..scenario)
+        if scenario=='parallel' then
+            w.tick(92) -- one construction dispatch per economy pass
+            eq(assert(w.has(-names[side..'safehouse'].id,11)).params[1],1056,
+                'parallel builders must account for the first reserved island investment')
+        end
+        eq(w.server.gadget.commandAudit[1].rejected,0,'accepted expansion order')
+    end
+end
+print('PASS Prometheus geographic construction orders: both factions prefer usable islands, diversify investment and avoid enemy starts')
