@@ -1586,6 +1586,12 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
         while boolStunImpact do Sleep(33) end
         if boolDying or humanShieldCarrier then return 0 end
         if onFrame then onFrame(i) end
+        -- No yields during command dispatch. Recheck ownership after each
+        -- frame callback, keeping random draws in the original command order.
+        local passenger = passengerTransport and passengerTransport:IsActive() and passengerTransport
+        local protectUpper = (gatheringParticipation and gatheringParticipation:OwnsUpperBody()
+            and requestedName ~= gatheringParticipation.animation)
+            or (isPrayerGestureActive() and animname ~= prayerAnimationName)
         local commands = anim[i].commands;
         for j = 1, #commands do
             local cmd = commands[j];
@@ -1603,16 +1609,12 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
                 end
 
                 if not boolStunImpact and not bagAlignment.owns(cmd.p) and not piecesToFilterOutTable[cmd.p] and
-                   not (passengerTransport and passengerTransport:OwnsPiece(cmd.p)) and
-                   not (gatheringParticipation and gatheringParticipation:OwnsUpperBody() and upperBodyPieces[cmd.p] and
-                        requestedName ~= gatheringParticipation.animation) and
-                   not (isPrayerGestureActive() and upperBodyPieces[cmd.p] and
-                        animname ~= prayerAnimationName) then
-                    bagAlignment.poseCommand(cmd.p, cmd.a, axisSign[cmd.a] * (cmd.t + randoffset), cmd.s * speedFactor, cmd.c)
-                    animCmd[cmd.c](cmd.p, cmd.a,
-                                   axisSign[cmd.a] * (cmd.t + randoffset),
-                                   cmd.s * speedFactor)
-
+                   not (passenger and passenger:OwnsPiece(cmd.p)) and
+                   not (protectUpper and upperBodyPieces[cmd.p]) then
+                    local target = axisSign[cmd.a] * (cmd.t + randoffset)
+                    local rate = cmd.s * speedFactor
+                    bagAlignment.poseCommand(cmd.p, cmd.a, target, rate, cmd.c)
+                    animCmd[cmd.c](cmd.p, cmd.a, target, rate)
                 end
             end
         end
