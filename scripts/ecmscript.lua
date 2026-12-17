@@ -13,6 +13,8 @@ local ecmIconSfxTypes = getECMSpecialSFXIconTypes(UnitDefs)
 local stunnableUnitTypes = getStunnedInBlackOutUnitTypes(UnitDefs)
 local nimrodDefID = UnitDefNames["nimrod"].id
 local manualFire = CMD.MANUALFIRE or CMD.DGUN
+local shutdownRules = VFS.Include('luarules/configs/electronic_warfare.lua')
+local shutdownTarget = VFS.Include('scripts/lib_ecm_shutdown.lua')(Spring,UnitDefs,shutdownRules,stunUnit)
 function script.HitByWeapon(x, z, weaponDefID, damage) end
 GameConfig= getGameConfig()
 speedfactor = 2.0
@@ -54,8 +56,8 @@ function eatECMcon()
         foreach(getAllNearUnit(unitID, 100),
             function (id)
                 local defID = Spring.GetUnitDefID(id)
-                if stunnableUnitTypes[defID] then
-                    stunUnit(unitID, 0.5)
+                if stunnableUnitTypes[defID] and not Spring.AreTeamsAllied(myTeamID,Spring.GetUnitTeam(id)) then
+                    stunUnit(id, 0.5)
                 end
 
                 -- A Nimrod is the orbital downlink. ECM resting on an enemy
@@ -171,6 +173,8 @@ function hoverAboveGrounds(distanceToHover)
         local commands = Spring.GetUnitCommands(unitID, 1)
         local command = commands and commands[1]
         local moving = false
+        if command and command.id==CMD.ATTACK and #command.params==1
+            and shutdownTarget(unitID,command.params[1]) then return end
         if command and command.id == manualFire then
             -- Do not charge at a taxi. Drop stale orders (including queued
             -- repeats) if the flight left range before the weapon could fire.

@@ -153,6 +153,19 @@ return function(side,allyTeam,policy,morphOptions)
         end
     end
 
+    local function shutdownTarget(origin,targets,assigned)
+        local best,score
+        for _,target in ipairs(targets) do
+            if target.kind=='enemy' and rules.shutdownTargets[target.def.name]
+                and not (assigned and assigned[target.id]) and not spGetUnitIsStunned(target.id)
+                and not exposed(origin,target.pos,traps) then
+                local value=target.value/(1+distance(origin,target.pos)/1000000)
+                if not score or value>score then best,score=target,value end
+            end
+        end
+        return best
+    end
+
     local function deployTrap(c,id,pos)
         -- Protect the network first. Trade with the closest opposing trap
         -- when there is no incoming ECM to intercept.
@@ -192,10 +205,12 @@ return function(side,allyTeam,policy,morphOptions)
         end
         if not funded(0,0) then M.status="protecting reserves";return end
         local needTrap=#hostiles>0 or #traps>0
-        local needECM=manualFire and #flights>0 and c.count(taxi)==0 and bestTarget(c.home,c.targets)
+        local needShutdown=shutdownTarget(c.home,c.targets)
+        local needECM=needShutdown or (manualFire and #flights>0 and c.count(taxi)==0 and bestTarget(c.home,c.targets))
         if not needTrap and not needECM and c.count(taxi)==0 and c.count("icon_emc")==0
             and c.count("icon_honeypot")==0 then return end
         local factory
+        local assignedShutdowns={}
         for _,id in ipairs(c.owned) do
             local name=c.definition(id).name
             if (name==producer or software[name] or name==taxi) and c.available(id) then
@@ -203,8 +218,13 @@ return function(side,allyTeam,policy,morphOptions)
                 if name==producer then factory=id
                 elseif pos and name=="icon_honeypot" then deployTrap(c,id,pos)
                 elseif pos and name=="icon_emc" then
-                    if needECM then deployECM(c,id,pos)
-                    elseif c.busy(id) and c.orders[id] and c.orders[id].job=="intercept civilian taxi" then
+                    local target=shutdownTarget(pos,c.targets,assignedShutdowns)
+                    if target then
+                        assignedShutdowns[target.id]=true
+                        c.send(id,CMD.ATTACK,{target.id},"stun enemy production")
+                    elseif not needShutdown and needECM then deployECM(c,id,pos)
+                    elseif c.busy(id) and c.orders[id] and (c.orders[id].job=="intercept civilian taxi"
+                        or c.orders[id].job=="stun enemy production") then
                         c.send(id,CMD.STOP,{},"end intercept")
                     end
                 elseif pos and M.Hijacked(id,name) then

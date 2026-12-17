@@ -261,6 +261,9 @@ HoneypotIcon.weapons = {}
 
 -- Add the manual slot only after cloning the two unarmed software icons.
 ElectronicCounterMeasureIcon.canmanualfire = true
+ElectronicCounterMeasureIcon.description = "Counters software; sacrifice against a launcher or factory to stun production"
+ElectronicCounterMeasureIcon.customparams.helptext = "Software to undo enemy software. Attack an exposed enemy launcher, warhead factory or assembly: reach 100 elmos, consume this ECM, and stun production for 30 seconds. Manual Fire retains civilian VTOL hacking."
+ElectronicCounterMeasureIcon.weapons[1] = {name = "marker", onlytargetcategory = "ABSTRACT GROUND BUILDING"}
 ElectronicCounterMeasureIcon.weapons[2] = {name = "ecmvtolhack", onlytargetcategory = "AIR"}
 
 local RevealDoubleAgentsIcon =

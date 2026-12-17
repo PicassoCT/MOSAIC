@@ -79,6 +79,7 @@ local spEcho = Spring.Echo
 local spGetGameFrame = Spring.GetGameFrame
 local spGetTeamUnitsSorted = Spring.GetTeamUnitsSorted
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitIsStunned = Spring.GetUnitIsStunned
 local spPlaySoundFile = Spring.PlaySoundFile
 local spSetGameRulesParam = Spring.SetGameRulesParam
 
@@ -348,7 +349,8 @@ function constantCheck(frame)
                 for launcherID, data in pairs(launchersT) do
                     step =data.steps
                        -- Spring.Echo("Launcher "..launcherID.." has "..step .." of "..GameConfig.military.launcher.readySteps.." steps to go")
-                    if launcherID and step >= GameConfig.military.launcher.readySteps and  data.payload then
+                    if launcherID and step >= GameConfig.military.launcher.readySteps and data.payload
+                        and not spGetUnitIsStunned(launcherID) then
                         local rocketID = createUnitAtUnit(teamID, "launchedicbm",
                                               launcherID, 0, 70, 0)
                         if rocketID then

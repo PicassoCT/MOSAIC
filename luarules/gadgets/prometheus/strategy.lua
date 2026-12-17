@@ -110,7 +110,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         -- retargeting of Gaia traffic, even after an assignment changes.
         if cmd==CMD.ATTACK and caution.walkers[definition(id).name] then
             local target=params[1]
-            if (spGetUnitTeam(target)==gaia and (debt>0 or spGetUnitRulesParam(target,"objective_protagon")==nil
+            if (spGetUnitTeam(target)==gaia and not security.ConvoyAttacker(target,frame) and (debt>0 or spGetUnitRulesParam(target,"objective_protagon")==nil
                 or spGetUnitRulesParam(target,"objective_destroyed")==1))
                 or not caution.Progress(target,frame) then
                 send(id,CMD.STOP,{},"defend without collateral")
@@ -230,8 +230,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             local t=spGetUnitTeam(id)
             local neutral=t==gaia
             local enemy=t and t~=gaia and not Spring.AreTeamsAllied(t,teamID)
+            local convoyAttacker=(neutral or enemy) and security.ConvoyAttacker(id,frame)
             -- Explicit LOS guard even when the host is a full-view spectator.
-            local los=enemy and Spring.GetUnitLosState(id,allyTeamID)
+            local los=(enemy or convoyAttacker) and Spring.GetUnitLosState(id,allyTeamID)
             local visible=los==true or (type(los)=="table" and los.los)
             if neutral or visible then
                 local def=definition(id)
@@ -250,7 +251,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     elseif visible and not Spring.GetUnitIsCloaked(id) then
                         local hijacked=ew.active and ew.Hijacked(id,def.name)
                         local power=math.max(1,(def.metalCost or 100)/500)
-                        if hijacked or #(def.weapons or {})>0 then threats[#threats+1]={id=id,pos=pos,power=power,def=def} end
+                        if convoyAttacker or hijacked or #(def.weapons or {})>0 then
+                            threats[#threats+1]={id=id,pos=pos,power=power,def=def,convoyAttacker=convoyAttacker}
+                        end
                         local value=economicNames[def.name] and 8 or (def.name:find("safehouse") and 10 or 3)
                         value=objectivePolicy.productionValues[def.name] or value
                         if def.name:find("operative") then value=10 end
@@ -1030,8 +1033,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function eventFrame() return Spring.GetGameFrame and Spring.GetGameFrame() or frame end
     function S.UnitDamaged(id,defID,t,damage,paralyzer,weapon,projectile,attacker,attackerDef,attackerTeam)
         adaptation.Damaged(id,damage,paralyzer,attackerTeam,eventFrame())
+        local def=UnitDefs[defID]
+        if def and attackerTeam and attackerTeam~=teamID and not Spring.AreTeamsAllied(attackerTeam,teamID) then
+            security.Damaged(id,def.name,damage,attacker,eventFrame())
+        end
     end
     function S.EnemyDestroyed(id,defID,t,attacker,attackerDef,attackerTeam)
+        security.Forget(id)
         caution.Forget(id)
         containment.Invalidate(id)
         local house=productionIntel.Forget(id)
@@ -1043,6 +1051,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         adaptation.EnemyDestroyed(id,attackerTeam,eventFrame())
     end
     function S.UnitTaken(id)
+        security.Forget(id)
         caution.Forget(id)
         containment.Invalidate(id)
         productionIntel.Forget(id)
@@ -1050,6 +1059,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         pending[id],orders[id],settings[id],missions[id],raidJobs[id]=nil,nil,nil,nil,nil
     end
     function S.UnitDestroyed(id,defID)
+        security.Forget(id)
         caution.Forget(id)
         containment.Invalidate(id)
         productionIntel.Forget(id)

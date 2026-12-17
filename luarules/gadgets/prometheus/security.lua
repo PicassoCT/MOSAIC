@@ -2,6 +2,8 @@
 -- Uses normal owned-unit commands and the strategy's visible threat snapshot.
 local policy = VFS.Include('luarules/configs/prometheus/security.lua')
 local abs, floor, max = math.abs, math.floor, math.max
+local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
+local spGetUnitDefID = Spring.GetUnitDefID
 local function distance(a,b) return (a.x-b.x)^2+(a.z-b.z)^2 end
 local directions = {{x=0,z=1},{x=1,z=0},{x=0,z=-1},{x=-1,z=0}}
 
@@ -11,6 +13,34 @@ return function(side)
     local sites, structures, builder = {}, {}, nil
     local construction
     local regroup
+    -- Damage supplies identity, not visibility. The strategy admits these
+    -- contacts to its threat snapshot only while they are visible/uncloaked.
+    local convoyAttackers = {}
+    function M.Damaged(id, name, damage, attacker, frame)
+        if side~='antagon' or not attacker or not damage or damage<=0 then return end
+        local protectsPayload = name==policy.payload
+        if not protectsPayload then
+            for _,cargo in ipairs(spGetUnitIsTransporting(id) or {}) do
+                local def=UnitDefs[spGetUnitDefID(cargo) or -1]
+                if def and def.name==policy.payload then protectsPayload=true;break end
+            end
+        end
+        if protectsPayload then convoyAttackers[attacker]=frame+policy.convoyAttackerMemoryFrames end
+    end
+    function M.ConvoyAttacker(id, frame)
+        local expires=convoyAttackers[id]
+        if expires and frame<expires then return true end
+        convoyAttackers[id]=nil
+        return false
+    end
+    function M.Forget(id) convoyAttackers[id]=nil end
+    local function convoyUnderAttack(frame)
+        local attacked=false
+        for id in pairs(convoyAttackers) do
+            if M.ConvoyAttacker(id,frame) then attacked=true end
+        end
+        return attacked
+    end
     local wall, checkpoint = UnitDefNames.brehmerwall, UnitDefNames.checkpoint
     local geometryEnabled = wall and wall.xsize and wall.zsize
         and Spring.Pos2BuildPos and Spring.TestBuildOrder and Spring.TestMoveOrder
@@ -299,8 +329,11 @@ return function(side)
             local intruder,nearest
             for _,t in ipairs(c.threats) do
                 local d=distance(t.pos,target)
-                if not t.def.canFly and d<policy.guardRadius^2 and distance(p,t.pos)<policy.guardRadius^2
-                    and (not nearest or d<nearest) then intruder=t;nearest=d end
+                if (not t.def.canFly or t.convoyAttacker) and d<policy.guardRadius^2 and distance(p,t.pos)<policy.guardRadius^2
+                    and (not intruder or (t.convoyAttacker and not intruder.convoyAttacker)
+                        or ((t.convoyAttacker==true)==(intruder.convoyAttacker==true) and d<nearest)) then
+                    intruder=t;nearest=d
+                end
             end
             if intruder and distance(p,target)<policy.guardRadius^2 then
                 c.send(best,CMD.ATTACK,{intruder.id},'defend launch intruder')
@@ -338,7 +371,7 @@ return function(side)
             end
         end
         local waiting=false
-        if convoy and loaded and #escorts>0 and c.risk(convoy,600)==0 then
+        if convoy and loaded and #escorts>0 and not convoyUnderAttack(c.frame) and c.risk(convoy,600)==0 then
             if not regroup or regroup.courier~=courier then regroup={courier=courier,retry=0} end
             local gap=0
             for _,id in ipairs(escorts) do gap=max(gap,distance(c.position(id),convoy)) end

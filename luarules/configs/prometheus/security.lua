@@ -13,6 +13,7 @@ return {
     escortRegroupDistance = 180,
     escortWaitFrames = 600,
     escortRetryFrames = 300,
+    convoyAttackerMemoryFrames = 900,
     maximumSites = 2,
     maximumWalls = 96,
     maximumCheckpoints = 8,
