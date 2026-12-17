@@ -552,80 +552,49 @@ function rainyDayCare()
     end
 end
 
-function getVectorTable(pieceName)
-    ex, ey, ez = Spring.GetUnitPiecePosition(unitID, pieceName)
-    return {x=ex,y=ey, z=ez}
-end
+function noCapesControl(leftPiece, rightPiece)
+    local coats = TablesOfPiecesGroups.Coat
+    if not coats then return end
+    local getPosition = Spring.GetUnitPiecePosition
+    local deg, atan2, abs = math.deg, math.atan2, math.abs
+    local floor, min = math.floor, math.min
 
-function noCapesControl( leftPiece, rightPiece)
-if not TablesOfPiecesGroups["Coat"] then return end
-
-coatMap= {
-    single= {
-        left = {
-            start = 2,
-            ends = 4,
-            degStart=100,
-            degEnd= 30
-        },
-        right = {
-           start = 5,
-           ends = 7,
-            degStart=-100,
-            degEnd= -30
-
-        }
-    },
-both = {
-    start = 8,
-    ends= 10
-        }
-
-}
-
-getIntervalOrDefault = function(pieceID, name)
-    vR = getVectorTable(pieceID)
-    degVal =  math.deg(math.atan2(vR.x,vR.z))
-
-        intervals = coatMap.single[name].ends - coatMap.single[name].start
-        arc = math.abs(coatMap.single[name].degStart -  coatMap.single[name].degEnd)
-        arcseg = arc/intervals
-        if math.abs(degVal-coatMap.single[name].degStart) < 10 then return false, 1 end 
-
-    for i=0, intervals do
-        if inLimit(i*arcseg, degVal,(i+1)*arcseg) == true then
-            return true, coatMap.single[name].start+i
+    -- Three poses per arm, followed by three combined poses.
+    local function armPose(arm, restAngle)
+        local x, _, z = getPosition(unitID, arm)
+        local angle = deg(atan2(x, z))
+        if abs(angle - restAngle) < 10 then return end
+        for i = 0, 2 do
+            if inLimit(i * 35, angle, (i + 1) * 35) then return i end
         end
     end
 
-  return false, 1
-end
-
-hideT(TablesOfPiecesGroups["Coat"])
-defaultCoat = TablesOfPiecesGroups["Coat"][1]
-Show(defaultCoat)
-while true do
-    leftValue, leftIndex = getIntervalOrDefault( leftPiece, "left")
-    rightValue, rightIndex = getIntervalOrDefault ( rightPiece, "right")
-    
-    hideT(TablesOfPiecesGroups["Coat"])
-    if not leftValue and not rightValue then Show(defaultCoat) end
-    if leftValue and not rightValue then Show(TablesOfPiecesGroups["Coat"][leftIndex]) end
-    if not leftValue and  rightValue then Show(TablesOfPiecesGroups["Coat"][rightIndex]) end
-
-    if leftValue and rightValue then
-        leftIndex = leftIndex - coatMap.single.left.start
-        rightIndex = rightIndex - coatMap.single.right.start
-        midIndex = math.min(coatMap.both.start + math.floor((leftIndex+rightIndex)/2), coatMap.both.ends)
-        Show(TablesOfPiecesGroups["Coat"][midIndex])
+    hideT(coats)
+    local visible
+    while true do
+        local left = armPose(leftPiece, 100)
+        local right = armPose(rightPiece, -100)
+        local index = 1
+        if left and right then
+            index = min(8 + floor((left + right) / 2), 10)
+        elseif left then
+            index = 2 + left
+        elseif right then
+            index = 5 + right
+        end
+        local nextPiece = coats[index]
+        if nextPiece ~= visible then
+            if visible then Hide(visible) end
+            Show(nextPiece)
+            visible = nextPiece
+        end
+        Sleep(250)
     end
-Sleep(250)
-end
-
 end
 
 -- A disguise can walk briskly without interrupting an injury sprint or panic.
 local disguiseWalkSpeed
+
 function setDisguiseCatchUp(active)
     disguiseWalkSpeed = active and 0.8 or nil
     if damagedCoolDown <= 0 and GG.GlobalGameState == GameConfig.game.states.normal then
