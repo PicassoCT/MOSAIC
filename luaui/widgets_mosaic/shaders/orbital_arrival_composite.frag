@@ -105,23 +105,12 @@ void main() {
     // Reveal the real ground and objects at that scale, with no extra zoom or
     // rotation. CopyToTexture is an unflipped OpenGL framebuffer copy; every
     // renderer pass supplies explicit bottom-left UVs to avoid TexRect defaults.
-    vec3 live = texture2D(liveTex, uv).rgb;
-    // The parting veil filters the map's own colors. Cool the shadows
-    // slightly in the same grey as the smog, then restore full saturation.
-    if (descent > .69 && descent < .98 && hasLive != 0) {
-        float luma = dot(live, vec3(.2126, .7152, .0722));
-        float mist = 1.0 - smoothstep(.73, .98, descent);
-        vec3 filtered = mix(vec3(luma),live,.38);
-        filtered = mix(filtered,vec3(.207,.214,.228),.18);
-        live = mix(live,filtered,mist);
-    }
-
+    ivec2 liveSize = textureSize(liveTex, 0);
+    vec3 live = texelFetch(liveTex,
+        clamp(ivec2(uv * vec2(liveSize)), ivec2(0), liveSize - 1), 0).rgb;
     // Native-resolution texels and a complete grade/overlay release make the
     // final image identical to the captured game framebuffer, including edges.
     if (descent >= 0.98) {
-        ivec2 size = textureSize(liveTex, 0);
-        live = texelFetch(liveTex,
-            clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).rgb;
         // Even mix(a,b,1) may round on a driver. Bypass every color operation
         // once the artwork is gone, including stale cached cloud opacity.
         if (hasLive != 0 && (hasArtwork == 0 || fade >= 1.0)) {
@@ -129,7 +118,7 @@ void main() {
             return;
         }
     }
-    float reveal = smoothstep(0.43, 0.98, descent) * (1.0 - orbit.a) * float(hasLive);
+    float reveal = step(0.55, descent) * (1.0 - orbit.a) * float(hasLive);
     // A 30 Hz cloud cache can trail this display-rate frame. Release its last
     // residual alpha too, so .98..1 remains exact even between cloud refreshes.
     if (descent >= 0.98) reveal = float(hasLive);

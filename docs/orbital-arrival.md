@@ -36,15 +36,15 @@ samples give the billows internal shading. Regional fronts, detached cloud
 banks, thin cirrus, haze, and seeded smoke/ash/dust incidents remain separate
 layers. None receives an elapsed-time or wind offset.
 
-## Golden hour and the smog reveal
+## Golden hour and parting clouds
 
 After the district hold, a virtual eye travels through a separate cumulus
 volume in 56 steps per ray. Its light comes from 13 degrees above the horizon.
 The match seed shifts the flight path slightly. The approaching cloud inherits the amber survey
 colors before the golden highlights and blue shadows emerge. The district's existing fires
 and smoke show briefly through openings, then disappear with the ground image.
-Pearl-grey light fades into a single layer of cool smog that parts
-from the centre out. No incident effects are added to the live capture.
+The cloud volume opens from the centre out, with wisps at different
+depths clearing at different times. No incident effects are added to the live capture.
 
 Run `python3 tools/bake_arrival_cloud.py` from the game root with NumPy, SciPy
 and Pillow to regenerate `luaui/widgets_mosaic/images/arrival_cloud.png`.
@@ -126,8 +126,8 @@ Planetary optical descent and cloud transit are separate shader values. The
 fourth snapshot cannot accidentally reveal the live scene. At cloud descent
 `0.42–0.55`, the cloud image fully covers the transition. The display-rate
 compositor waits until the cached cloud pass has reached the covered scene
-before exposing the clean live capture. Thinning smog then reveals it at its
-native screen scale, with saturation returning gradually as the cool haze clears.
+before exposing the clean live capture. Cloud transmittance reveals the live map at its
+native screen scale and in its original colors, with no intermediate layer.
 There is no additional three-times zoom of the live image.
 
 The widget captures before interface drawing and reuses that clean texture in

@@ -70,6 +70,7 @@ jobs:
             /gamedata/unitdefs_pre.lua
             /gamedata/unit_script_header.lua
             /gamedata/explosions/railGunCeg.lua
+            /gamedata/explosions/orbital_scorch.lua
             /luarules/gadgets/game_sattelite.lua
             /luarules/gadgets/gfx_explosion_lights.lua
             /luarules/gadgets/unit_aircraft_crashing.lua

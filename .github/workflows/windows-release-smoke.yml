@@ -1,0 +1,46 @@
+name: Windows release smoke
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_tag:
+        description: 'Existing draft release tag containing the candidate assets'
+        required: true
+        type: string
+      expected_version:
+        description: 'Exact packaged version'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/external-tests
+      - name: Download candidate assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+        run: |
+          gh release download $env:CANDIDATE_TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP/candidate" --pattern '*windows-portable.zip*' --pattern manifest.json --pattern download-parts.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native runtime and isolated archive discovery
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          python "$env:RUNNER_TEMP/mosaic-validation/tests/windows_portable_smoke.py" --downloads "$env:RUNNER_TEMP/candidate" --output "$env:RUNNER_TEMP/smoke-evidence" --version $env:EXPECTED_VERSION --commit $env:GITHUB_SHA
+      - name: Preserve verification report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-smoke-${{ github.sha }}
+          path: ${{ runner.temp }}/smoke-evidence/windows-smoke.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -425,7 +425,7 @@ function M.newRenderer()
       gl.Clear(0, 0, 0, 0)
       gl.Blending(false)
       if self.surveyTexture then gl.Texture(0, self.surveyTexture) end
-      local useCloud = cloudDescent > 0 and cloudDescent < 0.605
+      local useCloud = cloudDescent > 0 and cloudDescent < 0.96
       if useCloud then
         useCloud = gl.Texture(1, atlas)
         self.cloudAtlas = self.cloudAtlas or useCloud

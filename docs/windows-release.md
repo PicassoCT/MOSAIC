@@ -12,14 +12,14 @@ Requirements: Git, Python 3.12, and 7-Zip (`7z` or `7zz`) for 7z/SD7 inputs.
 Run from a clean committed checkout. Output must be a new directory.
 
 ```bash
-bash pack_mosaic.sh --output ../mosaic-game --expected-version 1.036
-bash pack_mosaic_full.sh --output ../mosaic-windows --expected-version 1.036
+bash pack_mosaic.sh --output ../mosaic-game --expected-version 1.044
+bash pack_mosaic_full.sh --output ../mosaic-windows --expected-version 1.044
 ```
 
 On Windows, use the Python entry point directly:
 
 ```powershell
-python tools/package_windows_release.py --output ../mosaic-windows --expected-version 1.036 --inputs packaging/windows-inputs.json
+python tools/package_windows_release.py --output ../mosaic-windows --expected-version 1.044 --inputs packaging/windows-inputs.json
 ```
 
 The committed input lock pins all four downloads by exact version and SHA-256.
@@ -98,19 +98,18 @@ The **Windows release artifacts** workflow tests packaging on Linux and Windows
 using the separately published suite pinned by `.github/mosaic-tests.ref`.
 Tests stay outside the game checkout.
 
-Manual dispatch builds the selected ref with an explicit expected game version.
-Pull requests from this repository's `release/windows-portable-*` branches also
-build a full portable candidate after tests pass. Both routes check out the exact
-candidate commit, and the uploaded artifact name includes that SHA. Fork pull
-requests run the regression suite without building a release bundle. Disabling
-`portable` on manual dispatch builds only the game SDZ.
+Manual dispatch of **Windows release artifacts** builds the selected ref with an
+explicit expected game version. Disabling `portable` builds only the game archive.
 
-Full portable candidates then run a Windows smoke job from a fresh path with
-spaces. It verifies the manifest and payload checksums, executes the bundled
-Java and engine, checks the pinned lobby's command-line configuration, and checks
-native game/map discovery and data-directory isolation. Its evidence is uploaded
-separately. Interactive lobby sign-in, joining the MOSAIC room, rendered gameplay
-and the GTX 1050 Ti performance capture still require their own runtime checks.
+After uploading a candidate to a draft GitHub release, dispatch **Windows release
+smoke** on that same source commit with its `candidate_tag` and `expected_version`.
+It downloads the portable archive (or its numbered parts), verifies the source
+commit and all payload checksums, and extracts into a fresh path with spaces.
+Native Windows checks execute bundled Java, the lobby command-line help and the
+headless engine, then verify game/map discovery and data-directory isolation
+through the bundled unitsync library. Evidence is uploaded separately.
+Interactive lobby sign-in, joining a room, rendered gameplay and the GTX 1050 Ti
+performance capture still require their own runtime checks.
 
 Uploads are Actions artifacts with 14-day retention. The workflow has
 `contents: read`; it creates no release, tag or repository push. Publishing is a
