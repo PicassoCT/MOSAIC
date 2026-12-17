@@ -1,5 +1,6 @@
 -- Lua 5.1. Exercise real response logic with a deterministic Spring model.
 GG={InstanceCulture='asian'}
+Spring={} -- lib_mosaic caches engine calls at load time.
 UnitDefNames=setmetatable({}, {__index=function()return {id=1}end})
 UnitDefs={{id=1,buildOptions={}}}
 dofile('scripts/lib_mosaic.lua')
