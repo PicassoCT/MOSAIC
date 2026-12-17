@@ -2,7 +2,8 @@ include "createCorpse.lua"
 include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 
-local Animations = include('animations_ground_walker.lua')
+local animationCacheKey = 'ground-walker-keyframes-v1:' .. unitDefID
+local Animations
 include "lib_mosaic.lua"
 
 local TablesOfPiecesGroups = {}
@@ -239,6 +240,11 @@ function walkAnimationLoop()
 end
 
 function setupAnimation()
+    -- Piece IDs and bind offsets are model-specific. Publish only after
+    -- conversion, so later walkers never swap axes twice.
+    Animations = GetSharedOneTimeResult and GetSharedOneTimeResult(animationCacheKey)
+    if Animations then return end
+    Animations = include('animations_ground_walker.lua')
     local map = Spring.GetUnitPieceMap(unitID);
       local switchAxis = function(axis)
         if axis == z_axis then return y_axis end
@@ -271,7 +277,7 @@ function setupAnimation()
         end
     end
 
-   -- echo("End setupAnimation groundwalker")
+    if SetSharedOneTimeResult then SetSharedOneTimeResult(animationCacheKey, Animations) end
 end
 
 local animCmd = {['turn'] = Turn, ['move'] = Move};
