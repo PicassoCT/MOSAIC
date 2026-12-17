@@ -18,6 +18,7 @@ return {
 
                
        
+    -- Keep both speeds and compensate for fewer particles over the six-frame fade.
     Flash = {
       air                = true,
       class              = [[CSimpleParticleSystem]],
@@ -27,13 +28,17 @@ return {
         alwaysvisible = true,
       properties = {
         airdrag            = 1,
-        colormap           = [[1 0.6 0.3 0.01  1 0.6 0.12 0.01    0 0 0 0.01]],
+        colormap           = [[
+          1 0.75 0.375 0.01   1 0.75 0.30 0.01   1 0.75 0.225 0.01
+          1 0.75 0.15 0.01   0.833 0.50 0.10 0.01   0.417 0.25 0.05 0.01
+          0 0 0 0.01
+        ]],
         directional        = true,
         emitrot            = 0,
         emitrotspread      = 0,
         emitvector         = [[dir]],
         gravity            = [[0, 0, 0]],
-        numparticles       = 5,
+        numparticles       = 4,
         particlelife       = 6,
         particlelifespread = 0,
         particlesize       = 0.5,
@@ -56,13 +61,17 @@ return {
       alwaysvisible = true,
       properties = {
         airdrag            = 1,
-        colormap           = [[1 0.4 0.3 0.01     1 0.6 0.12 0.01      0 0 0 0.01]],
+        colormap           = [[
+          1 0.50 0.375 0.01   1 0.583 0.30 0.01   1 0.667 0.225 0.01
+          1 0.75 0.15 0.01   0.833 0.50 0.10 0.01   0.417 0.25 0.05 0.01
+          0 0 0 0.01
+        ]],
         directional        = true,
         emitrot            = 0,
         emitrotspread      = 0,
         emitvector         = [[dir]],
         gravity            = [[0, 0, 0]],
-        numparticles       = 5,
+        numparticles       = 4,
         particlelife       = 6,
         particlelifespread = 0,
         particlesize       = 0.5,
