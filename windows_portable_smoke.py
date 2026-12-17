@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import zipfile
 
 
@@ -82,7 +83,25 @@ def main():
     assert 'MOSAIC_LOBBY_CLI_OK' in lobby_check
     for flag in ('--skylobby-root', '--spring-root', '--server-url', '--filter-battles', '--no-update-check'):
         assert flag in (root / 'Start-Mosaic.cmd').read_text(), flag
-    os.environ.update({key: env[key] for key in ('SPRING_DATADIR', 'SPRING_WRITEDIR', 'SPRING_ISOLATED')})
+    # The MinGW unitsync DLL and CPython use different Windows CRTs. Start a
+    # fresh process with the launcher environment already set, so both CRTs
+    # inherit the same data paths instead of relying on Python's live updates.
+    native_report = output / 'windows-native.json'
+    run([sys.executable, Path(__file__).resolve(), '--unitsync', root, args.version, native_report])
+    native = json.loads(native_report.read_text())
+    evidence = dict(passed=True, game_version=args.version, source_commit=args.commit,
+                    java=java_version, engine=engine_version, verified_payload_files=len(embedded['payload_files']),
+                    scope='Native Windows Java, lobby argument parsing, headless engine, unitsync game/map discovery, isolation and payload hashes; no rendered match or lobby sign-in',
+                    performance_gate='unverified', **native)
+    (output / 'windows-smoke.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    print(json.dumps(evidence, indent=2))
+
+
+def verify_unitsync(root, version):
+    root = Path(root).resolve()
+    data = root / 'data'
+    engine = data / 'engine/mosaic-pinned'
+    embedded = json.loads((root / 'manifest.json').read_text())
     os.chdir(root)
     dll_path = os.add_dll_directory(str(engine))
     api = C.CDLL(str(engine / 'unitsync.dll'))
@@ -94,11 +113,15 @@ def main():
     assert fn('Init', C.c_int, C.c_bool, C.c_int)(False, 0) == 1
     try:
         count = fn('GetPrimaryModCount', C.c_int)()
-        index = fn('GetPrimaryModIndex', C.c_int, C.c_char_p)(f'MOSAIC {args.version}'.encode())
-        assert count == 1 and index >= 0, (count, index)
+        index = fn('GetPrimaryModIndex', C.c_int, C.c_char_p)(f'MOSAIC {version}'.encode())
+        print('Native game discovery:', count, index, flush=True)
+        directories = [fn('GetDataDirectory', C.c_char_p, C.c_int)(i).decode()
+                       for i in range(fn('GetDataDirectoryCount', C.c_int)())]
+        print('Native data directories:', directories, flush=True)
+        assert count == 1 and index >= 0, (count, index, directories)
         game = fn('GetPrimaryModArchive', C.c_char_p, C.c_int)(index).decode()
         checksum = fn('GetPrimaryModChecksum', C.c_uint, C.c_int)(index)
-        assert game.lower() == f'Mosaic_v{args.version}.sd7'.lower() and checksum != 0
+        assert game.lower() == f'Mosaic_v{version}.sd7'.lower() and checksum != 0
         maps = [fn('GetMapName', C.c_char_p, C.c_int)(i).decode()
                 for i in range(fn('GetMapCount', C.c_int)())]
         assert embedded['inputs']['map']['version'] in maps, maps
@@ -113,17 +136,15 @@ def main():
                 break
             errors.append(error.decode())
         assert not errors, errors
-        evidence = dict(passed=True, game_version=args.version, source_commit=args.commit,
-                        java=java_version, engine=engine_version, game=game, checksum=checksum,
-                        maps=maps, data_directories=directories, verified_payload_files=len(embedded['payload_files']),
-                        scope='Native Windows Java, lobby CLI, headless engine, unitsync game/map discovery, isolation and payload hashes; no rendered match or lobby sign-in',
-                        performance_gate='unverified')
-        (output / 'windows-smoke.json').write_text(json.dumps(evidence, indent=2) + '\n')
-        print(json.dumps(evidence, indent=2))
+        return dict(game=game, checksum=checksum, maps=maps, data_directories=directories)
     finally:
         api.UnInit()
         dll_path.close()
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == '--unitsync':
+        report = Path(sys.argv[4]).resolve()
+        report.write_text(json.dumps(verify_unitsync(sys.argv[2], sys.argv[3]), indent=2) + '\n')
+    else:
+        main()
