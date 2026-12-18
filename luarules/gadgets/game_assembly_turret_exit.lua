@@ -1,15 +1,19 @@
 function gadget:GetInfo()
-    return {name = "Assembly turret delivery", desc = "Place completed stationary turrets outside their assembly's house",
+    return {name = "Assembly turret delivery", desc = "Place completed stationary turrets outside their safehouse or assembly",
         author = "MOSAIC contributors", license = "GPL3", layer = 0, enabled = true}
 end
 if not gadgetHandler:IsSyncedCode() then return false end
 
 VFS.Include("scripts/lib_UnitScript.lua")
 VFS.Include("scripts/lib_mosaic.lua")
-local assemblyNames = {antagonassembly=true, protagonassembly=true}
-local assemblies, turrets = {}, {}
+-- Only fixed factories deploy turrets around the host building.
+local turretFactoryNames = {
+    antagonassembly=true, protagonassembly=true,
+    antagonsafehouse=true, protagonsafehouse=true,
+}
+local turretFactories, turrets = {}, {}
 for defID,def in pairs(UnitDefs) do
-    assemblies[defID] = assemblyNames[def.name]
+    turretFactories[defID] = turretFactoryNames[def.name]
     turrets[defID] = (def.customParams or {}).baseclass == "turret" and (def.speed or 0) == 0
 end
 local houses = getHouseTypeTable(UnitDefs)
@@ -85,7 +89,7 @@ local function obstacles(unit)
             local def = UnitDefs[defID]
             -- Houses deliberately do not block native traffic; still exclude
             -- their physical envelope when choosing a deployment location.
-            if houses[defID] or assemblies[defID] or (not def.canFly and spGetUnitBlocking(id)) then
+            if houses[defID] or turretFactories[defID] or (not def.canFly and spGetUnitBlocking(id)) then
                 local box = bounds(id)
                 if box then result[#result+1] = box end
             end
@@ -126,7 +130,7 @@ local function findPosition(id, request)
     end
 end
 function gadget:UnitFromFactory(id, def, team, factory, factoryDef)
-    if not turrets[def] or not assemblies[factoryDef] then return end
+    if not turrets[def] or not turretFactories[factoryDef] then return end
     local house = host(factory)
     local anchor = bounds(house or factory)
     if not anchor then return end
