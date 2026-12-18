@@ -34,15 +34,20 @@ void main(){gl_Position=gl_Vertex;gl_TexCoord[0]=gl_MultiTexCoord0;}
 helper = (SHADERS / "mobile_shadow.glsl").read_text()
 
 
-def source(name, defines="", inject=False):
+pairs = (SHADERS / "light_pair.glsl").read_text()
+
+
+def source(name, defines="", inject=False, adaptive=False):
     text = (SHADERS / name).read_text()
     if defines:
         text = text.replace("#version 150 compatibility",
                             "#version 150 compatibility\n" + defines, 1)
+    if adaptive:
+        text = text.replace("// LIGHT_PAIR_HELPERS", pairs, 1)
     if inject:
         assert "// MOBILE_SHADOWS" in text, "production mobile-shadow injection point missing"
         text = text.replace("#version 150 compatibility", "#version 150 compatibility\n#define MOBILE_SHADOWS_ENABLED 1", 1)
-        text = text.replace("// MOBILE_SHADOWS", helper, 1)
+        text = text.replace("// MOBILE_SHADOWS", helper + "\n" + pairs, 1)
     return text
 
 
@@ -302,13 +307,13 @@ zero = texture(np.zeros((1, 1, 4), "f4"))
 
 
 class Cascades:
-    def __init__(self, height_aware):
+    def __init__(self, height_aware, adaptive=False):
         self.height_aware = height_aware
         mode = "#define HEIGHT_AWARE 1\n" if height_aware else ""
         self.propagate = ctx.program(vertex_shader=VERTEX,
-                                     fragment_shader=source("propagate.frag", mode + DEFINES))
+                                     fragment_shader=source("propagate.frag", mode + DEFINES, adaptive=adaptive))
         self.resolve = ctx.program(vertex_shader=VERTEX,
-                                   fragment_shader=source("resolve.frag", mode))
+                                   fragment_shader=source("resolve.frag", mode, adaptive=adaptive))
         self.colors = [texture(np.zeros((32, 32, 4), "f4")) for _ in range(4)]
         self.sources = [texture(np.zeros((32, 32, 4), "f4")) for _ in range(4)]
         self.targets = [ctx.framebuffer([self.colors[i], self.sources[i]] if height_aware
@@ -329,6 +334,13 @@ class Cascades:
             self.propagate["parentSourceTex"].value = 5
             self.resolve["cascadeSourceTex"].value = 3
             self.resolve["mapSize"].value = (N, N)
+
+        if adaptive:
+            self.propagate["worldSize"].value = (N, N)
+            self.resolve["worldSize"].value = (N, N)
+            for program in (self.propagate, self.resolve):
+                program["anchorTex"].value = 6
+                program["anchorsActive"].value = 1
 
     def render(self, emitted, mask=None, origin=(0, 0)):
         emission.write(emitted.tobytes())
@@ -419,17 +431,17 @@ normal = texture(np.array([[[.5, 1, .5]]], "f4"))
 albedo = texture(np.ones((1, 1, 3), "f4"))
 scene_field = texture(high_light)
 direct_field = texture(np.full((N, N, 3), (.4, .1, .03), "f4"))
-atlas = texture(np.zeros((512, 1024, 4), "f4"))
+atlas = texture(np.zeros((N, 2 * N, 4), "f4"))
 scene_output = texture(np.zeros((N, N, 4), "f4"))
 scene_target = ctx.framebuffer([scene_output])
 
 
 def set_source_atlas(cascade=None, direct=None):
-    image = np.zeros((512, 1024, 4), "f4")
+    image = np.zeros((N, 2 * N, 4), "f4")
     if cascade is not None:
-        image[:, :512] = np.repeat(np.repeat(cascade, 4, axis=0), 4, axis=1)
+        image[:, :N] = cascade
     if direct is not None:
-        image[:, 512:] = direct
+        image[:, N:] = direct
     atlas.write(image.tobytes())
 
 
@@ -493,3 +505,82 @@ scene["nightIntensity"].value = 0
 assert scene_render(1)[:, :, :3].max() == 0, "mobile visibility bypassed existing scene day/night gain"
 print("PASS: actual scene receiver-height shadows, elevated surfaces, both depth conventions, direct source-owner metadata, neighbor shadows, disabled/removed fallback; all sixteen samplers compile")
 print("Renderer:", ctx.info["GL_RENDERER"])
+
+# The upward receiver bias can place the road just inside a parked car.
+# It still receives the car's shadow, even at sub-elmo suspension changes.
+scene["nightIntensity"].value = 1
+for clearance in (.34, .36):
+    data.set([proxy((64, 11 + clearance, 64), (8, 10, 20))], span=N)
+    for softness in (0, 3):
+        scene["mobileShadowSoftness"].value = softness
+        assert scene_render(1)[64, 64, :3].max() < 1e-5, "terrain got model self-exemption"
+
+# Run the production anchor output, both source slots, all four local
+# intervals, resolve and final shading with complementary colored lamps.
+scene["localActive"].value = 1
+scene["headlightActive"].value = 0
+scene["smoothing"].value = 1
+adaptive = Cascades(True, adaptive=True)
+anchors = texture(np.zeros((N, N, 4), "f4"))
+target = ctx.framebuffer([emission_output, anchors])
+target.use()
+target.clear()
+gl.glMatrixMode(0x1701)
+gl.glLoadIdentity()
+gl.glOrtho(0, N, 0, N, -10000, 10000)
+gl.glMatrixMode(0x1700)
+gl.glLoadIdentity()
+emission_program["projectToBand"].value = 0
+emission_program["heightRange"].value = (0, 128)
+for x, rgb in [(16, (1, 0, 0)), (112, (0, 0, 1))]:
+    emission_program["sourceAnchor"].value = (x, 64, -20, 10)
+    gl.glColor4f(*rgb, 1)
+    gl.glUseProgram(emission_program.glo)
+    gl.glBegin(4)
+    for dx, dz in [(-6, -6), (6, -6), (6, 6), (-6, -6), (6, 6), (-6, 6)]:
+        gl.glVertex3f(x + dx, 64 + dz, -20)
+    gl.glEnd()
+    gl.glUseProgram(0)
+    assert ctx.error == "GL_NO_ERROR"
+    record = read(anchors)[61, x + 3]
+    assert np.allclose(record[:3] / record[3], (-3.5, 20, 2.5), atol=.001)
+emitted = read(emission_output)
+anchors.use(6)
+both, records = adaptive.render(emitted)
+legacy.propagate["worldSize"].value = (N, N)
+unshadowed, _ = legacy.render(emitted)
+assert np.allclose(both, unshadowed, atol=1e-6), "metadata changed radiance"
+assert records[64, 64, 3] < 0, "missing second lamp"
+scene_field.write(both.tobytes())
+set_source_atlas(records)
+data.set([proxy((40, 13, 64), (6, 12, 8))], span=N)
+open_rgb = scene_render(1, active=False)[64, 64, :3]
+blocked = scene_render(1)[64, 64, :3]
+assert open_rgb[0] > .01 and open_rgb[2] > .01
+assert blocked[0] < .001 and abs(blocked[2] - open_rgb[2]) < .001, (blocked, open_rgb)
+print("PASS: terrain under a vehicle, stable emitter offsets, two-source transport and independent colors")
+
+# Read actual lamp positions from the upload tail. The second lamp is on
+# the far side of the car. When weak it remains untraced, then fades into
+# full shadow as it passes the 20% threshold.
+scene["localActive"].value = 0
+scene["headlightActive"].value = 1
+rows = read(data.tex).reshape(-1, 4)
+rows[5376:5378] = [(112, 20, 64, .5), (16, 20, 64, .5)]
+data.tex.write(rows.tobytes())
+direct_field.write(np.ones((N, N, 3), "f4").tobytes())
+
+
+def direct_result(level):
+    # Identical energy in each channel. 128 encodes ~1, 51 encodes .25.
+    set_source_atlas(direct=(-5376, 128 * 65793, 5377, level * 65793))
+    return scene_render(1)[64, 64, 0]
+
+
+clear = direct_result(0)
+assert abs(direct_result(50) - clear) < 1e-6, "weak secondary shadow was charged"
+partial, full = direct_result(58), direct_result(70)
+assert clear > partial > full, "second lamp threshold popped or shadow was lost"
+expected = 1 - np.exp(-2 * (128/127) / (128/127 + 70/185))
+assert abs(full - expected) < .001, (full, expected)
+print("PASS: packed direct lamp addresses, filtered brightness ratios and adaptive threshold")
