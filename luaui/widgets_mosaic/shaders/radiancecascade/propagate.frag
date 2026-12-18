@@ -5,6 +5,7 @@ uniform sampler2D occupancyTex;
 uniform sampler2D parentTex;
 #ifdef HEIGHT_AWARE
 uniform sampler2D parentSourceTex;
+// LIGHT_PAIR_HELPERS
 #endif
 uniform vec2 mapSize;
 uniform int cascadeIndex;
@@ -33,7 +34,7 @@ float occupancyAt(vec2 uv) {
     return texture2D(coarseOccupancyTex,(domainOrigin+uv*mapSize)/worldSize).r;
 }
 
-#ifdef HEIGHT_AWARE
+#if defined(HEIGHT_AWARE) && !defined(LIGHT_PAIRS)
 float sourceWeight(vec3 color) { return dot(max(color,vec3(0.0)),vec3(0.2126,0.7152,0.0722)); }
 void chooseSource(vec4 candidate,vec3 color,float weight,inout vec4 selected,inout float strongest)
 {
@@ -96,7 +97,9 @@ vec4 fetchParent(vec2 worldUV, int direction, out vec4 source)
     vec4 q10 = visibleParentTap(worldUV,ivec2(c.x,a.y),probes,tile,direction,tiles*tiles,s10);
     vec4 q01 = visibleParentTap(worldUV,ivec2(a.x,c.y),probes,tile,direction,tiles*tiles,s01);
     vec4 q11 = visibleParentTap(worldUV,c,probes,tile,direction,tiles*tiles,s11);
-#ifdef HEIGHT_AWARE
+#ifdef LIGHT_PAIRS
+    addProbes(s00,s10,s01,s11,q00.rgb,q10.rgb,q01.rgb,q11.rgb,w);
+#elif defined(HEIGHT_AWARE)
     // Preserve a real contributing hit. Interpolating positions could invent
     // a light halfway between two differently coloured, differently high lamps.
     float strongest=0.0;
@@ -110,6 +113,10 @@ vec4 fetchParent(vec2 worldUV, int direction, out vec4 source)
 
 void main()
 {
+#ifdef LIGHT_PAIRS
+    grid=pairGrid(domainOrigin,mapSize.x,worldSize);
+    contributions=emptyLights();
+#endif
     int probes = BASE_PROBES >> cascadeIndex;
     int tiles = 2 << cascadeIndex;
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -140,7 +147,9 @@ void main()
         // An emitting surface may occupy the same cell as its host building.
         if (max(emitted.r,max(emitted.g,emitted.b)) > 0.001) {
             result=vec4(emitted,0.0);
-#ifdef HEIGHT_AWARE
+#ifdef LIGHT_PAIRS
+            representative=emitterAt(uv,sampleEmission,domainOrigin,mapSize);
+#elif defined(HEIGHT_AWARE)
             representative=emissionSource(uv,sampleEmission);
 #endif
             break;
@@ -157,12 +166,15 @@ void main()
             vec4 candidate;
             vec4 value=fetchParent(originUV,direction*4+child,candidate);
             farInterval += value * 0.25;
-#ifdef HEIGHT_AWARE
+#if defined(HEIGHT_AWARE) && !defined(LIGHT_PAIRS)
             chooseSource(candidate,value.rgb,0.25,representative,strongest);
 #endif
         }
         result.rgb += result.a * farInterval.rgb;
         result.a *= farInterval.a;
+#ifdef LIGHT_PAIRS
+        representative=packLights(contributions,result.rgb,grid);
+#endif
     }
 #ifdef HEIGHT_AWARE
     // Keep the radiance carrier unshadowed by mobile geometry. Visibility is

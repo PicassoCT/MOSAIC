@@ -2,6 +2,10 @@
 -- occupancy. Fixed allocations; no moving unit invalidates a facade bake.
 local M={size=256,height=32,gridSize=32,cellCap=16,maxCasters=128,margin=512,softness=3}
 local GRID_OFFSET=256*5
+-- The unused tail of mobileShadowData fits all 96 car lamps and 96 combat
+-- lights without changing the existing caster/grid layout or sampler count.
+local LAMP_OFFSET=GRID_OFFSET+M.gridSize*M.gridSize*(M.cellCap/4)
+local MAX_LAMPS=192
 local floor,min,max=math.floor,math.min,math.max
 local function identity(fn,...)
     local projection,modelview
@@ -38,7 +42,13 @@ function M.New(profiles)
 uniform sampler2D sourceTex;
 void main(){gl_FragColor=texture2D(sourceTex,gl_TexCoord[0].st);}
 ]],uniformInt={sourceTex=0}})
+    local function releaseFirstLayer()
+        if self.firstFBO then gl.DeleteFBO(self.firstFBO);self.firstFBO=nil end
+        if self.firstLayer then gl.DeleteTexture(self.firstLayer);self.firstLayer=nil end
+        if self.firstDepth then gl.DeleteTexture(self.firstDepth);self.firstDepth=nil end
+    end
     function self:Shutdown()
+        releaseFirstLayer()
         self.ready,self.cascadeReady,self.directReady=false,false,false
         self.collector:Shutdown()
         if self.sourceFBO then gl.DeleteFBO(self.sourceFBO);self.sourceFBO=nil end
@@ -62,6 +72,21 @@ void main(){gl_FragColor=texture2D(sourceTex,gl_TexCoord[0].st);}
     if not self.texture or not self.sourceAtlas or not self.sourceDepth then return fail("texture allocation failed") end
     self.sourceFBO=gl.CreateFBO({color0=self.sourceAtlas,depth=self.sourceDepth})
     if not self.sourceFBO or (gl.IsValidFBO and not gl.IsValidFBO(self.sourceFBO)) then return fail("source framebuffer incomplete") end
+    -- Allocate only on the first live capture with mobile casters. If a
+    -- driver cannot attach these targets, retain the original one-lamp path.
+    local function ensureFirstLayer()
+        if self.firstFBO then return true end
+        if self.firstFailed then return false end
+        self.firstLayer=texture(512,512,GL.RGBA32F or 0x8814,false)
+        self.firstDepth=texture(512,512,GL.DEPTH_COMPONENT24 or 0x81A6,false)
+        if self.firstLayer and self.firstDepth then
+            self.firstFBO=gl.CreateFBO({color0=self.firstLayer,depth=self.firstDepth})
+            if self.firstFBO and (not gl.IsValidFBO or gl.IsValidFBO(self.firstFBO)) then return true end
+        end
+        releaseFirstLayer()
+        self.firstFailed=true
+        return false
+    end
     local function pixel(index,a,b,c,d)
         gl.TexCoord(a or 0,b or 0,c or 0,d or 0)
         gl.Vertex((index%M.size+.5)*2/M.size-1,(floor(index/M.size)+.5)*2/M.height-1)
@@ -127,35 +152,95 @@ void main(){gl_FragColor=texture2D(sourceTex,gl_TexCoord[0].st);}
         self.ready=self.count>0
         self.drawFrame,self.domainX,self.domainZ,self.domainSpan=drawFrame,domain.x,domain.z,domain.span
     end
-    local function copyCascade(texture)
+    -- Providers reuse the same draw-frame snapshot on both passes. Register
+    -- world-space lamps once, then replay their addresses for depth peeling.
+    local lamps={records={}}
+    function lamps:Intersects(x,z,radius)
+        return x+radius>=self.left and x-radius<=self.right and
+            z+radius>=self.bottom and z-radius<=self.top
+    end
+    function lamps:Address(x,y,z,owner)
+        self.cursor=self.cursor+1
+        local index=self.cursor
+        if index>MAX_LAMPS then return 0 end
+        if self.pass==2 then
+            local record=self.records[index]
+            if not record then record={};self.records[index]=record end
+            record[1],record[2],record[3]=x,y,z
+            record[4]=owner and owner>=0 and owner+1 or 0.5
+        end
+        return LAMP_OFFSET+index-1
+    end
+    local function lampVertices()
+        for i=1,lamps.count do
+            local r=lamps.records[i]
+            pixel(LAMP_OFFSET+i-1,r[1],r[2],r[3],r[4])
+        end
+    end
+    local function uploadLamps()
+        -- No clear: the preceding rows still contain this frame's casters.
+        gl.DepthTest(false);gl.DepthMask(false);gl.Culling(false);gl.Blending(false);gl.AlphaTest(false)
+        gl.UseShader(dataShader);gl.PointSize(1)
+        identity(gl.BeginEnd,GL.POINTS,lampVertices)
+        gl.UseShader(0)
+    end
+    local function copyLayer(texture)
         gl.UseShader(copyShader);gl.Texture(0,texture)
         gl.TexRect(-1,-1,1,1,0,0,1,1)
         gl.Texture(0,false);gl.UseShader(0)
     end
-    function self:CaptureSources(capture,bottom,top,domain,detail)
+    local function captureLayer(capture,bottom,top,domain,metadata)
+        gl.MatrixMode(GL.PROJECTION)
+        gl.Ortho(domain.x,domain.x+domain.span,domain.z,domain.z+domain.span,-100000,100000)
+        gl.MatrixMode(GL.MODELVIEW);gl.Rotate(-90,1,0,0)
+        capture(bottom,top,1,metadata)
+    end
+    local function clearTarget(width)
+        gl.Viewport(0,0,width,512)
+        gl.UseShader(0);gl.Texture(0,false);gl.Color(1,1,1,1)
+        gl.DepthMask(true);gl.DepthTest(false);gl.Blending(false);gl.Culling(false);gl.AlphaTest(false)
+        gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0);gl.Clear(GL.DEPTH_BUFFER_BIT,1)
+        gl.DepthMask(false)
+    end
+    function self:CaptureSources(capture,bottom,top,domain,detail,dual)
         self.cascadeReady,self.directReady=false,false
         if not self.ready or not domain then return end
         local useCascade=detail and detail.ready and detail.sourceTexture
+        if not capture and not useCascade then return end
+        local peel=dual and capture and ensureFirstLayer()
+        if peel then
+            lamps.left,lamps.right=domain.x,domain.x+domain.span
+            lamps.bottom,lamps.top=domain.z,domain.z+domain.span
+            lamps.pass,lamps.cursor=2,0
+            gl.Texture(1,false)
+            gl.ActiveFBO(self.firstFBO,function()
+                clearTarget(512)
+                identity(captureLayer,capture,bottom,top,domain,lamps)
+            end)
+            lamps.count=min(lamps.cursor,MAX_LAMPS)
+            if lamps.count>0 then gl.RenderToTexture(self.texture,uploadLamps) end
+        end
         gl.ActiveFBO(self.sourceFBO,function()
-            gl.Viewport(0,0,1024,512)
-            gl.UseShader(0);gl.Texture(0,false);gl.Color(1,1,1,1)
-            gl.DepthMask(true);gl.DepthTest(false);gl.Blending(false);gl.Culling(false);gl.AlphaTest(false)
-            gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0);gl.Clear(GL.DEPTH_BUFFER_BIT,1)
-            gl.DepthMask(false)
+            clearTarget(1024)
             if useCascade then
-                gl.Viewport(0,0,512,512);identity(copyCascade,detail.sourceTexture)
+                gl.Viewport(0,0,512,512);identity(copyLayer,detail.sourceTexture)
                 self.cascadeReady=true
             end
-            if capture then
+            if capture and (not peel or lamps.count>0) then
                 gl.Viewport(512,0,512,512)
-                identity(function()
-                    gl.MatrixMode(GL.PROJECTION)
-                    gl.Ortho(domain.x,domain.x+domain.span,domain.z,domain.z+domain.span,-100000,100000)
-                    gl.MatrixMode(GL.MODELVIEW);gl.Rotate(-90,1,0,0)
-                    -- Metadata mode uses depth to retain the brightest actual
-                    -- lamp, with its owner ID. Never average source positions.
-                    capture(bottom,top,1,true)
-                end)
+                if peel then
+                    -- Copy single-source texels as-is. The second pass overwrites
+                    -- only overlapping regions, ignoring their first winner.
+                    identity(copyLayer,self.firstLayer)
+                    if lamps.count>1 then
+                        lamps.pass,lamps.cursor=3,0
+                        gl.Texture(1,self.firstLayer)
+                        identity(captureLayer,capture,bottom,top,domain,lamps)
+                        gl.Texture(1,false)
+                    end
+                else
+                    identity(captureLayer,capture,bottom,top,domain,true)
+                end
                 self.directReady=true
             end
         end)

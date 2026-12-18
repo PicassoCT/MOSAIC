@@ -64,6 +64,11 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     end
     local defines = string.format("#define BASE_PROBES %d\n#define CASCADE_COUNT %d\n#define MAX_TRACE_STEPS %d\n", PROBES, COUNT, MAX_STEPS)
     if heightAware then
+        local pairsSource=source("light_pair.glsl")
+        if not pairsSource then return fail("missing adaptive light shader") end
+        local function inject() return pairsSource end
+        cascadeSource=cascadeSource:gsub("// LIGHT_PAIR_HELPERS",inject,1)
+        resolveSource=resolveSource:gsub("// LIGHT_PAIR_HELPERS",inject,1)
         defines = defines .. "#define HEIGHT_AWARE 1\n"
         resolveSource = resolveSource:gsub("#version 150 compatibility",
             "#version 150 compatibility\n#define HEIGHT_AWARE 1\n", 1)
@@ -71,7 +76,12 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     cascadeSource = cascadeSource:gsub("#version 150 compatibility", "#version 150 compatibility\n" .. defines, 1)
     local cascadeSamplers = {emissionTex=0, occupancyTex=1, parentTex=2, coarseEmissionTex=3, coarseOccupancyTex=4}
     local resolveSamplers = {cascadeTex=0, occupancyTex=1, emissionTex=2}
-    if heightAware then cascadeSamplers.parentSourceTex=5; resolveSamplers.cascadeSourceTex=3 end
+    if heightAware then
+        cascadeSamplers.parentSourceTex=5
+        resolveSamplers.cascadeSourceTex=3
+        cascadeSamplers.anchorTex=6
+        resolveSamplers.anchorTex=6
+    end
     self.cascadeShader = gl.CreateShader({fragment = cascadeSource,
         uniformInt = cascadeSamplers})
     if not self.cascadeShader then return fail("cascade shader: " .. (gl.GetShaderLog() or "failed")) end
@@ -126,6 +136,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     end
     local function loc(shader,name) return gl.GetUniformLocation(shader,name) end
     self.previewExposureLoc=loc(self.previewShader,"exposure")
+    self.anchorLoc=loc(self.emissionShader,"sourceAnchor")
     self.texturedLoc=loc(self.emissionShader,"textured")
     self.materialMaskedLoc=loc(self.emissionShader,"materialMasked")
     self.emissionStrengthLoc=loc(self.emissionShader,"emissionStrength")
@@ -141,13 +152,17 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     local domain
     local intervalLoc=loc(self.cascadeShader,"baseInterval")
     local intensityLoc=loc(self.resolveShader,"intensity")
-    local resolveMapLoc, resolveOriginLoc
+    local resolveMapLoc, resolveOriginLoc, resolveWorldLoc, cascadeAnchors, resolveAnchors, anchors
     if heightAware then
+        cascadeAnchors=loc(self.cascadeShader,"anchorsActive")
+        resolveAnchors=loc(self.resolveShader,"anchorsActive")
+        resolveWorldLoc=loc(self.resolveShader,"worldSize")
         resolveMapLoc=loc(self.resolveShader,"mapSize")
         resolveOriginLoc=loc(self.resolveShader,"domainOrigin")
     end
     local function cascadePass(index)
         glUseShader(self.cascadeShader)
+        if heightAware then gl.UniformInt(cascadeAnchors,anchors and 1 or 0) end
         gl.UniformInt(indexLoc,index)
         gl.UniformInt(parentLoc,index < COUNT-1 and 1 or 0)
         gl.Uniform(mapLoc,domain and domain.span or Game.mapSizeX,domain and domain.span or Game.mapSizeZ)
@@ -163,6 +178,8 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         glUseShader(self.resolveShader)
         gl.Uniform(intensityLoc,intensity)
         if heightAware then
+            gl.UniformInt(resolveAnchors,anchors and 1 or 0)
+            gl.Uniform(resolveWorldLoc,Game.mapSizeX,Game.mapSizeZ)
             gl.Uniform(resolveMapLoc,domain.span,domain.span)
             gl.Uniform(resolveOriginLoc,domain.x,domain.z)
         end
@@ -189,7 +206,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
             if self.texture and self.texture ~= self.unitTexture then pass(self.texture,resolvePass,intensity) end
         end
     end
-    function self:Draw(emission, occupancy, intensity, heightMin, heightMax, sceneOnly, localDomain, coarseEmission, coarseOccupancy)
+    function self:Draw(emission, occupancy, intensity, heightMin, heightMax, sceneOnly, localDomain, coarseEmission, coarseOccupancy, anchorTexture)
         self.sourceReady=false
         if heightAware and (sceneOnly or not localDomain) then self.ready=false; return false end
         if not sceneOnly then
@@ -208,6 +225,8 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
             self.heightMin, self.heightMax = heightMin, heightMax
         end
         domain=localDomain
+        anchors=anchorTexture
+        if heightAware then glTexture(6,anchors or emission) end
         self.mapSizeX, self.mapSizeZ = Game.mapSizeX, Game.mapSizeZ
         self.baseInterval = 2 * math.min(Game.mapSizeX,Game.mapSizeZ) / emissionSize
         gl.AlphaTest(false) -- cascade alpha is transmittance, never coverage
@@ -221,7 +240,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
             solve(glRenderToTexture, emission, occupancy, intensity, sceneOnly)
         end
         glUseShader(0)
-        for unit=0,(heightAware and 5 or 4) do glTexture(unit,false) end
+        for unit=0,(heightAware and 6 or 4) do glTexture(unit,false) end
         if not sceneOnly then self.ready=true end
         self.sourceReady=heightAware
         return true

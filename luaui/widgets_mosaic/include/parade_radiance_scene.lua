@@ -6,7 +6,7 @@ return function(Spring, gl, drawGeometry)
     function api.Receive(queue, defID)
         scene, definition, received = queue or {}, defID, Spring.GetGameFrame()
     end
-    function api.Capture(propagation)
+    function api.Capture(propagation, setPieceAnchor)
         if not propagation or not definition or #scene == 0
             or Spring.GetGameFrame() - received > 30 then return end
         local queue, checked = {}, {}
@@ -33,7 +33,8 @@ return function(Spring, gl, drawGeometry)
             gl.UniformInt(propagation.texturedLoc, 1)
             gl.UniformInt(propagation.materialMaskedLoc, 1)
             gl.Color(1, 1, 1, 1)
-            drawGeometry(gl, queue, function(object, _, opacity)
+            drawGeometry(gl, queue, function(object, piece, opacity)
+                if setPieceAnchor then setPieceAnchor(object.id,definition,piece) end
                 local color=object.color or {1,1,1}
                 gl.Color(color[1],color[2],color[3],1)
                 gl.Uniform(propagation.emissionStrengthLoc, opacity)

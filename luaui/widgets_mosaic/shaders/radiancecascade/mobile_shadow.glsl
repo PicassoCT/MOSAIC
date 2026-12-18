@@ -9,6 +9,15 @@ uniform int mobileShadowActive;
 // Virtual emitter radius in elmos. Zero preserves the exact hard-ray path.
 uniform float mobileShadowSoftness=0.0;
 
+// A road can intersect a vehicle's proxy after the surface bias. Only the
+// deferred map depth identifies it reliably. Keep containment protection for
+// model pixels and the depth-only fallback. This flag is per fragment.
+bool mobileTerrainReceiver=false;
+void mobileSetTerrainReceiver(bool terrain)
+{
+    mobileTerrainReceiver=terrain;
+}
+
 const int MOBILE_GRID_SIZE=32;
 const int MOBILE_GRID_OFFSET=1280; // 256 records, five RGBA32F texels each
 const int MOBILE_GRID_TEXELS=4;    // sixteen record indices per grid cell
@@ -52,7 +61,7 @@ bool mobileProxyBlocks(int record,vec3 source,vec3 receiver,float ownerID)
     // neighboring units remain eligible to shadow the lamp at every height.
     if(ownerID>=0.0 && abs(mobileData(address+4).x-ownerID)<0.5) return false;
     // A visible receiving surface can lie inside its approximate proxy.
-    if(mobileInside(b,shape)) return false;
+    if(!mobileTerrainReceiver && mobileInside(b,shape)) return false;
     vec3 ray=b-a;
     float entry=0.0,exit=1.0;
     if(shape==2) {
@@ -133,7 +142,7 @@ float mobileProxyVisibility(int record,vec3 source,vec3 receiver,float ownerID)
     vec3 a=vec3(dot(from,x.xyz),dot(from,y.xyz),dot(from,z.xyz));
     vec3 b=vec3(dot(to,x.xyz),dot(to,y.xyz),dot(to,z.xyz));
     int shape=int(center.w+0.5);
-    if(mobileInside(b/halfSize,shape))return 1.0;
+    if(!mobileTerrainReceiver && mobileInside(b/halfSize,shape))return 1.0;
     vec3 ray=b-a;
     float bias=min(0.001,0.01/max(length(ray),0.01));
     float lo=bias,hi=1.0-bias;

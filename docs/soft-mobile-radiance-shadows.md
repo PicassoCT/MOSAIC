@@ -41,12 +41,12 @@ Terrain pixels are excluded when deferred model/map buffers distinguish them.
 The pre-existing depth-only fallback uses derivative normals and cannot identify
 model pixels as precisely.
 
-Exact lamp-owner exclusion and receiver containment still keep oversized proxy
-geometry from blackening its own object. Other proxies remain occluders. A
-normal/depth buffer describes visible surfaces, not hidden geometry: concave
-self-shadowing and precise body identification in overlapping proxies remain
-approximations. A retained representative source also approximates mixed light.
-Strategic views outside the local lighting region retain their existing path.
+Lamp-owner exclusion and model receiver containment keep oversized proxy
+geometry from blackening its own object. Deferred terrain still receives
+shadows inside a proxy. Depth-only mode retains the containment exemption.
+Overlapping proxies and concave self-shadowing remain approximate. The
+[mobile lighting pass](mobile-radiance-shadows.md) now tests up to two
+independent contributors. Strategic views retain their existing global path.
 
 ## Validation
 

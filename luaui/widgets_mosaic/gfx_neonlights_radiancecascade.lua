@@ -809,8 +809,40 @@ function widget:Update(dt)
     if windowLighting then windowLighting:Update(dt) end
 end
 
+-- Bounds are shared by instances. Transform the center in the shader so piece
+-- animation, imported scale and the parade renderer's custom poses stay live.
+local glUniform = gl.Uniform
+local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
+local mathSqrt = math.sqrt
+local pieceAnchors = {}
+local surfaceAnchor = {0, 0, 0, 0}
+local function setPieceAnchor(unitID, defID, pieceID)
+    local anchor = surfaceAnchor
+    if defID and spGetUnitPieceInfo then
+        local pieces = pieceAnchors[defID]
+        if not pieces then
+            pieces = {}
+            pieceAnchors[defID] = pieces
+        end
+        anchor = pieces[pieceID]
+        if not anchor then
+            local info = spGetUnitPieceInfo(unitID, pieceID)
+            anchor = surfaceAnchor
+            if info and not info.isEmpty and info.min and info.max then
+                local lo, hi = info.min, info.max
+                local dx, dy, dz = hi[1]-lo[1], hi[2]-lo[2], hi[3]-lo[3]
+                anchor = {(lo[1]+hi[1])*.5, (lo[2]+hi[2])*.5, (lo[3]+hi[3])*.5,
+                    mathSqrt(dx*dx+dy*dy+dz*dz)*.5}
+            end
+            if info then pieces[pieceID] = anchor end
+        end
+    end
+    glUniform(propagation.anchorLoc, anchor[1], anchor[2], anchor[3], anchor[4])
+end
+
 local function drawNeonPieces(captureLayer, domain)
     captureLayer = captureLayer or propagationLayer
+    local anchorLoc = domain and propagation and propagation.anchorLoc
     -- Alpha stores source height, not coverage. Material cutout state must not
     -- discard low-height or low-luminance radiance samples.
     gl.AlphaTest(false)
@@ -827,8 +859,8 @@ local function drawNeonPieces(captureLayer, domain)
     if propagation then
         local bandHeight = OCCLUSION_WORLD_HEIGHT / OCCLUSION_LAYER_COUNT
         gl.UseShader(propagation.emissionShader)
-        gl.Uniform(propagation.atlasSizeLoc, ATLAS_SIZE, ATLAS_SIZE)
-        gl.Uniform(propagation.heightLoc, (captureLayer-1)*bandHeight, captureLayer*bandHeight)
+        glUniform(propagation.atlasSizeLoc, ATLAS_SIZE, ATLAS_SIZE)
+        glUniform(propagation.heightLoc, (captureLayer-1)*bandHeight, captureLayer*bandHeight)
     end
 
     gl.MatrixMode(GL.PROJECTION)
@@ -901,15 +933,18 @@ local function drawNeonPieces(captureLayer, domain)
                     if propagation then
                         gl.UniformInt(propagation.texturedLoc,textured)
                         gl.UniformInt(propagation.materialMaskedLoc,masked)
-                        gl.Uniform(propagation.emissionStrengthLoc,strength)
+                        glUniform(propagation.emissionStrengthLoc,strength)
                     end
                     if lamp then
                         for _,source in ipairs(lamps) do
                             gl.Color(source.color[1],source.color[2],source.color[3],1)
-                            if propagation then gl.Uniform(propagation.emissionStrengthLoc,source.strength) end
+                            if propagation then glUniform(propagation.emissionStrengthLoc,source.strength) end
+                            -- DrawLamp resets the modelview and submits world vertices.
+                            if anchorLoc then glUniform(anchorLoc,source.x,source.y,source.z,-1) end
                             ObjectiveSources.DrawLamp(source)
                         end
                     else
+                        if anchorLoc then setPieceAnchor(unitID,defID,pieceID) end
                         gl.PushMatrix()
                         gl.UnitPieceMultMatrix(unitID, pieceID)
                         gl.UnitPiece(unitID, pieceID)
@@ -930,7 +965,8 @@ local function drawNeonPieces(captureLayer, domain)
     for unitID, pieces in pairs(objectiveRadianceUnitTables) do
         drawUnitPieces(unitID, pieces, true)
     end
-    paradeScene.Capture(propagation)
+    paradeScene.Capture(propagation,anchorLoc and setPieceAnchor)
+    if anchorLoc then glUniform(anchorLoc,0,0,0,0) end
     if propagation then gl.UniformInt(propagation.materialMaskedLoc,0) end
 
     if propagation and (WG.CaptureVehicleHeadlightEmission or WG.CaptureCombatLightEmission) then
@@ -1078,7 +1114,7 @@ function widget:DrawWorld()
         if mobileShadows then
             local capture=liveHeadlights and liveHeadlights.localReady and captureLiveLights or nil
             local ok,reason=pcall(mobileShadows.CaptureSources,mobileShadows,capture,
-                (sceneLayer-1)*bandHeight,sceneLayer*bandHeight,domain,localDetail)
+                (sceneLayer-1)*bandHeight,sceneLayer*bandHeight,domain,localDetail,true)
             if not ok then disableMobileShadows("source capture",reason) end
         end
         -- Sweep direct searchlights at render frequency; the cascade only holds
@@ -1181,7 +1217,7 @@ function widget:DrawScreen()
         gl.Texture(textures[i])
         if propagationView and propagation and propagation.ready and i ~= 2 then
             gl.UseShader(propagation.previewShader)
-            gl.Uniform(propagation.previewExposureLoc,previewExposure)
+            glUniform(propagation.previewExposureLoc,previewExposure)
         end
         gl.TexRect(x, y, x + size, y + size, u0, v1, u1, v0)
         gl.UseShader(0)

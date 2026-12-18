@@ -9,11 +9,21 @@ models are excluded. The visible civilian disguise supplies its own shadow.
 
 ## Lighting path
 
-The local radiance cascade now retains a representative emitting position in
-paired RGBA32F buffers. Mesh emission preserves actual transformed height, even
-when an objective source is projected into the active height band. Alpha in the
-emission capture stores an additive luminance-weighted source-height moment.
-Cascade and resolve select a discrete contributing source when merging samples.
+The camera-local capture writes both unshadowed emission and an emitter
+anchor. Attached lamps use their world position. Compact mesh pieces use the
+transformed center of their model bounds, up to a 24-elmo world radius.
+Larger surfaces such as facades and the shore retain individual surface hits.
+The capture stores luminance-weighted horizontal offsets from each texel and
+the true source elevation. This keeps half-float coordinates accurate even on
+the larger 2,048-elmo patch. The ordinary height moment still feeds the global
+solver and the fallback for drivers without the extra attachment.
+
+At each local cascade and at resolve, the shader combines repeated sources
+before retaining two contributions. A pair fits into the existing RGBA32F
+source texel using quantized world positions and an eight-bit split for each
+RGB channel. Static visibility and the radiance carrier use the original
+sampling and resolution. A source must pass the same wall and interpolation
+tests as its contribution.
 
 The scene pass reconstructs the actual receiver position from scene depth. It
 traces a finite 3D segment from the retained source to that receiver through
@@ -22,11 +32,20 @@ clear the rounded shoulder of a pedestrian. Receiver height changes the result.
 Unshadowed radiance remains available for elevated receivers; ground shadows are
 not baked into the reused cascade texture.
 
-Direct headlights, police strobes, fire, and tank muzzle flashes retain the
-actual lamp position and owning unit in a separate half of the same source
-atlas. A depth comparison selects the brightest contributor, preserving one real
-lamp rather than interpolating several lamp positions. Objective floodlights and
-searchlights also use the finite mobile intersection test.
+Direct headlights, police strobes, fire and muzzle flashes share a table of
+up to 192 lamp positions and owners in the unused tail of the caster texture.
+The first depth pass finds the strongest lamp at each texel. With multiple
+local candidates, a second pass ignores that winner and finds the runner-up.
+The live half of the source atlas holds both addresses and compressed colors.
+If the temporary framebuffer is unavailable, the single-lamp path stays active.
+
+The receiver combines visible taps and ranks the contributions of local
+cascade light, live direct light and objective beams together by luminance.
+It traces at most two mobile visibility rays per pixel. The strongest gets a
+full test. A second source qualifies at 20% of the combined light, with its
+shadow fading in from 20% to 25% to avoid a hard threshold. Each visibility
+result affects only the associated RGB contribution. The global blend and
+the separate window projection stay outside this budget.
 
 An attached lamp exempts its owning unit's simplified proxy, including when the
 lamp sits above or outside the proxy. The police roof beacon is above its box;
@@ -35,9 +54,11 @@ approximate roof and extinguished most of the red-blue footprint. This is an
 explicit approximation: these coarse boxes do not model an attached lamp's
 housing or its own vehicle's self-shadow. Exact owner identity limits the
 exemption to that one unit. Neighboring units remain blockers at every height,
-and unowned lamps receive no owner exemption. A proxy containing a visible receiver is
-omitted for that ray to avoid blackening surfaces inside an approximate collision
-shape; this does not clear a surrounding radius.
+and unowned lamps receive no owner exemption. A proxy containing a visible
+model receiver is omitted to avoid blackening the model. Deferred terrain
+inside the same proxy still receives the shadow, including the road just
+below the chassis. Depth-only mode cannot distinguish terrain from a model
+and retains the containment exemption.
 
 ## Bounds and approximation
 
@@ -53,17 +74,19 @@ shape; this does not clear a surrounding radius.
   callbacks, camera jumps, ally/view changes, and paused-camera movement.
 - Moving casters do not invalidate static building occupancy or window bakes.
   No per-unit shadow maps or per-frame texture allocations are introduced.
-- Additional fixed texture storage is approximately 18.125 MiB: 8 MiB of local
-  cascade source buffers, 8 MiB for the combined source atlas, approximately
-  2 MiB for its depth attachment, and 128 KiB for packed caster/grid data. The
-  scene uses 16 texture samplers, within the OpenGL 3.x minimum.
+- The original mobile path uses about 18.125 MiB. The optional 1,024²
+  RGBA16F anchor target adds 8 MiB and the 512² direct winner plus depth
+  targets add about 5 MiB. These allocations are reused until shutdown.
+  The scene still uses 16 samplers. Zooming out stops the local work but
+  does not release its textures.
 
-Shadow geometry is height-aware; the underlying static radiance transport
-remains the existing height-band cascade. A representative source approximates
-mixed illumination when several emitters contribute to one field sample.
-Overlapping emission capture samples retain a weighted source height. This is
-not a full multi-source volumetric radiance solver. The separately cached direct
-window-ground projection keeps its current behavior.
+The bounded source selection approximates complex lighting. A local emission
+texel receiving several additive lights stores their weighted anchor. Where
+more than two lamps overlap, the two retained records approximate the split.
+A light beyond the camera patch falls back to the coarse emission hit.
+Static transport still uses height bands. The two-ray limit applies to mobile
+visibility at the receiver, separate from building occupancy and the work of
+capturing or propagating the light.
 
 ## In-game checks
 
@@ -83,7 +106,16 @@ and rooftop police lights and muzzle flashes remain visible. Cloaked,
 transported, unfinished, and removed units must leave no shadow. The existing
 `/radiancelight test on` command supplies full-intensity daytime diagnostics.
 
-Automated validation covers the actual GLSL proxy intersections, emission height
+For an overlap test, place red and blue lamps on opposite sides of a road,
+then move a truck between the red lamp and a patch lit by both. The blue
+component should remain visible. Check the same view at both local detail
+scales, then disable shadows and zoom out. The road underneath the truck
+should stay shadowed in deferred mode.
+
+The external suite's `mobile_radiance_shadows_gpu.py` and
+`mobile_shadow_field_lifecycle.lua` cover two-source transport, the brightness
+threshold, the lamp table, allocation fallback and road containment.
+Automated validation also covers the actual GLSL proxy intersections, emission height
 capture, paired cascade/resolve outputs, scene receiver heights, exact owner
 clearance, visibility, resource lifetimes, and allocation failures. GPU fixtures
 use EGL/llvmpipe in this workspace. They are not an in-game or GTX 1050 Ti frame

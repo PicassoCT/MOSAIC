@@ -14,7 +14,7 @@ return function()
         uniformInt = {depthTex = 0, occupancyTex = 1}})
     self.glow = gl.CreateShader({fragment = VFS.LoadFile(PATH .. 'glow.frag')})
     self.coneShader = gl.CreateShader({vertex=VFS.LoadFile(PATH .. 'cone_emission.vert'),
-        fragment=VFS.LoadFile(PATH .. 'cone_emission.frag'),uniformInt={buildingOccupancy=0}})
+        fragment=VFS.LoadFile(PATH .. 'cone_emission.frag'),uniformInt={buildingOccupancy=0,firstLampTex=1}})
     local capture, fogSources
     function self:Resize()
         if self.depth then gl.DeleteTexture(self.depth) end
@@ -135,7 +135,7 @@ return function()
     end
     local coneLoc={}
     if self.coneShader then
-        for _,name in ipairs({'mapSize','lamp','forward','lightRange','strength','hasOccupancy','sourceMetadata','sourceOwner'}) do
+        for _,name in ipairs({'mapSize','lamp','forward','lightRange','strength','hasOccupancy','sourceMetadata','sourceOwner','lampAddress'}) do
             coneLoc[name]=gl.GetUniformLocation(self.coneShader,name)
         end
     end
@@ -180,7 +180,8 @@ return function()
         gl.UseShader(self.coneShader)
         gl.Uniform(coneLoc.mapSize,Game.mapSizeX,Game.mapSizeZ)
         gl.Uniform(coneLoc.strength,emissionStrength*(gain or 1))
-        gl.UniformInt(coneLoc.sourceMetadata,metadata and 1 or 0)
+        local registry=type(metadata)=="table" and metadata
+        gl.UniformInt(coneLoc.sourceMetadata,registry and registry.pass or (metadata and 1 or 0))
         for i=1,math.min(#captureLights,48) do
             local l=captureLights[i]
             gl.Uniform(coneLoc.sourceOwner,l.unitID)
@@ -189,12 +190,14 @@ return function()
                 local fx,fz=l.front[1]/length,l.front[3]/length
                 for _,p in ipairs({l.a,l.b}) do
                     local y=math.max(0,Spring.GetGroundHeight(p[1],p[3]))+1
-                    if y>=bottom and y<top then
+                    -- Enclose both the cone length and its widest far edge.
+                    if y>=bottom and y<top and (not registry or registry:Intersects(p[1],p[3],l.range*1.1)) then
                         local atlas=WG.GetVehicleLightOcclusion and WG.GetVehicleLightOcclusion(y)
                         gl.Texture(0,atlas or false)
                         gl.Uniform(coneLoc.hasOccupancy,atlas and 1 or 0)
                         gl.Uniform(coneLoc.lamp,unpack(p));gl.Uniform(coneLoc.forward,fx,fz)
                         gl.Uniform(coneLoc.lightRange,l.range)
+                        if registry then gl.Uniform(coneLoc.lampAddress,registry:Address(p[1],p[2],p[3],l.unitID)) end
                         gl.BeginEnd(GL.QUADS,coneVertices,p,fx,fz,l.range,y)
                     end
                 end

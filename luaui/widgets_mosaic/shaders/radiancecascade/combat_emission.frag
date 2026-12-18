@@ -10,10 +10,21 @@ uniform float strength;
 uniform float hasOccupancy;
 uniform int sourceMetadata=0;
 uniform float sourceOwner=-1.0;
+uniform sampler2D firstLampTex;
+uniform float lampAddress=0.0;
 void main() {
     vec2 delta=lightWorld.xz-lamp.xz;
     float distanceToLight=length(vec3(delta.x,lightWorld.y-lamp.y,delta.y));
     if(distanceToLight>=radius || lamp.y+radius<heightRange.x || lamp.y-radius>=heightRange.y)discard;
+    // Peel the depth winner before the expensive static occlusion walk.
+    // The second pass draws in the right half of the 1024x512 atlas.
+    if(sourceMetadata>=2 && lampAddress<=0.0) discard;
+    vec2 first=vec2(0.0);
+    if(sourceMetadata==3) {
+        ivec2 pixel=ivec2(gl_FragCoord.xy)-ivec2(textureSize(firstLampTex,0).x,0);
+        first=texelFetch(firstLampTex,pixel,0).xy;
+        if(first.x>=0.0 || first.x==-lampAddress) discard;
+    }
     if(hasOccupancy>0.5) {
         float cells=length(delta/mapSize*vec2(textureSize(buildingOccupancy,0)));
         int steps=min(96,max(1,int(ceil(cells*2.0))));
@@ -29,11 +40,22 @@ void main() {
     float energy=dot(radiance,vec3(0.2126,0.7152,0.0722));
     if(sourceMetadata!=0) {
         if(energy<0.00001)discard;
-        gl_FragColor=vec4(lamp,sourceOwner>=0.0 ? sourceOwner+1.0 : 0.5);
+        if(sourceMetadata==1) {
+            gl_FragData[0]=vec4(lamp,sourceOwner>=0.0 ? sourceOwner+1.0 : 0.5);
+        } else {
+            // A float32 can represent this 24-bit RGB code exactly.
+            vec3 c=max(radiance,vec3(0.0));
+            float rgb=dot(round(255.0*c/(1.0+c)),vec3(1.0,256.0,65536.0));
+            gl_FragData[0]=sourceMetadata==2 ? vec4(-lampAddress,rgb,0.0,0.0)
+                                             : vec4(first,lampAddress,rgb);
+        }
         gl_FragDepth=1.0/(1.0+energy);
     } else {
         // Alpha carries an additive source-height moment into the local RC.
-        gl_FragColor=vec4(radiance,energy*lamp.y/2048.0);
+        gl_FragData[0]=vec4(radiance,energy*lamp.y/2048.0);
+        // Position relative to the emitting texel keeps half-float error small.
+        vec2 offset=lamp.xz-lightWorld.xz;
+        gl_FragData[1]=vec4(offset.x,lamp.y,offset.y,1.0)*energy;
         gl_FragDepth=gl_FragCoord.z;
     }
 }

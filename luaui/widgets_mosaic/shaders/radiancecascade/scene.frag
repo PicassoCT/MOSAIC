@@ -52,6 +52,82 @@ float mobileSourceVisibility(vec4 source,bool direct,vec3 world,vec3 normal,floa
     return response*mobileVisibility(source.xyz,world+normal*0.35,owner);
 }
 
+#ifdef LIGHT_PAIRS
+// One shared budget for local spill, live lamps and objective lights. Fold
+// repeated taps before tracing. RGB belongs to its source, so a blocked red
+// light never removes the blue contribution of a second lamp.
+LightPair localLights;
+LightPair shadowLights;
+vec3 localGrid;
+void collectCascade(ivec2 tap,vec3 color)
+{
+    vec4 record=texelFetch(mobileSourceAtlas,tap,0);
+    addCascade(localLights,record,color,localGrid);
+}
+vec3 unpackDirect(float code)
+{
+    vec3 rgb=unpackRGB(code);
+    return rgb/max(vec3(1),255.0-rgb);
+}
+void collectDirect(vec2 uv,vec3 gain)
+{
+    ivec2 size=textureSize(headlightLocalTex,0);
+    vec2 pixel=uv*vec2(size)-0.5;
+    ivec2 base=ivec2(floor(pixel));
+    vec2 w=fract(pixel);
+    for(int i=0;i<4;++i) {
+        ivec2 offset=ivec2(i%2,i/2);
+        ivec2 tap=clamp(base+offset,ivec2(0),size-ivec2(1));
+        vec4 record=texelFetch(mobileSourceAtlas,tap+ivec2(size.x,0),0);
+        float weight=(offset.x==0 ? 1.0-w.x : w.x)*(offset.y==0 ? 1.0-w.y : w.y);
+        vec3 color=texelFetch(headlightLocalTex,tap,0).rgb*weight*gain;
+        if(record.x<=-5376.0) {
+            vec4 source=mobileData(int(-record.x));
+            if(record.z>0.0) {
+                // Both contributions underwent the same filtering. Normalize
+                // per channel against the possibly saturated RGBA8 footprint.
+                vec3 a=unpackDirect(record.y),b=unpackDirect(record.w);
+                vec3 second=color*b/max(a+b,vec3(1e-6));
+                addLight(shadowLights,mobileData(int(record.z)),second);
+                color-=second;
+            }
+            addLight(shadowLights,source,color);
+        } else {
+            // Single-layer fallback retains the world-space record.
+            addLight(shadowLights,record,color);
+        }
+    }
+}
+void mergeSpill(vec4 lamp,vec3 color)
+{
+    // Match a live lamp to its own lower-rate cascade spill. Prefer its
+    // exact current position and owner over the quantized cascade anchor.
+    if(lamp.w<=0.0)return;
+    lamp.w=0.5;
+    if(shadowLights.first.w>0.0 && distance(lamp.xyz,shadowLights.first.xyz)<1.5)
+        lamp=shadowLights.first;
+    else if(shadowLights.second.w>0.0 && distance(lamp.xyz,shadowLights.second.xyz)<1.5)
+        lamp=shadowLights.second;
+    addLight(shadowLights,lamp,color);
+}
+vec3 shadowLoss(vec4 source,vec3 color,vec3 world,vec3 normal,float receiverMask)
+{
+    // Objective cones already apply the receiver normal in objectiveLighting.
+    float mask=source.w==0.25 ? 0.0 : receiverMask;
+    return color*(1.0-mobileSourceVisibility(source,true,world,normal,mask));
+}
+vec3 applyMobileShadows(vec3 light,vec3 world,vec3 normal,float receiverMask)
+{
+    if(shadowLights.first.w<=0.0)return light;
+    vec3 loss=shadowLoss(shadowLights.first,shadowLights.rgb1,world,normal,receiverMask);
+    // Fade in the second ray above the cutoff to avoid a new moving seam.
+    float share=lightEnergy(shadowLights.rgb2)/max(lightEnergy(light),1e-6);
+    if(share>=0.20 && shadowLights.second.w>0.0)
+        loss+=smoothstep(0.20,0.25,share)*shadowLoss(shadowLights.second,
+            shadowLights.rgb2,world,normal,receiverMask);
+    return max(light-loss,vec3(0));
+}
+#else
 float mobileFieldVisibility(vec2 uv,bool direct,vec3 world,vec3 normal,float receiverMask)
 {
     if(mobileShadowActive==0 || (direct ? mobileDirectSourceActive : mobileCascadeSourceActive)==0)
@@ -90,6 +166,7 @@ float mobileFieldVisibility(vec2 uv,bool direct,vec3 world,vec3 normal,float rec
     }
     return result;
 }
+#endif
 #else
 // A failed optional shadow shader must not remove the existing scene lighting.
 // These constants also remove both extra samplers from the fallback program.
@@ -134,18 +211,29 @@ vec3 objectiveLighting(vec3 world,vec3 normal)
         if(cone*incidence<0.001) continue;
         float fade=1.0-smoothstep(range*0.65,range,distance);
         float energy=cone*incidence*fade/(1.0+12.0*distance*distance/(range*range));
-        light+=objectiveColorGain[i].rgb*objectiveColorGain[i].a*energy*
-            objectiveVisibility(objectivePosRange[i].xyz,world)*
-            mobileVisibility(objectivePosRange[i].xyz,world+normal*0.35,-1.0);
+        vec3 beam=objectiveColorGain[i].rgb*objectiveColorGain[i].a*energy*
+            objectiveVisibility(objectivePosRange[i].xyz,world);
+#ifdef LIGHT_PAIRS
+        if(mobileShadowActive!=0)addLight(shadowLights,vec4(objectivePosRange[i].xyz,0.25),beam);
+        light+=beam;
+#else
+        light+=beam*mobileVisibility(objectivePosRange[i].xyz,world+normal*0.35,-1.0);
+#endif
     }
     return light;
 }
-vec3 filteredLight(sampler2D field,sampler2D occupancy,vec2 uv)
+vec3 filteredLight(sampler2D field,sampler2D occupancy,vec2 uv,bool gather)
 {
     if(any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) return vec3(0);
     if(texture2D(occupancy,uv).r>0.5) return vec3(0);
-    if(smoothing==0) return max(texture2D(field,uv).rgb,vec3(0));
     ivec2 size=textureSize(field,0);
+    if(smoothing==0) {
+        vec3 sampleLight=max(texture2D(field,uv).rgb,vec3(0));
+#ifdef LIGHT_PAIRS
+        if(gather && lightEnergy(sampleLight)>0.0)collectCascade(ivec2(uv*vec2(size)),sampleLight);
+#endif
+        return sampleLight;
+    }
     vec2 p=uv*vec2(size)-0.5, weight=fract(p);
     ivec2 base=ivec2(floor(p));
     vec3 sum=vec3(0);float total=0.0;
@@ -161,9 +249,19 @@ vec3 filteredLight(sampler2D field,sampler2D occupancy,vec2 uv)
         }
         if(visible) {
             float w=(x==0 ? 1.0-weight.x : weight.x)*(y==0 ? 1.0-weight.y : weight.y);
-            sum+=max(texelFetch(field,tap,0).rgb,vec3(0))*w;total+=w;
+            vec3 color=max(texelFetch(field,tap,0).rgb,vec3(0))*w;
+            sum+=color;total+=w;
+#ifdef LIGHT_PAIRS
+            if(gather && lightEnergy(color)>0.0)collectCascade(tap,color);
+#endif
         }
     }
+#ifdef LIGHT_PAIRS
+    if(gather && total>0.00001) {
+        localLights.rgb1/=total;
+        localLights.rgb2/=total;
+    }
+#endif
     return total>0.00001 ? sum/total : vec3(0);
 }
 vec3 worldPosition(vec2 uv,float depth)
@@ -213,16 +311,31 @@ void main()
     vec2 sampleUV=(world.xz+normal.xz*surfaceOffset)/mapSize;
     if(any(lessThan(world.xz,vec2(0))) || any(greaterThanEqual(world.xz,mapSize))) discard;
     if(any(lessThan(sampleUV,vec2(0))) || any(greaterThanEqual(sampleUV,vec2(1)))) discard;
-    vec3 light=filteredLight(radianceTex,occupancyTex,sampleUV);
+#ifdef MOBILE_SHADOWS_ENABLED
+    mobileSetTerrainReceiver(deferred!=0 && !model);
+#endif
+    bool gather=false;
+#ifdef LIGHT_PAIRS
+    localLights=emptyLights();
+    shadowLights=emptyLights();
+    gather=mobileShadowActive!=0 && mobileCascadeSourceActive!=0 && cascadeBand;
+    localGrid=pairGrid(localOrigin,localSpan,mapSize);
+    vec3 spillGain=vec3(0.0);
+#endif
+    vec3 light=filteredLight(radianceTex,occupancyTex,sampleUV,false);
     if(localActive!=0) {
         vec2 localCell=vec2(localSpan)/vec2(textureSize(localOccupancyTex,0));
         vec2 localUV=(world.xz+normal.xz*mix(localCell*1.25,vec2(0.35),receiverMask)-localOrigin)/localSpan;
         float edge=min(min(localUV.x,localUV.y),min(1.0-localUV.x,1.0-localUV.y));
         float blend=smoothstep(0.0,0.18,edge);
         if(blend>0.0) {
-            vec3 detail=filteredLight(localRadianceTex,localOccupancyTex,localUV);
+            vec3 detail=filteredLight(localRadianceTex,localOccupancyTex,localUV,gather);
+#ifdef LIGHT_PAIRS
+            spillGain=vec3(blend);
+#else
             if(any(greaterThan(detail,vec3(0.00001))))
                 detail*=mobileFieldVisibility(localUV,false,world,normal,receiverMask);
+#endif
             light=mix(light,detail,blend);
         }
     }
@@ -237,17 +350,40 @@ void main()
             float blend=smoothstep(0.0,0.18,edge);
             if(blend>0.0 && texture2D(occupancyTex,sampleUV).r<=0.5) {
                 vec3 localDirect=max(texture2D(headlightLocalTex,hu).rgb,vec3(0));
+#ifdef LIGHT_PAIRS
+                direct=mix(direct,localDirect,blend);
+                // Attribute just the winning channels of max(spill,direct).
+                // Never darken the global, unshadowed part of either blend.
+                vec3 wins=step(light,direct*headlightIntensity);
+                if(mobileShadowActive!=0 && mobileDirectSourceActive!=0 && cascadeBand &&
+                   any(greaterThan(localDirect*wins,vec3(0.00001)))) {
+                    collectDirect(hu,wins*(blend*headlightIntensity));
+                }
+#else
                 if(any(greaterThan(localDirect,vec3(0.00001))))
                     localDirect*=mobileFieldVisibility(hu,true,world,normal,receiverMask);
                 direct=mix(direct,localDirect,blend);
+#endif
             }
         }
         // Slow vehicle emission is only 8% spill. Max, rather than addition,
         // preserves full direct intensity without counting it twice.
+#ifdef LIGHT_PAIRS
+        spillGain*=1.0-step(light,direct*headlightIntensity);
+#endif
         light=max(light,direct*headlightIntensity);
     }
     if(!cascadeBand)light=vec3(0);
+#ifdef LIGHT_PAIRS
+    if(gather) {
+        mergeSpill(localLights.first,localLights.rgb1*spillGain);
+        mergeSpill(localLights.second,localLights.rgb2*spillGain);
+    }
+#endif
     light+=objectiveLighting(world,normal);
+#ifdef LIGHT_PAIRS
+    if(mobileShadowActive!=0)light=applyMobileShadows(light,world,normal,receiverMask);
+#endif
     // Direct facade light joins only here. It is NEVER a cascade emission input
     // or a fog source, and must not be projected onto roofs above the ground.
     if(windowGain>0.0 && !model && normal.y>0.25 && world.y>=0.0){

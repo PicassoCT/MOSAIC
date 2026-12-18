@@ -18,7 +18,8 @@ function M.New()
         self.ready=false
         self.texture,self.sourceTexture,self.domain=nil,nil,nil
         if self.solver then self.solver:Shutdown();self.solver=nil end
-        for _,key in ipairs({"emission","occupancy"}) do
+        if self.captureFBO then gl.DeleteFBO(self.captureFBO);self.captureFBO=nil end
+        for _,key in ipairs({"emission","occupancy","anchors"}) do
             if self[key] then gl.DeleteTexture(self[key]);self[key]=nil end
         end
     end
@@ -46,6 +47,21 @@ function M.New()
             local opts={format=GL.RGBA16F or 0x881A,min_filter=GL.NEAREST,mag_filter=GL.NEAREST,
                 wrap_s=GL.CLAMP_TO_EDGE,wrap_t=GL.CLAMP_TO_EDGE,fbo=true}
             self.emission=gl.CreateTexture(1024,1024,opts)
+            -- Optional second output. Reuse the normal emission target if
+            -- multiple capture attachments are unavailable on this driver.
+            if self.emission and self.solver.heightAware and gl.Viewport then
+                opts.fbo=false
+                local anchors=gl.CreateTexture(1024,1024,opts)
+                local fbo=anchors and gl.CreateFBO({color0=self.emission,color1=anchors,
+                    drawbuffers={0x8CE0,0x8CE1}})
+                if fbo and gl.IsValidFBO(fbo) then
+                    self.anchors,self.captureFBO=anchors,fbo
+                else
+                    if fbo then gl.DeleteFBO(fbo) end
+                    if anchors then gl.DeleteTexture(anchors) end
+                end
+                opts.fbo=true
+            end
             opts.format=GL.RGBA8 or 0x8058
             self.occupancy=gl.CreateTexture(512,512,opts)
         end
@@ -61,10 +77,14 @@ function M.New()
         self.sourceTexture=nil
         local domain=self:CameraDomain()
         if not domain or not self:Allocate() then self.domain=nil;return end
-        gl.RenderToTexture(self.emission,captureEmission,layer,domain)
+        if self.captureFBO then
+            gl.ActiveFBO(self.captureFBO,captureEmission,layer,domain)
+        else
+            gl.RenderToTexture(self.emission,captureEmission,layer,domain)
+        end
         gl.RenderToTexture(self.occupancy,captureOccupancy,layer-1,domain)
         self.solver:Draw(self.emission,self.occupancy,1,(layer-1)*128,layer*128,
-            false,domain,coarseEmission,coarseOccupancy)
+            false,domain,coarseEmission,coarseOccupancy,self.anchors)
         if self.solver.ready==false then self.domain=nil;return end
         self.domain=domain;self.texture=self.solver.unitTexture;self.ready=true
         if self.solver.sourceReady then self.sourceTexture=self.solver.unitSourceTexture end

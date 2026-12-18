@@ -17,7 +17,9 @@ return function()
         mapDepthTex=2,modelDepthTex=3,mapNormalTex=4,modelNormalTex=5,mapDiffuseTex=6,modelDiffuseTex=7,localRadianceTex=8,localOccupancyTex=9,headlightTex=10,headlightLocalTex=11,windowTex=12,windowGroundTex=13,
     }
     local shader,mobileSupported,mobileFailure
-    if mobileSource then
+    local pairsSource=VFS.LoadFile("luaui/widgets_mosaic/shaders/radiancecascade/light_pair.glsl")
+    if mobileSource and pairsSource then
+        mobileSource=mobileSource.."\n"..pairsSource
         local mobileSamplers={}
         for name,unit in pairs(ordinarySamplers) do mobileSamplers[name]=unit end
         mobileSamplers.mobileSourceAtlas=14;mobileSamplers.mobileShadowData=15
