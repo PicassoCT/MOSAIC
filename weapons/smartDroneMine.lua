@@ -1,5 +1,5 @@
 --- http://springrts.com/wiki/Weapon_Variables#Cannon_.28Plasma.29_Visuals
-local weaponName = "smartminedrone" -- tracking, slow turning explosive drones
+local weaponName = "smartminedrone" -- tracking explosive drones
 local weaponDef = {
     name = "Mine Drone",
     weaponType = [[MissileLauncher]],
@@ -9,7 +9,7 @@ local weaponDef = {
     range = 800,
     reloadtime = 10,
     weaponVelocity = 200,
-    startVelocity = 50,
+    startVelocity = 100,
     weaponAcceleration = 15,
     trajectoryHeight = 1,
     flightTime = 15,
@@ -17,10 +17,11 @@ local weaponDef = {
     burstrate               = 0.1,
     BurnBlow = true, -- expire after flightTime even though terrain collisions are disabled
     FixedLauncher = false,
-    dance = 100,
+    -- Limit sideways drift so native guidance can recover during the dive.
+    dance = 45,
     wobble                  = 3500,
     tolerance               = 512,
-    Turnrate = 5000,
+    Turnrate = 14000,
     edgeEffectiveness       = 0.5,
     tracks = true,
 
@@ -42,8 +43,8 @@ local weaponDef = {
     customParams = {
         -- S3O vertices fit within 5.17 elmos of the projectile origin.
         drone_ground_clearance = 6,
-        -- One native step: 200/30 speed + 15/900 acceleration + 2*100/30 dance.
-        drone_terrain_step = 14,
+        -- One native step: 200/30 speed + 15/900 acceleration + 2*45/30 dance.
+        drone_terrain_step = 10,
     },
 
     heightMod = 0.5,
