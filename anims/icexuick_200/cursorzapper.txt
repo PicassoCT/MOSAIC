@@ -1,0 +1,2 @@
+hotspot center
+frame anims/icexuick_200/cursorzapper_0.png 0.1
