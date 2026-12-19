@@ -41,14 +41,19 @@ local function fixture(options)
             GetTimer=function() return query(h.now) end, DiffTimers=function(a,b) return a-b end,
             GetDrawFrame=function() return h.frame end, GetGameFrame=function() return h.gameFrame end,
             GetGameSeconds=function() return h.gameFrame/30 end,
-            GetCameraState=function() return query(copy(h.camera)) end,
+            GetCameraState=function()
+                local state=copy(h.camera)
+                if options.metadata then state.internalClock=h.now end
+                return query(state)
+            end,
             SetCameraState=function(state)
                 h.camera=copy(state)
                 if h.camera.height then h.camera.height=math.min(6000,h.camera.height) end
                 return true
             end,
             GetCameraPosition=function() return h.camera.px,h.camera.height or h.camera.py,h.camera.pz end,
-            GetCameraDirection=function() return 0,-1,.3 end,
+            GetCameraDirection=function() return h.directionX or 0,-1,.3 end,
+            GetCameraFOV=function() return h.fov or 45,75 end,
             GetCameraNames=function() return {ta=1,spring=4} end,
             TraceScreenRay=function() return 'ground',{1000,0,2000} end,
             GetViewGeometry=function() return h.width,h.height end,
@@ -88,6 +93,7 @@ local function fixture(options)
             self.frame=self.frame+(self.changed and 2 or 1)
             if not self.paused then self.gameFrame=self.gameFrame+3 end
             self.widget:Update()
+            if self.afterUpdate then self.afterUpdate() end
             self.widget:DrawScreenPost()
         end
     end
@@ -173,9 +179,47 @@ local stopped=fixture();stopped:command('start 3')
 stopped:untilRecord('view=close case=rain_off warmup')
 stopped.widget:Shutdown();stopped:restored();stopped:drawsRestored()
 
-local moved=fixture();moved:command('start 3');moved:tick(1.2)
+local moved=fixture({metadata=true});moved:command('start 3');moved:tick(1.2)
 moved.camera.px=moved.camera.px+10;moved:tick()
-moved:untilRecord('reason=camera_moved');moved:restored()
+assert(moved.camera.px==1000,'benchmark did not hold the planned shot against input')
+moved:untilRecord('event=comparison view=close case=cube_houses')
+for _,line in ipairs(moved.records) do
+    assert(not line:find('event=camera_relock',1,true) and not line:find('event=finished',1,true),
+        'controller metadata/input interrupted a stable rendered view')
+end
+moved:command('stop');moved:restored()
+
+local disrupted=fixture();disrupted:command('start 3')
+disrupted.afterUpdate=function()
+    if disrupted.now>=3.5 then
+        disrupted.camera.px=disrupted.camera.px+10
+        disrupted.afterUpdate=nil
+    end
+end
+disrupted:tick(6)
+local relock=disrupted:untilRecord('event=camera_relock')
+assert(relock:find('position_delta=10.0000',1,true),'camera correction lacks diagnostic deltas')
+for _,line in ipairs(disrupted.records) do assert(not line:find('event=sample',1,true),'contaminated sample was published') end
+disrupted:untilRecord('event=sample')
+assert(disrupted.now>=9.5,'camera recovery did not repeat warmup and measurement')
+disrupted:command('stop');disrupted:restored()
+
+local jitter=fixture();jitter:command('start 3')
+jitter.afterUpdate=function()
+    jitter.camera.px=jitter.camera.px+.01*math.sin(jitter.now)
+    jitter.directionX=.00001*math.sin(jitter.now)
+    jitter.fov=45+.001*math.sin(jitter.now)
+end
+jitter:untilRecord('event=sample')
+for _,line in ipairs(jitter.records) do assert(not line:find('event=camera_relock',1,true),'subpixel jitter restarted sample') end
+jitter.afterUpdate=nil;jitter:command('stop');jitter:restored()
+
+local conflict=fixture();conflict:command('start 3')
+conflict.afterUpdate=function() conflict.camera.px=conflict.camera.px+10*conflict.now end
+conflict:untilRecord('reason=camera_lock_conflict')
+conflict.afterUpdate=nil
+-- The competing fixture callback also runs after restoration in the last tick.
+assert(conflict.WG.MosaicRenderBenchmarkCamera==nil and conflict.config.MosaicHouseCubes==0)
 local resized=fixture();resized:command('start 3');resized.width=1920;resized:tick()
 resized:untilRecord('reason=viewport_changed');resized:restored()
 local paused=fixture();paused.paused=true;paused:command('start 3')
@@ -203,4 +247,4 @@ assert(custom.camera.px==41 and custom.camera.height==800)
 custom:untilRecord('view=wide case=baseline',3000)
 assert(custom.camera.px==42 and custom.camera.height==4000)
 custom:command('stop');assert(custom.camera.px==42 and custom.camera.height==4000)
-print('PASS: independent close/wide benchmarks, warmup, bracketed deltas, opt-in idle cost, cancellation/shutdown/errors, exact settings/draw/camera restoration, inactive/skipped effects and custom cameras')
+print('PASS: independent close/wide benchmarks, bracketed deltas, camera ownership, raw-state/subpixel jitter tolerance, contaminated-sample retries, bounded camera conflicts, opt-in idle cost, cancellation/shutdown/errors, exact restoration, inactive/skipped effects and custom cameras')
