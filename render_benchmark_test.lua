@@ -48,11 +48,26 @@ local function fixture(options)
             end,
             SetCameraState=function(state)
                 h.camera=copy(state)
-                if h.camera.height then h.camera.height=math.min(6000,h.camera.height) end
+                if h.camera.height then
+                    h.camera.height=math.min(6000,h.camera.height)
+                    h.camera.dx,h.camera.dy,h.camera.dz=0,-math.cos(h.camera.angle),-math.sin(h.camera.angle)
+                    h.camera.fov=h.camera.fov or 45
+                end
                 return true
             end,
-            GetCameraPosition=function() return h.camera.px,h.camera.height or h.camera.py,h.camera.pz end,
-            GetCameraDirection=function() return h.directionX or 0,-1,.3 end,
+            SetCameraTarget=function(x,y,z,transition,dx,dy,dz)
+                assert(transition<0,'must bypass the controller to fix the actual rendered view')
+                h.actualPose={x,y,z,dx,dy,dz}
+                h.renderDelta=0
+            end,
+            GetCameraPosition=function()
+                if h.actualPose then return h.actualPose[1]+(h.renderDelta or 0),h.actualPose[2],h.actualPose[3] end
+                return h.camera.px+(h.renderDelta or 0),h.camera.height or h.camera.py,h.camera.pz
+            end,
+            GetCameraDirection=function()
+                if h.actualPose then return h.directionX or h.actualPose[4],h.actualPose[5],h.actualPose[6] end
+                return h.directionX or 0,-1,.3
+            end,
             GetCameraFOV=function() return h.fov or 45,75 end,
             GetCameraNames=function() return {ta=1,spring=4} end,
             TraceScreenRay=function() return 'ground',{1000,0,2000} end,
@@ -92,6 +107,9 @@ local function fixture(options)
             self.now=self.now+.1
             self.frame=self.frame+(self.changed and 2 or 1)
             if not self.paused then self.gameFrame=self.gameFrame+3 end
+            -- Recoil has already applied input to the rendered camera here.
+            -- Changing controller state alone must NOT clear this displacement.
+            if self.beforeUpdate then self.beforeUpdate() end
             self.widget:Update()
             if self.afterUpdate then self.afterUpdate() end
             self.widget:DrawScreenPost()
@@ -106,6 +124,10 @@ local function fixture(options)
     end
     function h:restored()
         for key,value in pairs(originalCamera) do assert(self.camera[key]==value,'camera restore '..key) end
+        if self.actualPose then
+            assert(self.actualPose[1]==originalCamera.px and self.actualPose[2]==originalCamera.py and
+                self.actualPose[3]==originalCamera.pz,'rendered camera was not restored immediately')
+        end
         assert(self.config.MosaicHouseCubes==(options.cubes and 1 or 0))
         assert(self.config.ShadowMapSize==4096 and self.config.Shadows==1)
         assert(self.WG.MosaicRenderBenchmarkNoBlur==nil)
@@ -189,10 +211,18 @@ for _,line in ipairs(moved.records) do
 end
 moved:command('stop');moved:restored()
 
+local scrolling=fixture();scrolling:command('start 3')
+scrolling.beforeUpdate=function() scrolling.renderDelta=300+200*math.sin(scrolling.now) end
+scrolling:untilRecord('reason=complete',5000)
+for _,line in ipairs(scrolling.records) do
+    assert(not line:find('event=camera_relock',1,true),'engine input reached rendered benchmark frames')
+end
+scrolling.beforeUpdate=nil;scrolling:restored()
+
 local disrupted=fixture();disrupted:command('start 3')
 disrupted.afterUpdate=function()
     if disrupted.now>=3.5 then
-        disrupted.camera.px=disrupted.camera.px+10
+        disrupted.renderDelta=10
         disrupted.afterUpdate=nil
     end
 end
@@ -206,7 +236,7 @@ disrupted:command('stop');disrupted:restored()
 
 local jitter=fixture();jitter:command('start 3')
 jitter.afterUpdate=function()
-    jitter.camera.px=jitter.camera.px+.01*math.sin(jitter.now)
+    jitter.renderDelta=.01*math.sin(jitter.now)
     jitter.directionX=.00001*math.sin(jitter.now)
     jitter.fov=45+.001*math.sin(jitter.now)
 end
@@ -215,7 +245,7 @@ for _,line in ipairs(jitter.records) do assert(not line:find('event=camera_reloc
 jitter.afterUpdate=nil;jitter:command('stop');jitter:restored()
 
 local conflict=fixture();conflict:command('start 3')
-conflict.afterUpdate=function() conflict.camera.px=conflict.camera.px+10*conflict.now end
+conflict.afterUpdate=function() conflict.renderDelta=10*conflict.now end
 conflict:untilRecord('reason=camera_lock_conflict')
 conflict.afterUpdate=nil
 -- The competing fixture callback also runs after restoration in the last tick.
