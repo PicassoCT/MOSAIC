@@ -76,6 +76,10 @@ local bit_and = math.bit_and
 local floor = math.floor
 
 local sp_GetGameFrame = Spring.GetGameFrame
+local sp_GetUnitTeam = Spring.GetUnitTeam
+local sp_GetTeamLuaAI = Spring.GetTeamLuaAI
+local sp_GetUnitAllyTeam = Spring.GetUnitAllyTeam
+local sp_GetUnitLosState = Spring.GetUnitLosState
 local sp_GetUnitWeaponState = Spring.GetUnitWeaponState
 local sp_SetUnitWeaponState = Spring.SetUnitWeaponState
 local sp_SetUnitShieldState = Spring.SetUnitShieldState
@@ -839,6 +843,13 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeamID, parentID)
         callins.BlockShot = function(weaponNum, targetID, ...)
             if GG.HumanShield and GG.HumanShield.BlockShot(unitID, weaponNum, targetID) then
                 return true
+            end
+            -- Cover native auto-acquisition and shots already being aimed
+            -- while a Prometheus retarget order is still in transit.
+            if GG.ZapperShutdown and GG.ZapperShutdown[targetID]
+                and sp_GetTeamLuaAI(sp_GetUnitTeam(unitID)) == "Prometheus" then
+                local los = sp_GetUnitLosState(targetID, sp_GetUnitAllyTeam(unitID))
+                if los and los.los then return true end
             end
             if originalBlockShot then return originalBlockShot(weaponNum, targetID, ...) end
             return false

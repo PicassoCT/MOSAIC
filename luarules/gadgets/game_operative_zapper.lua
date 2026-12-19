@@ -103,7 +103,12 @@ end
 
 function gadget:Initialize()
     gadgetHandler:RegisterCMDID(ZAP)
+    GG.ZapperShutdown = shocked
     for _,id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id,spGetUnitDefID(id)) end
+end
+
+function gadget:Shutdown()
+    if GG.ZapperShutdown == shocked then GG.ZapperShutdown = nil end
 end
 
 function gadget:UnitDestroyed(id)
