@@ -304,6 +304,23 @@ assert(field.version==1 and field.texture and field.heights and field.occupancy)
 assert(captureUniforms.sourceY[1]==892 and captureUniforms.sourceY[2]==1292,'fog ignored unit world height')
 env.widget:Update(1);env.widget:DrawWorldPreUnit();assert(not fogAPI(),'unused height field remained ready')
 env.widget:Update(0.21);env.widget:DrawWorldPreUnit();assert(fogAPI(),'fog request did not restart metadata')
+local benchmarkOptions=env.widget:GetRenderBenchmarkOptions()
+for _,key in ipairs({'radiance_detail','mobile_shadows','moving_lights'}) do
+ local option=benchmarkOptions[key]
+ if option then
+  option.set(false);assert(env.widget:GetRenderBenchmarkOptions()[key].value==false)
+  option.set(option.value);assert(env.widget:GetRenderBenchmarkOptions()[key].value==option.value)
+ end
+end
+benchmarkOptions.radiance.set(false)
+local frozenRenders,frozenPreviews=renders,#previewRects
+env.widget:Update(1);env.widget:DrawWorldPreUnit();env.widget:DrawWorld();env.widget:DrawScreen()
+assert(renders==frozenRenders and #previewRects==frozenPreviews,'benchmark still submitted radiance draws')
+assert(not fogAPI() and not env.WG.GetRainRadiance() and not env.WG.IsVehicleHeadlightCascadeActive(),
+ 'benchmark exposed stale radiance to consumers')
+benchmarkOptions.radiance.set(true)
+env.widget:Update(.21);env.widget:DrawWorldPreUnit()
+assert(renders>frozenRenders and env.WG.GetRainRadiance(),'radiance did not recover after benchmark')
 env.widget:TextCommand('radiancelight off');assert(not fogAPI(),'disabled cascade exposed stale fog light')
 -- Sky releases use assembled shadow-column roofs, including ground elevation,
 -- and stop seeing a roof as soon as that building is removed.
