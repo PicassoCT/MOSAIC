@@ -399,14 +399,14 @@ function widgetHandler:LoadConfigData()
 function widgetHandler:SaveConfigData()
   self:LoadConfigData()
   local filetable = {}
-  for _,w in ipairs(self.widgets) do
+  for i,w in ipairs(self.widgets) do
     if (w.GetConfigData) then
       local ok, err = pcall(function() 
 		self.configData[w.whInfo.name] = w:GetConfigData()
 	  end)
 	  if not ok then Spring.Log(HANDLER_BASENAME, LOG.ERROR, "Failed to GetConfigData from: " .. w.whInfo.name.." ("..err..")") end 
     end
-  self.orderList[w.whInfo.name] = i
+    self.orderList[w.whInfo.name] = i
   end
   filetable.order = self.orderList
   filetable.data = self.configData

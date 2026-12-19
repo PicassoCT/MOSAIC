@@ -377,29 +377,50 @@ local function updateRejoin()
 end
 
 
+-- These widgets can register after the top bar or be toggled mid-game.
+-- Build the labels and click regions from the same ordered set.
+local menuButtons = {
+    {"scavengerinfo", "Scavengers", "scavengers"},
+    {"teamstats", "Stats", "stats"},
+    {"commands", "Cmd"},
+    {"keybinds", "Keys"},
+    {"changelog", "Changes"},
+    {"options", "Settings"},
+}
+
 local function updateButtons()
-	local area = buttonsArea
-
-	local totalWidth = area[3] - area[1]
-
-	local text = '    '
-
-	if (WG['scavengerinfo'] ~= nil) then text = text..'Scavengers   ' end
-	if (WG['teamstats'] ~= nil) then text = text..'Stats   ' end
-    if (WG['commands'] ~= nil) then text = text..'Cmd   ' end
-    if (WG['keybinds'] ~= nil) then text = text..'Keys   ' end
-    if (WG['changelog'] ~= nil) then text = text..'Changes   ' end
-    if (WG['options'] ~= nil) then text = text..'Settings   ' end
-	if chobbyLoaded then
-		text = text..'Lobby  '
-	else
-		text = text..'Quit  '
-	end
+    local area = buttonsArea
+    local totalWidth = area[3] - area[1]
+    local text = "    "
+    for _,button in ipairs(menuButtons) do
+        if WG[button[1]] then
+            text = text .. button[2] .. "   "
+        end
+    end
+    text = text .. (chobbyLoaded and "Lobby  " or "Quit  ")
+    -- A resize creates a new area so the text is always remeasured.
+    if text == area.text then return end
 
 	local fontsize = totalWidth / font2:GetTextWidth(text)
 	if fontsize > (height*widgetScale)/3 then
 		fontsize = (height*widgetScale)/3
 	end
+
+    local buttons = {}
+    local margin = height*widgetScale / 11
+    local left = area[1] + margin
+    local prefix = "    "
+    for _,button in ipairs(menuButtons) do
+        if WG[button[1]] then
+            prefix = prefix .. button[2]
+            local right = area[1] + font2:GetTextWidth(prefix .. " ") * fontsize
+            buttons[button[3] or button[1]] = {left, area[2]+margin, right, area[4]}
+            left = right
+            prefix = prefix .. "   "
+        end
+    end
+    buttons.quit = {left, area[2]+margin, area[3], area[4]}
+    area.text, area.buttons = text, buttons
 
 	-- add background blur
 	if dlistButtonsGuishader ~= nil then
@@ -432,60 +453,6 @@ local function updateButtons()
 			WG['guishader'].InsertDlist(dlistButtonsGuishader, 'topbar_buttons')
 		end
 
-		if buttonsArea['buttons'] == nil then
-			buttonsArea['buttons'] = {}
-
-			local margin = height*widgetScale / 11
-			local offset = margin
-			local width = 0
-            local buttons = 0
-
-			if (WG['scavengerinfo'] ~= nil) then
-				buttons = buttons + 1
-				if buttons > 1 then offset = offset+width end
-				width = font2:GetTextWidth('  Scavengers ') * fontsize
-				buttonsArea['buttons']['scavengers'] = {area[1]+offset, area[2]+margin, area[1]+offset+width, area[4]}
-			end
-            if (WG['teamstats'] ~= nil) then
-                buttons = buttons + 1
-                if buttons > 1 then offset = offset+width end
-                width = font2:GetTextWidth('   Stats ') * fontsize
-                buttonsArea['buttons']['stats'] = {area[1]+offset, area[2]+margin, area[1]+offset+width, area[4] }
-            end
-            if (WG['commands'] ~= nil) then
-                buttons = buttons + 1
-                if buttons > 1 then offset = offset+width end
-                width = font2:GetTextWidth('  Cmd ') * fontsize
-                buttonsArea['buttons']['commands'] = {area[1]+offset, area[2]+margin, area[1]+offset+width, area[4]}
-			end
-            if (WG['keybinds'] ~= nil) then
-                buttons = buttons + 1
-                if buttons > 1 then offset = offset+width end
-                width = font2:GetTextWidth('  Keys ') * fontsize
-                buttonsArea['buttons']['keybinds'] = {area[1]+offset, area[2]+margin, area[1]+offset+width, area[4]}
-            end
-            if (WG['changelog'] ~= nil) then
-                buttons = buttons + 1
-                if buttons > 1 then offset = offset+width end
-                width = font2:GetTextWidth('  Changes ') * fontsize
-                buttonsArea['buttons']['changelog'] = {area[1]+offset, area[2]+margin, area[1]+offset+width, area[4]}
-            end
-            if (WG['options'] ~= nil) then
-                buttons = buttons + 1
-                if buttons > 1 then offset = offset+width end
-                width = font2:GetTextWidth('  Settings ') * fontsize
-                buttonsArea['buttons']['options'] = {area[1]+offset, area[2]+margin, area[1]+offset+width, area[4]}
-            end
-			if chobbyLoaded then
-				offset = offset+width
-				width = font2:GetTextWidth('  Lobby  ') * fontsize
-				buttonsArea['buttons']['quit'] = {area[1]+offset, area[2]+margin, area[3], area[4]}
-			else
-				offset = offset+width
-				width = font2:GetTextWidth('  Quit  ') * fontsize
-				buttonsArea['buttons']['quit'] = {area[1]+offset, area[2]+margin, area[3], area[4]}
-			end
-		end
 	end)
 
 	if dlistButtons2 ~= nil then
@@ -952,7 +919,7 @@ function widget:GameFrame(n)
     --functionContainer(n) --function that are able to remove itself. Reference: gui_take_reminder.lua (widget by EvilZerggin, modified by jK)
 end
 
-local uiOpacitySec = 0
+local uiOpacitySec = 0.5
 local sec = 0
 local sec2 = 0
 local t = UPDATE_RATE_S
@@ -1064,8 +1031,9 @@ function widget:Update(dt)
 	end
 
 	uiOpacitySec = uiOpacitySec + dt
-	if uiOpacitySec > 0.5 then
+	if uiOpacitySec >= 0.5 then
 		uiOpacitySec = 0
+		updateButtons()
 		if ui_opacity ~= Spring.GetConfigFloat("ui_opacity",0.66) then
 			ui_opacity = Spring.GetConfigFloat("ui_opacity",0.66)
 			init()
