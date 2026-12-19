@@ -5,8 +5,11 @@ function CreateTeam(teamID, allyTeamID, side)
     local team={}
     local last=-90
     function team.GameStart() strategy.GameStart() end
-    function team.GameFrame(f)
-        if f-last<90 then return end
+    function team.GameFrame(f,contact)
+        if f-last<90 then
+            if contact then strategy.ZapperContact(f) end
+            return
+        end
         last=f
         rescue.GameFrame(f)
         strategy.GameFrame(f)

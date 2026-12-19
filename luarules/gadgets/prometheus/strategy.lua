@@ -20,6 +20,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local spGetUnitCommands=Spring.GetUnitCommands
     local spGetUnitPosition=Spring.GetUnitPosition
     local spGetUnitTeam=Spring.GetUnitTeam
+    local spGetUnitIsStunned=Spring.GetUnitIsStunned
     local spGetUnitRulesParam=Spring.GetUnitRulesParam
     local spGetTeamRulesParam=Spring.GetTeamRulesParam
     local caution=VFS.Include("luarules/gadgets/prometheus/unit_caution.lua")(allyTeamID)
@@ -88,6 +89,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if x then return {x=x,y=y,z=z} end
     end
     local function distance(a,b) return (a.x-b.x)^2+(a.z-b.z)^2 end
+    local zapPolicy=gadget.zapperPolicy
+    local zap=VFS.Include("luarules/gadgets/prometheus/zapper.lua")(zapPolicy,teamID,allyTeamID,gaia,distance,position)
     local function siteDistance(id,site)
         local x,_,z=spGetUnitPosition(id)
         if x then return math.sqrt((x-site.x)^2+(z-site.z)^2) end
@@ -168,6 +171,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         return value
     end
     local function scan()
+        zap.Begin()
         owned=Spring.GetTeamUnits(teamID) or {};table.sort(owned)
         ready,counts,ownedWalkers={},{},{}
         for _,id in ipairs(owned) do
@@ -177,6 +181,18 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 if caution.walkers[def.name] then ownedWalkers[#ownedWalkers+1]=id end
                 local hp,maxHP,paralyze,_,built=Spring.GetUnitHealth(id)
                 if hp and (built or 0)>=1 and (paralyze or 0)<hp then ready[id]=true end
+                local order=orders[id]
+                if zapPolicy.operatives[def.id] and order and order.job=="covert sabotage" then
+                    -- A moving ground target can lead a cloaked agent away
+                    -- from its other jobs. Bound attempts to ten seconds.
+                    local target=zap.Approach(id)
+                    if target then
+                        zap.Claim(target)
+                        if frame-order.frame>=300 or (hp and maxHP and hp<maxHP*.4) then
+                            send(id,CMD.STOP,{},"cancel stalled sabotage",true)
+                        end
+                    end
+                end
                 local p=pending[id]
                 if p and def.id~=p.source then pending[id]=nil end -- completed morph or recycled ID
             end
@@ -258,7 +274,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     if visible and ew.software[def.name] then
                         -- Software cannot be countered by ordinary combat orders.
                         if ew.active and not Spring.GetUnitIsCloaked(id) then ew.ObserveSoftware(def.name,pos) end
-                    elseif visible and not Spring.GetUnitIsCloaked(id) then
+                    elseif visible and not Spring.GetUnitIsCloaked(id)
+                        and not (zapPolicy.machines[def.id] and zap.Disabled(id)) then
                         local hijacked=ew.active and ew.Hijacked(id,def.name)
                         local power=math.max(1,(def.metalCost or 100)/500)
                         if convoyAttacker or hijacked or #(def.weapons or {})>0 then
@@ -267,7 +284,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         local value=economicNames[def.name] and 8 or (def.name:find("safehouse") and 10 or 3)
                         value=objectivePolicy.productionValues[def.name] or value
                         if def.name:find("operative") then value=10 end
-                        targets[#targets+1]={id=id,pos=pos,value=hijacked and 12 or value,def=def,kind="enemy",hijacked=hijacked}
+                        local target={id=id,pos=pos,value=hijacked and 12 or value,def=def,kind="enemy",hijacked=hijacked}
+                        targets[#targets+1]=target
+                        if enemy then zap.Observe(target) end
                     elseif neutral then
                         local defender=spGetUnitRulesParam(id,"objective_protagon")
                         local destroyed=spGetUnitRulesParam(id,"objective_destroyed")==1
@@ -846,6 +865,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
     end
+    local function compatible(attacker,target)
+        return not (attacker.name=="ground_truck_rocket" and not target.canFly)
+            and not (attacker.name=="air_copter_antiarmor" and target.canFly)
+    end
     local function selectTarget(p,role,group,assignments,attacker)
         local best,score
         for _,t in ipairs(targets) do
@@ -857,8 +880,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 and ((t.kind=='objective' and debt>0) or caution.Avoid(t.id,frame)) then eligible=false end
             -- Do not send anti-air trucks to shoot a ground building, or
             -- anti-armour gunships to intercept planes they cannot damage.
-            if not t.restore and attacker.name=="ground_truck_rocket" and not t.def.canFly then eligible=false end
-            if not t.restore and attacker.name=="air_copter_antiarmor" and t.def.canFly then eligible=false end
+            if not t.restore and not compatible(attacker,t.def) then eligible=false end
             if role and t.def.canFly then eligible=false end
             if eligible and (assignments[t.id] or 0)<(role and 1 or (3+math.floor(adaptation.tier/2))) then
                 local danger=risk(t.pos,650)
@@ -954,7 +976,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             elseif available(id) and not raid and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] then
                 -- Ongoing tactical orders are revisited for defence and retreat.
                 local job=orders[id] and orders[id].job or ""
-                if job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat") then fighters[#fighters+1]=id end
+                if (zapPolicy.operatives[def.id] and (job=="scout city block" or job=="reconnaissance"))
+                    or job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat") then fighters[#fighters+1]=id end
             end
         end
         for index,id in ipairs(fighters) do
@@ -964,7 +987,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if p and hp and maxHP and maxHP>0 then
                 local retreat=hp/maxHP<0.4 or risk(p,500)>math.max(3,#fighters,(def.metalCost or 500)/500*2)
                 local isOp=def.name==operative or def.name=="operativeasset"
-                if retreat then
+                -- A healthy cloaked agent can disable a superior target
+                -- already in reach without approaching an unsafe position.
+                if isOp and hp>=maxHP*.4 and zap.Sabotage(id,p,frame,send,risk,retreat) then
+                    diagnostics.tactics="covert sabotage"
+                elseif not isOp and zap.Evade(id,def,p,move) then
+                    diagnostics.tactics="keeping hardware clear of exposed operatives"
+                elseif retreat then
                     move(id,nearestHome(p),"retreat wounded unit")
                     if def.canCloak then send(id,CMD.CLOAK,{1},"retreat cloak") end
                     diagnostics.tactics="retreating damaged / outmatched team"
@@ -974,8 +1003,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         if distance(t.pos,home)<900^2 and spGetUnitTeam(t.id)~=gaia then intruder=t;break end
                     end
                     if intruder and not isOp and (assignments[intruder.id] or 0)<3+math.floor(adaptation.tier/2)
-                        and not (def.name=="ground_truck_rocket" and not intruder.def.canFly)
-                        and not (def.name=="air_copter_antiarmor" and intruder.def.canFly) then
+                        and compatible(def,intruder.def) then
                         assignments[intruder.id]=(assignments[intruder.id] or 0)+1
                         send(id,CMD.ATTACK,{intruder.id},"defend network")
                         diagnostics.tactics="defending threatened network"
@@ -1030,6 +1058,54 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                             move(id,{x=home.x+offset,z=home.z-240},"defend dispersed reserve")
                         end
                     end
+                end
+            end
+        end
+    end
+    -- A full decision cycle lasts as long as a zap. Between cycles, revisit
+    -- only local combat orders using the last scan and fresh LOS checks.
+    function S.ZapperContact(f)
+        local hits=zap.Breaches()
+        if not hits then return end
+        frame=f
+        local nearby={}
+        for _,t in ipairs(targets) do
+            if t.kind=="enemy" and not t.disabled and zap.VisibleEnemy(t) then
+                local p=position(t.id)
+                for _,hit in pairs(hits) do
+                    if p and distance(p,hit)<400^2 then
+                        nearby[#nearby+1]={id=t.id,pos=p,def=t.def,value=t.value}
+                        break
+                    end
+                end
+            end
+        end
+        local committed=0
+        for _,id in ipairs(owned) do
+            local job=orders[id] and orders[id].job
+            if job and (job:find("attack") or job:find("defend")) and spGetUnitTeam(id)==teamID
+                and available(id) and not pending[id] and not raidJobs[id] and not spGetUnitIsStunned(id) then
+                local queue=spGetUnitCommands(id,1)
+                local head=type(queue)=="table" and queue[1]
+                local wasted=head and head.id==CMD.ATTACK and head.params and hits[head.params[1]]
+                local reserve=job=="defend dispersed reserve" or job=="attack flank"
+                local def=definition(id)
+                local best,score
+                if (wasted or reserve) and committed<3 and def and mobile(def) and not specialistNames[def.name]
+                    and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) then
+                    local p=position(id)
+                    for _,t in ipairs(nearby) do
+                        local d=p and distance(p,t.pos)
+                        if d and d<500^2 and compatible(def,t.def) and not caution.Avoid(t.id,frame) then
+                            local value=t.value/(1+d/100000)
+                            if not score or value>score then best,score=t,value end
+                        end
+                    end
+                end
+                if best and send(id,CMD.ATTACK,{best.id},"attack through disabled defence") then
+                    committed=committed+1
+                elseif wasted then
+                    send(id,CMD.STOP,{},"stop attacking disabled machine",true)
                 end
             end
         end

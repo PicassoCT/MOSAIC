@@ -8,6 +8,7 @@ end
 local levels={"easy","medium","hard","impossible"}
 gadget.difficulty=levels[tonumber((Spring.GetModOptions() or {}).craig_difficulty) or 2] or "medium"
 if not gadgetHandler:IsSyncedCode() then
+    gadget.zapperPolicy=VFS.Include("luarules/configs/operative_zapper.lua")
     include("LuaRules/Gadgets/prometheus/strategy.lua")
     include("LuaRules/Gadgets/prometheus/team.lua")
     include("LuaRules/Gadgets/prometheus/betrayal.lua")
@@ -33,7 +34,11 @@ if not gadgetHandler:IsSyncedCode() then
             end
         end
     end
+    local contact=false
     function gadget:Initialize()
+        if gadget.zapperPolicy then
+            gadgetHandler:AddSyncAction(gadget.zapperPolicy.contact,function() contact=true end)
+        end
         gadgetHandler:AddChatAction("prometheus",function()
             debug=not debug
             Spring.Echo("Prometheus diagnostics",debug and "on" or "off")
@@ -70,15 +75,17 @@ if not gadgetHandler:IsSyncedCode() then
                         unresolved[id]={frame=f,count=n}
                     end
                 end
-                if teams[id] then teams[id].GameFrame(f) end
+                if teams[id] then teams[id].GameFrame(f,contact) end
             end
         end
+        contact=false
     end
     function gadget:TeamDied(id)
         if teams[id] then teams[id].Shutdown();teams[id]=nil end
         deadTeams[id]=true
     end
     function gadget:Shutdown()
+        if gadget.zapperPolicy then gadgetHandler:RemoveSyncAction(gadget.zapperPolicy.contact) end
         for _,team in pairs(teams) do team.Shutdown() end
         if gadgetHandler.RemoveChatAction then gadgetHandler:RemoveChatAction("prometheus") end
     end
