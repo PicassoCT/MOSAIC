@@ -1,73 +1,47 @@
 function widget:GetInfo()
-	return {
-	  name = "Overrides settings for mosaic",
-        desc = "Store & restore settings after gameend",
-		author = "Pica",
-		date = "April 2020",
-		license = "GNU GPL, v2 or later",
-		layer = 1,
-		enabled = true,
-		hidden = true
-	}
+    return {
+        name = "Overrides settings for mosaic",
+        desc = "Initialize MOSAIC defaults once and preserve subsequent user changes",
+        author = "Pica",
+        date = "April 2020",
+        license = "GNU GPL, v2 or later",
+        layer = 1,
+        enabled = true,
+        hidden = true,
+    }
 end
 
--------------------------------------------------------------------------------
--------------------------------------------------------------------------------
-
-
-local systemPreMosaicStart = {}
-local userConfigMosaic = { 
-                         HangTimeout = {name = "HangTimeout", value = 900, type="int" },
-                         MaxTextureAtlasSizeX = {name = "MaxTextureAtlasSizeX", value = 4096, type="int" },
-                         MaxTextureAtlasSizeY = {name = "MaxTextureAtlasSizeY", value = 2048, type="int" },
-                         MaxTextureAtlasSizeZ = {name = "MaxTextureAtlasSizeZ", value = 4096, type="int" },
-                         ShadowMapSize = {name = "ShadowMapSize", value = 8192, type="int" },
-                         TextureMemPoolSize = {name = "TextureMemPoolSize", value = 256, type="int" },
-                         }
-
-local function GetTypeDependent(name, type, value)
-    if type == "int" then
-        return  Spring.GetConfigInt(name) or value
-    end
-    if type == "float" then
-        return  Spring.GetConfigFloat(name) or value
-    end
-    if type == "string" then
-        return  Spring.GetConfigString(name) or value
-    end
-end
-
-local function SetTypeDependent(name, type, value)
-    if type == "int" then
-        return  Spring.SetConfigInt(name, value)
-    end
-    if type == "float" then
-        return  Spring.SetConfigFloat(name, value)
-    end
-    if type == "string" then
-        return  Spring.SetConfigString(name, value)
-    end
-end
-
-local function RestoreTypeDependent(name, type, value)
-    return SetTypeDependent(name, type, value)
-end
+local spGetConfigInt = Spring.GetConfigInt
+local spSetConfigInt = Spring.SetConfigInt
+local spSendCommands = Spring.SendCommands
+local defaultsMarker = "MosaicSettingsDefaultsVersion"
+local defaultsVersion = 1
+local shadowMapSize = 4096
+local integerDefaults = {
+    HangTimeout = 900,
+    MaxTextureAtlasSizeX = 4096,
+    MaxTextureAtlasSizeY = 2048,
+    MaxTextureAtlasSizeZ = 4096,
+    TextureMemPoolSize = 256,
+}
 
 function widget:Initialize()
-	--store only changed old Value
+    if spGetConfigInt(defaultsMarker, 0) >= defaultsVersion then return end
 
-    for name, values in  pairs(userConfigMosaic) do
-        local configSetting = values
-        systemPreMosaicStart[name] = { value = GetTypeDependent(configSetting.name, configSetting.type, configSetting.value), name = name, type = configSetting.type }
-        SetTypeDependent(configSetting.name, configSetting.type, configSetting.value)
+    -- Preserve existing preferences; only seed missing non-shadow settings.
+    for name, value in pairs(integerDefaults) do
+        if spGetConfigInt(name) == nil then spSetConfigInt(name, value) end
     end
+
+    -- One-time migration away from the previous unconditional 8192 override.
+    -- Reload the already-created engine shadow target without changing its mode.
+    local shadowMode = spGetConfigInt("Shadows", 1)
+    spSetConfigInt("ShadowMapSize", shadowMapSize)
+    if shadowMode >= 0 then
+        spSendCommands("shadows " .. shadowMode .. " " .. shadowMapSize)
+    end
+    spSetConfigInt(defaultsMarker, defaultsVersion)
 end
 
-function widget:Shutdown()
-    for systemSettingName, values in pairs(systemPreMosaicStart) do
-        local configSetting = values
-        if configSetting then
-            RestoreTypeDependent(configSetting.name, configSetting.type, configSetting.value)
-        end
-    end
-end
+-- No shutdown restoration: changes made through options or chat remain the
+-- user's settings, including across LuaUI reloads and later games.

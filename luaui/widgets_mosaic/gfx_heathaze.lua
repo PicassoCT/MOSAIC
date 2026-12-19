@@ -27,6 +27,8 @@ local glUniform = gl.Uniform
 local glCopyToTexture = gl.CopyToTexture
 local glUseShader = gl.UseShader
 local glTexRect = gl.TexRect
+local glCreateTexture = gl.CreateTexture
+local glDeleteTexture = gl.DeleteTexture
 local heatHazeStrengthLocation = nil
 local heatShaderTimeLocation = nil
 local heatHazeViewPortSizeLocation = nil
@@ -91,18 +93,27 @@ local function isMapNameRainyOverride(mapName)
     return false
 end
 
-function widget:ViewResize() --TODO test/assert
-        vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
-
-        screenTex= gl.CreateTexture(vsx,vsy, {
-            target = target,
-            min_filter = GL.LINEAR,
-            mag_filter = GL.LINEAR,
-            wrap_s   = GL.CLAMP_TO_EDGE,
-            wrap_t   = GL.CLAMP_TO_EDGE,
-          })
-
+local function releaseScreenTexture()
+    if screenTex then
+        glDeleteTexture(screenTex)
+        screenTex = nil
     end
+end
+
+function widget:ViewResize()
+    local width, height = Spring.GetViewGeometry()
+    if screenTex and width == vsx and height == vsy then return end
+    -- Release before replacing: only one full-resolution copy is ever owned.
+    releaseScreenTexture()
+    vsx, vsy = width, height
+    if width < 1 or height < 1 then return end
+    screenTex = glCreateTexture(width, height, {
+        min_filter = GL.LINEAR,
+        mag_filter = GL.LINEAR,
+        wrap_s = GL.CLAMP_TO_EDGE,
+        wrap_t = GL.CLAMP_TO_EDGE,
+    })
+end
 
 
 function widget:Initialize()
@@ -112,6 +123,7 @@ function widget:Initialize()
     if not isHeatHazeActive then
         Spring.Echo("Not a heathaze map")
         widgetHandler:RemoveWidget(self)
+        return
     end
 
 
@@ -142,6 +154,7 @@ function widget:Initialize()
         Spring.Echo("HeatHaze: Shader failed to compile!")
         Spring.Echo(gl.GetShaderLog())
         widgetHandler:RemoveWidget(self)
+        return
     end
     widget:ViewResize()
     Spring.Echo("HeatHaze: Initalization Completed")
@@ -151,8 +164,10 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+    releaseScreenTexture()
     if heatShader then
-        gl.DeleteShader(heatShader)        
+        gl.DeleteShader(heatShader)
+        heatShader = nil
     end
 end
 
@@ -163,7 +178,7 @@ end
 function widget:DrawScreenEffects()
     -- Avoid the screen copy and shader pass when there is no distortion.
     -- The shader also divides by strength when constructing noise coordinates.
-    if not heatShader or heatHazeStrength <= 0 then return end
+    if not heatShader or not screenTex or heatHazeStrength <= 0 then return end
     local _, _, isPaused = Spring.GetGameSpeed()
     if isPaused then
        return
