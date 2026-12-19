@@ -115,6 +115,25 @@ courtyard=draw_contour()
 assert courtyard[48,31,3]>.5 and courtyard[48,33,3]>0 and courtyard[48,60,3]==0
 ctx.check()
 print('Contour: overlap, adjacent identities, amber selection, courtyard, foreground occlusion, depth isolation and viewport offset passed')
+# Solid replacement must be opaque, obey foreground depth and occlude geometry
+# behind it. The same production program returns to the exact original material.
+g.glBindFramebuffer(FBO,ctx.fbo); ctx.clear(); ctx.ortho(0,128,0,96,-1,1)
+g.glEnable(0x0B71); g.glDepthMask(1); g.glDisable(0x0BE2)
+ctx.uniform(house,'cubeMode',1); ctx.uniform(house,'selected',0)
+ctx.uniform(house,'cubeColor',0,1,0)
+quad(20,16,40,80,0.6)
+ctx.uniform(house,'cubeColor',0.6,0.5,0.4)
+quad(30,16,90,80,0)
+ctx.uniform(house,'cubeColor',0,0,1)
+quad(30,16,90,80,-0.5)
+solid=ctx.read()
+assert np.allclose(solid[40,50], [0.33,0.275,0.22,1], atol=0.005), 'cube albedo/opacity or depth writing is wrong'
+assert np.allclose(solid[40,35], [0,0.55,0,1], atol=0.005), 'solid cubes drew through foreground'
+ctx.uniform(house,'cubeMode',0)
+g.glDisable(0x0B71)
+assert np.max(np.abs(material(house,0,2.75)-material(original,0,2.75))) < 1e-6
+ctx.check()
+print('Solid cubes: opaque facade colour, foreground occlusion, depth writing and original-material restoration passed')
 g.glDeleteFramebuffers(1,C.byref(fbo))
 for tex in (mask,depth): g.glDeleteTextures(1,C.byref(tex))
 ctx.close()
