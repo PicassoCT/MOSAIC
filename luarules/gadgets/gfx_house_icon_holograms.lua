@@ -1,7 +1,7 @@
 function gadget:GetInfo()
     return {
         name = 'House icon holograms',
-        desc = 'Voxel silhouettes of residential houses at strategic zoom',
+        desc = 'Strategic house holograms with optional solid voxel replacement at every zoom',
         author = 'MOSAIC contributors', license = 'GPL3', layer = 0, enabled = true,
     }
 end
@@ -75,17 +75,31 @@ local bodies = VFS.Include('luarules/gadgets/include/house_icon_bodies.lua')
 local shaderDir = 'luarules/gadgets/shaders/house_icon/'
 local shader, contourShader, timeUniform, selectedUniform, keyUniform, originUniform
 local maskPassUniform
+local cubeModeUniform, cubeColorUniform
+local cubeMode = false
+local modelMasks = {}
 local maskTexture, depthTexture, maskFBO
 local viewWidth, viewHeight, viewX, viewY = 0,0,0,0
 local failedWidth, failedHeight
 local houses, suppressed, cached, visible = {}, {}, {}, {}
 local bases = {house_asian0=true, house_western0=true, house_arab0=true}
 local houseDefs, standalone = {}, {}
+-- Non-black diffuse-albedo means sampled offline from the original atlases.
+-- This approximate palette needs no texture readbacks or per-house targets.
+local facadeColors = {
+    house_asian0 = {0.4108, 0.3822, 0.3468},
+    house_western0 = {0.5255, 0.5289, 0.5079},
+    house_arab0 = {0.6319, 0.5744, 0.4892},
+}
+local houseColors = {}
 for id, def in pairs(UnitDefs) do
     local cp = def.customParams or {}
     standalone[id] = def.name:match('^house_asian[1-4]$') ~= nil
     houseDefs[id] = bases[def.name] or standalone[id] or bases[cp.house_asian_base]
         or bases[cp.house_western_base] or bases[cp.house_arab_base] or cp.house_icon_hologram == '1'
+    houseColors[id] = facadeColors[def.name] or facadeColors[cp.house_asian_base]
+        or facadeColors[cp.house_western_base] or facadeColors[cp.house_arab_base]
+        or facadeColors.house_asian0
 end
 
 -- Cache API functions used by callbacks in this scope.
@@ -138,6 +152,9 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local spGetUnitLosState = Spring.GetUnitLosState
 local spGetUnitNoDraw = Spring.GetUnitNoDraw
+local spGetUnitEngineDrawMask = Spring.GetUnitEngineDrawMask
+local spSetUnitEngineDrawMask = Spring.SetUnitEngineDrawMask
+local spUnitIconGetDraw = Spring.UnitIconGetDraw
 local spGetUnitPieceInfo = Spring.GetUnitPieceInfo
 local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
@@ -150,9 +167,29 @@ local spIsUnitInView = Spring.IsUnitInView
 local spUnitIconSetDraw = Spring.UnitIconSetDraw
 local spValidUnitIDCached = Spring.ValidUnitID
 
+local function underlyingIconDraw(id)
+    local previous = suppressed[id]
+    if previous then return previous.iconDraw end
+    return spUnitIconGetDraw(id)
+end
+
+local function restoreModel(id)
+    local previous = modelMasks[id]
+    if previous ~= nil then
+        if spValidUnitIDCached(id) and spGetUnitEngineDrawMask(id) == 0 then
+            spSetUnitEngineDrawMask(id, previous)
+        end
+        modelMasks[id] = nil
+    end
+end
+
 local function restore(id)
+    restoreModel(id)
     if suppressed[id] then
-        if spValidUnitIDCached(id) then spUnitIconSetDraw(id, true) end
+        if spValidUnitIDCached(id) and not
+            (spGetUnitRulesParam and spGetUnitRulesParam(id, 'raid_interior_hidden') == 1) then
+            spUnitIconSetDraw(id, suppressed[id].iconDraw)
+        end
         suppressed[id] = nil
     end
 end
@@ -299,7 +336,10 @@ function gadget:Initialize()
     selectedUniform = glGetUniformLocation(shader,'selected')
     keyUniform = glGetUniformLocation(shader,'buildingKey')
     maskPassUniform = glGetUniformLocation(shader,'maskPass')
+    cubeModeUniform = glGetUniformLocation(shader,'cubeMode')
+    cubeColorUniform = glGetUniformLocation(shader,'cubeColor')
     if contourShader then originUniform = glGetUniformLocation(contourShader,'viewportOrigin') end
+    if spUnitIconGetDraw then GG.GetHouseIconUnderlyingDraw = underlyingIconDraw end
     for _, id in ipairs(spGetAllUnits()) do self:UnitCreated(id, spGetUnitDefID(id)) end
 end
 
@@ -319,7 +359,14 @@ end
 
 function gadget:DrawWorldPreUnit()
     visible = {}
-    if not shader or spGetConfigInt('MosaicHouseHolograms',1) == 0 or spIsGUIHidden() then
+    local requestedCubes = spGetConfigInt('MosaicHouseCubes',0) ~= 0
+    local nextCubeMode = requestedCubes and spGetUnitEngineDrawMask and spSetUnitEngineDrawMask and true or false
+    if nextCubeMode ~= cubeMode then
+        for id in pairs(suppressed) do restore(id) end
+        cubeMode = nextCubeMode
+        if cubeMode then releaseTargets() end
+    end
+    if not shader or (not cubeMode and (spGetConfigInt('MosaicHouseHolograms',1) == 0 or spIsGUIHidden())) then
         for id in pairs(suppressed) do restore(id) end
         return
     end
@@ -330,8 +377,9 @@ function gadget:DrawWorldPreUnit()
     for id, defID in pairs(houses) do
         if not spValidUnitIDCached(id) then
             self:UnitDestroyed(id)
-        elseif spIsUnitIcon(id) and spIsUnitInView(id) and
-            not spGetUnitIsCloaked(id) and not spGetUnitNoDraw(id) then
+        elseif (cubeMode or spIsUnitIcon(id)) and (cubeMode or spIsUnitInView(id)) and
+            not spGetUnitIsCloaked(id) and not spGetUnitNoDraw(id) and
+            not (spGetUnitRulesParam and spGetUnitRulesParam(id,'raid_interior_hidden') == 1) then
             local los = spGetUnitLosState(id, allyTeam)
             if fullView or (los and los.los) then
                 local isBody = standalone[defID]
@@ -339,22 +387,31 @@ function gadget:DrawWorldPreUnit()
                 if isBody then source = spGetUnitRulesParam(id,'house_icon_bodies') end
                 local entry = cached[id]
                 if entry and entry.source ~= source then forget(id); entry = nil end
-                if not entry and source and (isBody or #source.columns > 0) and buildBudget > 0 then
+                if not entry and source and (isBody or #source.columns > 0) and buildBudget > 0
+                    and spIsUnitInView(id) then
                     buildBudget = buildBudget - 1
                     local list = buildList(id, source, isBody)
                     if list and list ~= 0 then entry = {source=source, list=list}; cached[id] = entry end
                 end
-                if entry then
+                local drawMask = cubeMode and spGetUnitEngineDrawMask(id)
+                if entry and (not cubeMode or (drawMask ~= nil and (drawMask ~= 0 or modelMasks[id] ~= nil))) then
                     active[id] = true
-                    visible[#visible+1] = id
+                    if spIsUnitInView(id) then visible[#visible+1] = id end
                     if not suppressed[id] then
-                        spUnitIconSetDraw(id,false); suppressed[id] = true
+                        local iconDraw = true
+                        if spUnitIconGetDraw then iconDraw = spUnitIconGetDraw(id) end
+                        suppressed[id] = {iconDraw=iconDraw}
+                        spUnitIconSetDraw(id,false)
+                    end
+                    if cubeMode and modelMasks[id] == nil then
+                        modelMasks[id] = drawMask
+                        spSetUnitEngineDrawMask(id,0)
                     end
                 end
             end
         end
     end
-    if #visible > 0 then ensureTargets() end
+    if #visible > 0 and not cubeMode then ensureTargets() end
     for id in pairs(suppressed) do if not active[id] then restore(id) end end
 end
 
@@ -362,12 +419,17 @@ local function drawGeometry(selected, maskPass)
     glUseShader(shader)
     glUniform(timeUniform,spGetGameSeconds())
     glUniform(maskPassUniform,maskPass)
+    glUniform(cubeModeUniform,cubeMode and 1 or 0)
     for _, id in ipairs(visible) do
         local x,y,z = spGetUnitBasePosition(id)
         local front,up,right = spGetUnitVectors(id)
         local entry = cached[id]
         if entry and x and front and up and right then
             glUniform(selectedUniform,selected[id] and 1 or 0)
+            if cubeMode then
+                local color = houseColors[houses[id]]
+                glUniform(cubeColorUniform,color[1],color[2],color[3])
+            end
             -- RGB8 exactly stores a 24-bit identity. Every piece uses the same
             -- key, so even overlapping standalone bodies have one contour.
             local key = id + 1
@@ -396,6 +458,14 @@ function gadget:DrawWorld()
     -- Keep the main framebuffer's depth untouched. This private copy both
     -- hides houses behind the scene and resolves occlusion among their pieces.
     local selected = selectedHosts()
+    if cubeMode then
+        -- One opaque pass; no copied depth, mask framebuffer or contour pass.
+        glTexture(false); glDepthTest(GL.LEQUAL); glDepthMask(true)
+        glCulling(GL.BACK); glBlending(false); glAlphaTest(false)
+        drawGeometry(selected,0)
+        glUseShader(0); glPopAttrib()
+        return
+    end
     if maskFBO then
         glCopyToTexture(depthTexture,0,0,viewX,viewY,viewWidth,viewHeight)
         glTexture(false)
@@ -425,4 +495,5 @@ function gadget:Shutdown()
     releaseTargets()
     if shader then glDeleteShader(shader); shader=nil end
     if contourShader then glDeleteShader(contourShader); contourShader=nil end
+    if GG.GetHouseIconUnderlyingDraw == underlyingIconDraw then GG.GetHouseIconUnderlyingDraw = nil end
 end

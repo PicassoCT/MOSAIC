@@ -82,7 +82,11 @@ else
         for _, id in ipairs(spGetAllUnits()) do
             if spGetUnitRulesParam(id, rule) == 1 then
                 if not hidden[id] then
-                    hidden[id] = {noDraw=spGetUnitNoDraw(id), iconDraw=spUnitIconGetDraw(id),
+                    -- A house renderer may temporarily suppress its icon. Save
+                    -- the underlying state so ending a raid cannot strand it off.
+                    local iconDraw = spUnitIconGetDraw(id)
+                    if GG.GetHouseIconUnderlyingDraw then iconDraw = GG.GetHouseIconUnderlyingDraw(id) end
+                    hidden[id] = {noDraw=spGetUnitNoDraw(id), iconDraw=iconDraw,
                         noSelect=spGetUnitNoSelect(id)}
                 end
                 spSetUnitNoDraw(id, true)

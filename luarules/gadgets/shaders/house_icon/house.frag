@@ -1,12 +1,22 @@
 #version 150 compatibility
 in vec2 faceUV;
 in float localHeight;
+in vec3 localPosition;
+uniform float cubeMode;
+uniform vec3 cubeColor;
 uniform float time;
 uniform float selected;
 uniform float maskPass;
 uniform vec3 buildingKey;
 out vec4 fragColor;
 void main() {
+    if (cubeMode > 0.5) {
+        vec3 normal = normalize(cross(dFdx(localPosition), dFdy(localPosition)));
+        float shade = 0.55 + 0.45 * abs(normal.y);
+        vec3 color = mix(cubeColor, vec3(1.0, 0.62, 0.16), selected * 0.25);
+        fragColor = vec4(color * shade, 1.0);
+        return;
+    }
     if (maskPass > 0.5) {
         // All pieces share one identity; the visible material is drawn separately.
         fragColor = vec4(buildingKey, selected);

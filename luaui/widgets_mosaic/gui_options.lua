@@ -2055,6 +2055,13 @@ function init()
 		 end,
 		},
 
+        {id="housecubes", group="gfx", basic=true, name="Solid cube houses", type="bool",
+         value=Spring.GetConfigInt("MosaicHouseCubes", 0) ~= 0,
+         description="Replace detailed residential houses with opaque coloured voxel shapes at every zoom level.",
+         onchange=function(i, value)
+             Spring.SetConfigInt("MosaicHouseCubes", value and 1 or 0)
+         end,
+        },
 		{id="householograms", group="gfx", basic=true, name="House holograms", type="bool",
          value=Spring.GetConfigInt("MosaicHouseHolograms", 1) ~= 0,
          description="Draw voxel silhouettes of residential buildings at strategic zoom.",
