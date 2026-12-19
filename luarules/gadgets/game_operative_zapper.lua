@@ -30,7 +30,10 @@ local range, seconds = 180, 20
 local fps = Game.gameSpeed or 30
 local readyParam = "zapper_ready_frame"
 local allied = {allied=true}
-local reloading = {}
+local reloading, agents, shocked = {}, {}, {}
+local deathParam, attackerParam = "zapper_death_frame", "zapper_attacker"
+local stunFrames = 3*fps
+local scanInterval = 6
 local operatives, machines = {}, {}
 local function registerNames(set,names)
     for _,name in ipairs(names) do
@@ -73,11 +76,20 @@ local spFindUnitCmdDesc = Spring.FindUnitCmdDesc
 local spEditUnitCmdDesc = Spring.EditUnitCmdDesc
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spGetUnitStates = Spring.GetUnitStates
+local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
+local spGetUnitsInSphere = Spring.GetUnitsInSphere
+local spGetUnitHealth = Spring.GetUnitHealth
+local spSetUnitHealth = Spring.SetUnitHealth
+local spDestroyUnit = Spring.DestroyUnit
+local spSpawnCEG = Spring.SpawnCEG
+local mathMax = math.max
 local mathCeil = math.ceil
 local mathSqrt = math.sqrt
 
 local tooltip = "Select a visible enemy drone, turret, walker, tank or armed vehicle. Approach within "
-    ..range.." and destroy it without breaking disguise. Reloads in "..seconds.." seconds."
+    ..range.." to stun it for 3 seconds, then destroy it. Manual while cloaked, automatic when exposed"
+    .." unless holding fire. Does not break disguise. Reloads in "..seconds.." seconds."
 local command = {id=ZAP,type=CMDTYPE.ICON_UNIT,name="Zapper",action="zapper",cursor="Zapper",
     texture="anims/"..cursor.."_0.png",tooltip=tooltip}
 
@@ -90,7 +102,13 @@ local function display(id, remaining)
 end
 
 function gadget:UnitCreated(id,def)
+    if machines[def] then
+        local deadline = spGetUnitRulesParam(id,deathParam)
+        if deadline then shocked[id] = {deadline=deadline, attacker=spGetUnitRulesParam(id,attackerParam)} end
+        return
+    end
     if not operatives[def] then return end
+    agents[id] = def
     if not spFindUnitCmdDesc(id,ZAP) then Spring.InsertUnitCmdDesc(id,command) end
     -- Reconnect on LuaRules reload and carry a cooldown through ownership replacement.
     local previous = GG.UnitReplacement and GG.UnitReplacement.oldID
@@ -109,17 +127,14 @@ function gadget:Initialize()
 end
 
 function gadget:UnitDestroyed(id)
-    reloading[id] = nil
-end
-
-function gadget:GameFrame(frame)
-    for id,ready in pairs(reloading) do
-        local left = ready-frame
-        if left <= 0 then
-            reloading[id] = nil
-            display(id,0)
-        elseif left % fps == 0 then
-            display(id,left/fps)
+    reloading[id], shocked[id] = nil, nil
+    if not agents[id] then return end
+    agents[id] = nil
+    -- A reused unit ID must never inherit credit for the delayed kill.
+    for target,hit in pairs(shocked) do
+        if hit.attacker == id then
+            hit.attacker = nil
+            spSetUnitRulesParam(target,attackerParam,nil)
         end
     end
 end
@@ -127,7 +142,7 @@ end
 local function validOrder(id,def,team,target)
     if not operatives[def] or type(target) ~= "number" or target < 0 or target >= Game.maxUnits
         or target % 1 ~= 0 or not spValidUnitID(target) or spGetUnitIsDead(target)
-        or not machines[spGetUnitDefID(target)] then return false end
+        or shocked[target] or not machines[spGetUnitDefID(target)] then return false end
     local other = spGetUnitTeam(target)
     if not other or other == gaia or spAreTeamsAllied(team,other)
         or spGetUnitTransporter(id) or spGetUnitTransporter(target)
@@ -149,6 +164,74 @@ function gadget:AllowCommand(id,def,team,cmd,params)
     elseif cmd ~= ZAP then return true end
     return #params == slot and validOrder(id,def,team,params[slot])
         and (reloading[id] or 0) <= spGetGameFrame()
+end
+
+local function sparks(target)
+    local _,_,_,x,y,z = spGetUnitPosition(target,true)
+    if x then spSpawnCEG("zapper_sparks",x,y,z,0,1,0) end
+end
+
+local function zap(id,target,frame)
+    local _,maxHP,paralyze = spGetUnitHealth(target)
+    if not maxHP then return end
+    local ready = frame+seconds*fps
+    reloading[id] = ready
+    spSetUnitRulesParam(id,readyParam,ready,allied)
+    display(id,seconds)
+
+    local deadline = frame+stunFrames
+    shocked[target] = {deadline=deadline,attacker=id}
+    spSetUnitRulesParam(target,deathParam,deadline)
+    spSetUnitRulesParam(target,attackerParam,id)
+    -- Keep native paralysis above the stun threshold through EMP decay.
+    spSetUnitHealth(target,{paralyze=mathMax(paralyze,maxHP*2)})
+    sparks(target)
+    local x,y,z = spGetUnitPosition(target)
+    spSpawnCEG("interrogation_stun",x,y+10,z,0,1,0)
+    SendToUnsynced(soundEvent,x,y,z)
+end
+
+-- Never interrupt movement or start an approach for an automatic shot.
+local function autoFire(id,def,frame)
+    if spGetUnitIsCloaked(id) or spGetUnitIsStunned(id) or spGetUnitTransporter(id)
+        or spGetUnitStates(id,false) == 0 or spGetUnitCurrentCommand(id) == ZAP then return end
+    local x,y,z = spGetUnitPosition(id)
+    local team = spGetUnitTeam(id)
+    local best, distance = nil, range*range
+    for _,target in ipairs(spGetUnitsInSphere(x,y,z,range)) do
+        if machines[spGetUnitDefID(target)] and validOrder(id,def,team,target) then
+            local tx,ty,tz = spGetUnitPosition(target)
+            local d = (tx-x)^2+(ty-y)^2+(tz-z)^2
+            if d < distance or (d == distance and (not best or target < best)) then
+                best,distance = target,d
+            end
+        end
+    end
+    if best then zap(id,best,frame) end
+end
+
+function gadget:GameFrame(frame)
+    for id,ready in pairs(reloading) do
+        local left = ready-frame
+        if left <= 0 then
+            reloading[id] = nil
+            display(id,0)
+        elseif left % fps == 0 then
+            display(id,left/fps)
+        end
+    end
+    for target,hit in pairs(shocked) do
+        local left = hit.deadline-frame
+        if left <= 0 then
+            shocked[target] = nil
+            spDestroyUnit(target,false,false,hit.attacker)
+        elseif left % 9 == 0 then
+            sparks(target)
+        end
+    end
+    for id,def in pairs(agents) do
+        if not reloading[id] and (frame+id) % scanInterval == 0 then autoFire(id,def,frame) end
+    end
 end
 
 function gadget:CommandFallback(id,def,team,cmd,params)
@@ -173,14 +256,6 @@ function gadget:CommandFallback(id,def,team,cmd,params)
         return true,false
     end
     spClearUnitGoal(id)
-    -- A tool order never enters the firearm or forced-visibility state machines.
-    -- Commit reload before the kill can trigger other unit callbacks.
-    local ready = frame+seconds*fps
-    reloading[id] = ready
-    spSetUnitRulesParam(id,readyParam,ready,allied)
-    display(id,seconds)
-    Spring.SpawnCEG("interrogation_stun",tx,ty+10,tz,0,1,0)
-    SendToUnsynced(soundEvent,tx,ty,tz)
-    Spring.DestroyUnit(target,false,false,id)
+    zap(id,target,frame)
     return true,true
 end
