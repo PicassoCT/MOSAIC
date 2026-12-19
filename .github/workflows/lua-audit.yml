@@ -9,6 +9,9 @@ on:
       - 'luarules/gadgets/gfx_neonHolograms.lua'
       - 'luaui/widgets_mosaic/include/pyro_flame_collision.lua'
       - 'luaui/widgets_mosaic/gui_team_platter.lua'
+      - 'luaui/mosaicwidgets.lua'
+      - 'luaui/widgets_mosaic/gui_top_bar.lua'
+      - 'luaui/widgets_mosaic/gui_options.lua'
       - 'units/shared/chasis/air/copter/air_copter_blackhawk.lua'
       - 'gamedata/protagon.lua'
       - 'luaui/widgets_mosaic/chili/gui_chiliguidemo.lua'
@@ -44,6 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          lua5.1 tests/topbar_settings_test.lua
           luac5.1 -p tests/lua_audit_regressions.lua
           for manifest in .github/lua-audit-cases/*.txt; do
             case_name="$(basename "$manifest" .txt)"
