@@ -3,10 +3,10 @@ function gadget:GetInfo()
         author="MOSAIC contributors", license="GPL3", layer=0, enabled=true}
 end
 
-VFS.Include("luarules/configs/commandsIDs.lua")
-local ZAP = CMD_OPERATIVE_ZAPPER
+local policy = VFS.Include("luarules/configs/operative_zapper.lua")
+local ZAP = policy.command
 local cursor = "icexuick_200/cursorzapper"
-local soundEvent = "MosaicZapperContact"
+local soundEvent = policy.contact
 
 if not gadgetHandler:IsSyncedCode() then
     local function contact(_, x, y, z)
@@ -26,36 +26,16 @@ if not gadgetHandler:IsSyncedCode() then
     return
 end
 
-local range, seconds = 180, 20
+local range, seconds = policy.range, policy.reloadSeconds
 local fps = Game.gameSpeed or 30
-local readyParam = "zapper_ready_frame"
+local readyParam = policy.readyParam
 local allied = {allied=true}
 local reloading, agents, shocked = {}, {}, {}
-local deathParam, attackerParam = "zapper_death_frame", "zapper_attacker"
-local stunFrames = 3*fps
+local deathParam, attackerParam = policy.deathParam, "zapper_attacker"
+local stunFrames = policy.stunSeconds*fps
 local scanInterval = 6
-local operatives, machines = {}, {}
-local function registerNames(set,names)
-    for _,name in ipairs(names) do
-        local def = UnitDefNames[name]
-        if def then set[def.id] = true end
-    end
-end
-registerNames(operatives,{"operativeasset","operativeinvestigator","operativepropagator"})
--- Explicit military chassis only. Disguises, ordinary traffic, strategic
--- buildings, missiles and their payloads are never candidates.
-registerNames(machines,{
-    "air_copter_mg","air_copter_antiarmor","air_copter_ssied","air_copter_scoutlett",
-    "air_parachut_dropdrone","air_copter_blackhawk","air_copter_aerosol_orgyanyl",
-    "air_copter_aerosol_wanderlost","air_copter_aerosol_tollwutox","air_copter_aerosol_depressol",
-    "ground_turret_mg","ground_turret_mortar","ground_turret_sniper","ground_turret_rocket",
-    "ground_turret_antiarmor","ground_turret_ssied","ground_turret_dronegrenade",
-    "ground_turret_cm_airstrike","ground_turret_cm_transport","ground_turret_cm_antiarmor",
-    "ground_turret_cm_airtransport","ground_walker_mg","ground_walker_drone","ground_walker_flame",
-    "ground_tank_day","ground_tank_night","ground_truck_mg","ground_truck_mortar",
-    "ground_truck_rocket","ground_truck_antiarmor","ground_truck_ssied",
-    "civilian_truck_mg","civilian_truck_mortar","civilian_truck_rocket","civilian_truck_ssied",
-})
+local operatives, machines = policy.operatives, policy.machines
+local visible = {inlos=true}
 
 local gaia = Spring.GetGaiaTeamID()
 local spGetGameFrame = Spring.GetGameFrame
@@ -88,7 +68,7 @@ local mathCeil = math.ceil
 local mathSqrt = math.sqrt
 
 local tooltip = "Select a visible enemy drone, turret, walker, tank or armed vehicle. Approach within "
-    ..range.." to stun it for 3 seconds, then destroy it. Manual while cloaked, automatic when exposed"
+    ..range.." to stun it for "..policy.stunSeconds.." seconds, then destroy it. Manual while cloaked, automatic when exposed"
     .." unless holding fire. Does not break disguise. Reloads in "..seconds.." seconds."
 local command = {id=ZAP,type=CMDTYPE.ICON_UNIT,name="Zapper",action="zapper",cursor="Zapper",
     texture="anims/"..cursor.."_0.png",tooltip=tooltip}
@@ -181,7 +161,8 @@ local function zap(id,target,frame)
 
     local deadline = frame+stunFrames
     shocked[target] = {deadline=deadline,attacker=id}
-    spSetUnitRulesParam(target,deathParam,deadline)
+    -- Observers can see the sparks, never the identity of a covert attacker.
+    spSetUnitRulesParam(target,deathParam,deadline,visible)
     spSetUnitRulesParam(target,attackerParam,id)
     -- Keep native paralysis above the stun threshold through EMP decay.
     spSetUnitHealth(target,{paralyze=mathMax(paralyze,maxHP*2)})
