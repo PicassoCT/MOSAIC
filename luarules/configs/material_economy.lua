@@ -24,7 +24,7 @@ return {
         buy='icon_buy_material', sell='icon_sell_material'},
     smuggler = {
         name='armsdealersmuggleroutpost', product='icon_smuggledmaterial',
-        borderDistance=384, revealRadius=450, health=600,
+        borderDistance=384, buildingMask=2, revealRadius=450, health=600,
         buildMoney=1500, buildTime=30,
         batchMoney=500, batchMaterial=250, batchTime=30,
         truckIntervalFrames=10*30, maxTrucks=6, truckLifetimeFrames=180*30,

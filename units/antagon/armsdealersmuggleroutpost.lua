@@ -10,6 +10,7 @@ return lowerkeys({armsdealersmuggleroutpost=Building:New{
     builder=true, canMove=true, canAssist=false, canBeAssisted=false, canReclaim=false,
     workerTime=1, buildDistance=1, terraformSpeed=0,
     buildoptions={cfg.product}, fullHealthFactory=true, showNanoSpray=false,
+    buildingMask=cfg.buildingMask,
     footprintX=10, footprintZ=10, yardMap=string.rep('oooooooooo ',10),
     maxSlope=30, levelGround=false, blocking=true,
     canCloak=true, initCloaked=true, cloakCost=0, cloakCostMoving=0,

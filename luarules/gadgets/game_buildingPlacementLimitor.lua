@@ -1,5 +1,5 @@
 function gadget:GetInfo()
-    return {name='Safehouse Building Limitator', desc='Only completed houses can host safehouses',
+    return {name='Safehouse Building Limitator', desc='Limit safehouses to completed houses and smuggler outposts to map borders',
         author='MOSAIC', date='2026', license='GPL3', layer=0, enabled=true}
 end
 if not gadgetHandler:IsSyncedCode() then return false end
@@ -25,14 +25,31 @@ local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spSetSquareBuildingMask = Spring.SetSquareBuildingMask
 
+-- Spring checks every 16-unit mask tile under the square outpost. Extend
+-- the strip by half its footprint so the limit applies to the build centre.
+local outpost = UnitDefNames.armsdealersmuggleroutpost
+local borderTiles, borderBit = 0, 0
+if outpost then
+    local cfg = VFS.Include('luarules/configs/material_economy.lua').smuggler
+    borderTiles = mathFloor((cfg.borderDistance + outpost.xsize * Game.squareSize / 2) / 16)
+    borderBit = cfg.buildingMask
+end
+
+local function baseMask(x,z)
+    if x < borderTiles or z < borderTiles or x > maxX-borderTiles or z > maxZ-borderTiles then
+        return 1 + borderBit
+    end
+    return 1
+end
+
 local function refreshArea(host)
     -- Recompute affected engine squares so removing one house does not erase
     -- a neighbouring completed house's allowance. No duplicate Lua mask map.
-    for x=mathMax(1,host.x-4), mathMin(maxX,host.x+4) do
-        for z=mathMax(1,host.z-4), mathMin(maxZ,host.z+4) do
-            local mask = 1
+    for x=mathMax(0,host.x-4), mathMin(maxX,host.x+4) do
+        for z=mathMax(0,host.z-4), mathMin(maxZ,host.z+4) do
+            local mask = baseMask(x,z)
             for _, other in pairs(hosts) do
-                if other.ready and mathAbs(other.x-x)<=4 and mathAbs(other.z-z)<=4 then mask=9; break end
+                if other.ready and mathAbs(other.x-x)<=4 and mathAbs(other.z-z)<=4 then mask=mask+8; break end
             end
             spSetSquareBuildingMask(x,z,mask)
         end
@@ -45,7 +62,7 @@ local function refresh(id)
     refreshArea(host)
 end
 function gadget:Initialize()
-    for x=1,maxX do for z=1,maxZ do spSetSquareBuildingMask(x,z,1) end end
+    for x=0,maxX do for z=0,maxZ do spSetSquareBuildingMask(x,z,baseMask(x,z)) end end
     GG.RefreshCityBuildingMask = refresh
     for _, id in ipairs(spGetAllUnits()) do self:UnitCreated(id,spGetUnitDefID(id)) end
 end
