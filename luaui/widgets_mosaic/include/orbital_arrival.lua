@@ -295,6 +295,7 @@ function M.newRenderer()
   local r = {uniforms = {}, regionOffset = {M.regionOffset()}}
   local atlas = ":lc:luaui/widgets_mosaic/images/arrival_cloud.png"
   function r:destroy()
+    if self.bankTexture then gl.DeleteTexture(self.bankTexture); self.bankTexture = nil end
     if self.cloudAtlas then gl.DeleteTexture(atlas); self.cloudAtlas = nil end
     if self.earth then gl.DeleteShader(self.earth); self.earth = nil end
     if self.composite then gl.DeleteShader(self.composite); self.composite = nil end
@@ -309,7 +310,7 @@ function M.newRenderer()
   ]]
   r.earth = gl.CreateShader({vertex = vertex,
     fragment = VFS.LoadFile("luaui/widgets_mosaic/shaders/orbital_arrival_earth.frag"),
-    uniformInt = {surveyTex = 0, arrivalCloud = 1}})
+    uniformInt = {surveyTex = 0, arrivalCloud = 1, cloudBanks = 2}})
   r.composite = gl.CreateShader({vertex = vertex,
     fragment = VFS.LoadFile("luaui/widgets_mosaic/shaders/orbital_arrival_composite.frag"),
     uniformInt = {orbitTex = 0, artworkTex = 1, liveTex = 2}})
@@ -317,7 +318,7 @@ function M.newRenderer()
     Spring.Echo("[MOSAIC arrival] Shader unavailable: " .. (gl.GetShaderLog() or ""))
     r:destroy(); return
   end
-  for _, name in ipairs({"descent", "cloudDescent", "regionOffset", "aspect", "hasSurvey", "hasCloud"}) do
+  for _, name in ipairs({"descent", "cloudDescent", "regionOffset", "aspect", "hasSurvey", "hasCloud", "bankMode"}) do
     r.uniforms[name] = gl.GetUniformLocation(r.earth, name)
   end
   for _, name in ipairs({"descent", "fade", "hasArtwork", "hasLive", "artScale"}) do
@@ -381,6 +382,43 @@ function M.newRenderer()
     else gl.DeleteTexture(target) end
   end
 
+  function r:renderEarth(target, aspect, descent, transit, bake)
+    local drawn = false
+    local volume = bake or (transit > 0 and transit < 0.96)
+    if volume and not bake then
+      volume = gl.Texture(1, atlas)
+      self.cloudAtlas = self.cloudAtlas or volume
+    end
+    local result = gl.RenderToTexture(target, function()
+      local banks = self.bankTexture and descent > 0 and transit < 0.38
+        and (transit == 0 or volume)
+      gl.MatrixMode(GL.PROJECTION); gl.PushMatrix(); gl.LoadIdentity()
+      gl.MatrixMode(GL.MODELVIEW); gl.PushMatrix(); gl.LoadIdentity()
+      gl.Clear(0, 0, 0, 0)
+      gl.Blending(false)
+      if self.surveyTexture and not bake then gl.Texture(0, self.surveyTexture) end
+      if banks then gl.Texture(2, self.bankTexture) end
+      gl.UseShader(self.earth)
+      gl.UniformInt(self.uniforms.bankMode, bake and -1 or (banks and 1 or 0))
+      gl.UniformInt(self.uniforms.hasCloud, volume and 1 or 0)
+      gl.UniformInt(self.uniforms.hasSurvey, self.surveyTexture and 1 or 0)
+      gl.Uniform(self.uniforms.descent, descent)
+      gl.Uniform(self.uniforms.cloudDescent, transit)
+      gl.Uniform(self.uniforms.regionOffset, self.regionOffset[1], self.regionOffset[2])
+      gl.Uniform(self.uniforms.aspect, aspect)
+      gl.Color(1, 1, 1, 1)
+      gl.TexRect(-1, -1, 1, 1, 0, 0, 1, 1)
+      gl.UseShader(0)
+      for unit = 0, 2 do gl.Texture(unit, false) end
+      gl.Blending(true)
+      gl.PopMatrix()
+      gl.MatrixMode(GL.PROJECTION); gl.PopMatrix()
+      gl.MatrixMode(GL.MODELVIEW)
+      drawn = true
+    end)
+    return drawn and result ~= false
+  end
+
   function r:draw(width, height, texture, age, fade, descent, live)
     local visualDescent, stage = M.snapDescent(descent)
     local cloudDescent = M.cloudDescent(descent)
@@ -419,34 +457,24 @@ function M.newRenderer()
       or (cloudDescent > 0 and self.lastCloudDescent == 0)
       or (cloudDescent >= 1 and self.lastCloudDescent ~= 1)
     if rerender then
-      gl.RenderToTexture(self.orbitTexture, function()
-      gl.MatrixMode(GL.PROJECTION); gl.PushMatrix(); gl.LoadIdentity()
-      gl.MatrixMode(GL.MODELVIEW); gl.PushMatrix(); gl.LoadIdentity()
-      gl.Clear(0, 0, 0, 0)
-      gl.Blending(false)
-      if self.surveyTexture then gl.Texture(0, self.surveyTexture) end
-      local useCloud = cloudDescent > 0 and cloudDescent < 0.96
-      if useCloud then
-        useCloud = gl.Texture(1, atlas)
-        self.cloudAtlas = self.cloudAtlas or useCloud
+      -- Bake the 30 views in one offscreen draw under the opening artwork.
+      -- The atlas is independent of viewport size and lasts only this arrival.
+      if not self.bankAttempted then
+        self.bankAttempted = true
+        if gl.Texture(1, atlas) then
+          self.cloudAtlas = true
+          local ok, banks = pcall(gl.CreateTexture, 1152, 640, {fbo = true,
+            min_filter = GL.LINEAR, mag_filter = GL.LINEAR,
+            wrap_s = GL.CLAMP_TO_EDGE, wrap_t = GL.CLAMP_TO_EDGE})
+          if ok and banks then
+            local rendered, drawn = pcall(self.renderEarth, self, banks, aspect, 0, 0, true)
+            if rendered and drawn then self.bankTexture = banks
+            else gl.DeleteTexture(banks) end
+          end
+        end
+        gl.Texture(1, false)
       end
-      gl.UseShader(self.earth)
-      gl.UniformInt(self.uniforms.hasCloud, useCloud and 1 or 0)
-      gl.UniformInt(self.uniforms.hasSurvey, self.surveyTexture and 1 or 0)
-      gl.Uniform(self.uniforms.descent, visualDescent)
-      gl.Uniform(self.uniforms.cloudDescent, cloudDescent)
-      gl.Uniform(self.uniforms.regionOffset, self.regionOffset[1], self.regionOffset[2])
-      gl.Uniform(self.uniforms.aspect, width / height)
-      gl.Color(1, 1, 1, 1)
-      gl.TexRect(-1, -1, 1, 1, 0, 0, 1, 1)
-      gl.UseShader(0)
-      gl.Texture(0, false)
-      gl.Texture(1, false)
-      gl.Blending(true)
-      gl.PopMatrix()
-      gl.MatrixMode(GL.PROJECTION); gl.PopMatrix()
-      gl.MatrixMode(GL.MODELVIEW)
-      end)
+      self:renderEarth(self.orbitTexture, aspect, visualDescent, cloudDescent, false)
       self.lastAge, self.lastStage, self.lastAspect = age, stage, aspect
       self.lastCloudDescent = cloudDescent
     end

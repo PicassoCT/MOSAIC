@@ -7,6 +7,8 @@ uniform sampler2D surveyTex;
 uniform int hasSurvey;
 uniform sampler2D arrivalCloud;
 uniform int hasCloud;
+uniform sampler2D cloudBanks;
+uniform int bankMode; // -1 bake, 0 original path, 1 sample the cached views
 
 float clamp01(float x) { return clamp(x, 0.0, 1.0); }
 vec4 lattice(vec2 p) {
@@ -399,7 +401,20 @@ vec3 cumulus(vec3 p) {
                fract(voxel.z));
 }
 
-vec3 sunlitPass(vec2 screen, vec3 behind, float opening, out float cover) {
+vec3 sunlitPass(vec2 screen, vec3 behind, float opening, float view, out float cover) {
+    // Feather the illuminated column as a whole. Eroding just its front
+    // exposed the unlit interior as a dark ring around the opening.
+    float veil = 1.;
+    if (cloudDescent > .55) {
+        vec2 drift = screen*vec2(8.,17.) + regionOffset + vec2(0.,cloudDescent*1.6);
+        float strands = .15*(noise(drift)-.5) + .07*(noise(drift*2.7)-.5);
+        veil = mix(1.,smoothstep(-.17,.23,opening+strands),smoothstep(.55,.65,cloudDescent));
+        veil *= 1.-smoothstep(.87,.96,cloudDescent);
+        if (veil <= 0. && cloudDescent >= .72) {
+            cover = 0.;
+            return vec3(0.);
+        }
+    }
     // Ease forward through the lit folds without plunging into the dark core.
     float travel = clamp((cloudDescent-.49)/.19,0.,1.);
     float t = min(cloudDescent,.49) + .19*travel*(1.-.5*travel);
@@ -411,6 +426,18 @@ vec3 sunlitPass(vec2 screen, vec3 behind, float opening, out float cover) {
                     -.94 + .82*t + 1.05*dive);
     eye.xy += seed * vec2(.15,.09);
     vec3 ray = vec3(screen * .78 / (1. + .45*smoothstep(.57,.96,cloudDescent)), 1.);
+    // Tile zero is the exact entry camera. Orbit the other cameras around
+    // the same volume, retaining its baked lighting and a clear background.
+    if (view > 0.) {
+        float a = .55*sin(view*2.399963);
+        mat2 turn = mat2(cos(a),sin(a),-sin(a),cos(a));
+        eye.xy = turn * (eye.xy + vec2(.32*sin(view*4.3),.20*cos(view*1.7)));
+        eye.z -= .18*fract(view*.31);
+        ray.xy = turn * ray.xy;
+        vec2 tilt = vec2(.8*sin(view*3.),.75*cos(view*1.7));
+        eye.xy += (eye.z-.62)*tilt;
+        ray.xy += tilt;
+    }
     float start = max(.08,eye.z);
     float dz = min(1.34-start, 1.1) / 56.;
     float jitter = .35 + .30 * lattice(floor(gl_FragCoord.xy)).x;
@@ -425,11 +452,8 @@ vec3 sunlitPass(vec2 screen, vec3 behind, float opening, out float cover) {
         if (v.r < .30) continue;
         float edge = v.r + .105*(volumeNoise(p*54.)-.5)
                          + .052*(volumeNoise(p*121.)-.5);
+        if (view > 0.) edge += .25*(volumeNoise(p*6.+view)-.44);
         float density = smoothstep(.36,.60,edge);
-        // Open a widening path through the volume. Different depths clear
-        // at different times, leaving illuminated wisps along the edges.
-        float rim = opening + .14*(v.r-.55) + .11*(z-.65);
-        density *= smoothstep(-.13,.14,rim);
         float opacity = 1.-exp(-density * dz * 43.);
         // Low direct sun, apricot light scattered through folds, blue sky fill.
         float beam = pow(v.g,5.) * (.92+1.6*pow(forward,6.));
@@ -444,36 +468,97 @@ vec3 sunlitPass(vec2 screen, vec3 behind, float opening, out float cover) {
     vec3 background = mix(behind,displayColor(air),smoothstep(.08,.38,t));
     // Replace the sky behind the cloud with the captured world. Store
     // straight color and coverage for the native-resolution compositor.
-    float sky = 1.-smoothstep(.55,.72,cloudDescent);
-    cover = 1.-clear*(1.-sky);
+    float sky = bankMode < 0 ? 0. : 1.-smoothstep(.55,.72,cloudDescent);
     vec3 billows = displayColor(light/max(.001,1.-clear));
-    return (billows*(1.-clear) + background*(clear*sky))/max(.00001,cover);
+    float opacity = (1.-clear)*veil;
+    cover = opacity + (1.-opacity)*sky;
+    return (billows*opacity + background*((1.-opacity)*sky))/max(.00001,cover);
+}
+
+const vec2 grid = vec2(6.,5.);
+const vec2 field = vec2(2.4,1.6);
+
+vec4 bank(vec2 point, float index) {
+    vec2 uv = point/field + .5;
+    vec2 margin = min(uv,1.-uv);
+    float edge = min(margin.x,margin.y);
+    if (edge <= 0.) return vec4(0.);
+    vec2 tile = vec2(mod(index,grid.x),floor(index/grid.x));
+    vec2 inset = .5*grid/vec2(textureSize(cloudBanks,0));
+    return textureLod(cloudBanks,(tile+clamp(uv,inset,1.-inset))/grid,0.)
+         * smoothstep(0.,.12,edge);
+}
+
+// A jittered 3x3 neighbourhood lets billows overlap across cell edges.
+// Use the same weather fronts as the distant cloud layer to group them.
+vec3 lowerOrbit(vec2 screen, vec3 ground, float zoom) {
+    vec2 q = screen * exp2(3.28*(1.-descent)) / zoom;
+    vec2 spacing = vec2(.79,.54);
+    vec2 cell = q / spacing;
+    float front = smoothstep(.34,.72,weatherCover(q*.14 + vec2(2.,-.5)+regionOffset));
+    float strength = mix(.36,.86,smoothstep(.30,.75,descent))*(1.-smoothstep(.03,.25,cloudDescent));
+    vec3 scene = ground;
+    for (int i=0; i<9; ++i) {
+        vec2 id = floor(cell+.5) + vec2(i%3-1,i/3-1);
+        if (all(equal(id,vec2(0.)))) continue;
+        vec4 seed = lattice(id*7.+floor(regionOffset*31.));
+        vec2 delta = cell-id-(seed.xy-.5)*.51;
+        // Taper before the neighbourhood changes at a cell boundary.
+        vec2 separation = abs(cell-id);
+        float fade = 1.-smoothstep(1.23,1.49,max(separation.x,separation.y));
+        vec4 layer = bank(delta*spacing/(.51+.47*seed.z),1.+floor(28.999*seed.w));
+        float opacity = fade * strength * (.10+.90*front) * (.58+.42*seed.x);
+        scene += (layer.rgb-scene*layer.a)*opacity;
+    }
+    return scene;
 }
 
 void main() {
     vec2 screen = (gl_TexCoord[0].st - .5) * vec2(aspect,1.);
     float t = cloudDescent;
-    if (t <= 0.) {
-        gl_FragColor = vec4(orbitalEarth(screen),0.);
+    if (bankMode < 0) {
+        vec2 tile = gl_TexCoord[0].st * grid;
+        float index = floor(tile.x) + grid.x*floor(tile.y);
+        float coverage;
+        vec3 color = sunlitPass((fract(tile)-.5)*field,vec3(0.),1.,index,coverage);
+        gl_FragColor = vec4(color*coverage,coverage);
         return;
     }
     if (t >= .96) {
         gl_FragColor = vec4(0.);
         return;
     }
+    bool banks = bankMode > 0 && descent > .18;
+    float zoom = banks ? mix(.46,1.,smoothstep(0.,.26,t)) : 1.;
     vec3 district = t < .38 ? orbitalEarth(screen) : vec3(0.);
+    if (banks && t < .25) district = lowerOrbit(screen,district,zoom);
+    if (t <= 0. && !banks) {
+        gl_FragColor = vec4(district,0.);
+        return;
+    }
     vec2 uv = screen/vec2(aspect,1.);
-    float part = clamp((t-.55)/.41,0.,1.);
-    float folds = fbm(screen*4./(1.+part) + regionOffset);
-    float opening = length(uv*vec2(.88,1.12)) + .43*(folds-.5)
-                  - mix(-.30,.98,part);
+    float opening = 1.;
+    if (t > .55 || (t > 0. && hasCloud == 0)) {
+        float part = clamp((t-.55)/.41,0.,1.);
+        float folds = fbm(screen*4./(1.+part) + regionOffset);
+        opening = length(uv*vec2(.88,1.12)) + .43*(folds-.5) - mix(-.30,.98,part);
+    }
     float cover;
     vec3 clouds;
-    if (hasCloud != 0) {
-        clouds = sunlitPass(screen,district,opening,cover);
+    if (banks && t <= 0.) {
+        clouds = district;
+        cover = 0.;
+    } else if (hasCloud != 0) {
+        clouds = sunlitPass(screen/zoom,district,opening,0.,cover);
     } else {
         clouds = fallbackClouds(screen);
         cover = smoothstep(-.13,.14,opening);
+    }
+    if (banks && t < .13) {
+        vec4 crown = bank(screen*exp2(3.28*(1.-descent))/zoom,0.);
+        float focus = mix(.52,1.,smoothstep(.30,.85,descent));
+        vec3 cached = district+(crown.rgb-district*crown.a)*focus;
+        clouds = mix(cached,clouds,smoothstep(0.,.13,t));
     }
     // Carry the orbital amber into the first billows.
     float daylight = smoothstep(.015,.36,t);
@@ -481,5 +566,6 @@ void main() {
     vec3 dust = value*vec3(1.055,.978,.835);
     vec3 approach = mix(dust,clouds,.22+.78*daylight);
     vec3 scene = mix(district,approach*(.79+.21*daylight),smoothstep(0.,.18,t));
+    if (banks) scene = mix(clouds,approach*(.79+.21*daylight),.43*(1.-daylight));
     gl_FragColor = vec4(scene,cover*smoothstep(.20,.38,t));
 }
