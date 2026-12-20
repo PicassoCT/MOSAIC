@@ -14,8 +14,7 @@ end
 -------------------------------------------------------------------------------
 -------------------------------------------------------------------------------
 
-local width = 0
-local height = 0
+local height = 0.14
 local bgBorderOrg = 0.0035
 local bgBorder = bgBorderOrg
 
@@ -73,20 +72,28 @@ function widget:PlayerChanged(playerID)
   isSpec = Spring.GetSpectatingState()
 end
 
+-- The info panel owns mouse presses across its entire background. Leave
+-- the order menu's first column clickable, even if it loads after Info.
+local function updatePanelBounds(force)
+  local right = 0.23 * 1.78 * vsy * ui_scale
+  local orders = WG.ordermenu
+  if orders and orders.getPosition then
+    local x, top, _, h = orders.getPosition()
+    if x > 0 and top - h < height then
+      local gap = math.max(2, math.floor(0.0045 * vsy * ui_scale))
+      right = math.min(right, math.floor(x * vsx + 0.5) - gap)
+    end
+  end
+  if not force and right == backgroundRect[3] then return end
+  backgroundRect = {0, 0, right, height*vsy}
+  doUpdate = true
+  checkGuishader(true)
+end
+
 function widget:ViewResize()
   vsx,vsy = Spring.GetViewGeometry()
-
-  width = 0.23
-  height = 0.14
-  width = width / (vsx/vsy) * 1.78		-- make smaller for ultrawide screens
-  width = width * ui_scale
-
-  backgroundRect = {0, 0, width*vsx, height*vsy}
-
-  doUpdate = true
+  updatePanelBounds(true)
   clear()
-
-  checkGuishader(true)
 
   local newFontfileScale = (0.5 + (vsx*vsy / 5700000))
   if fontfileScale ~= newFontfileScale then
@@ -139,6 +146,7 @@ function widget:Update(dt)
     end
   end
 
+  updatePanelBounds(false)
   sec = sec + dt
   if sec > 0.06 then
     sec = 0

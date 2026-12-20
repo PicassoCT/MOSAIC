@@ -47,22 +47,21 @@ local glColor                  = gl.Color
 local glRect                   = gl.Rect
 local glTexRect                = gl.TexRect
 local glTexture                = gl.Texture
+local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
+local spGetConfigFloat = Spring.GetConfigFloat
 local spGetModKeyState         = Spring.GetModKeyState
 local spGetMouseState          = Spring.GetMouseState
 local spGetMyTeamID            = Spring.GetMyTeamID
 local spGetSelectedUnits       = Spring.GetSelectedUnits
-local spGetSelectedUnitsCount  = Spring.GetSelectedUnitsCount
-local spGetSelectedUnitsCounts = Spring.GetSelectedUnitsCounts 
+local spGetSelectedUnitsCounts = Spring.GetSelectedUnitsCounts
 local spGetSelectedUnitsSorted = Spring.GetSelectedUnitsSorted
 local spGetTeamUnitsSorted     = Spring.GetTeamUnitsSorted
 local spSelectUnitArray        = Spring.SelectUnitArray
 local spSelectUnitMap          = Spring.SelectUnitMap
 local spSendCommands           = Spring.SendCommands
 local spIsGUIHidden            = Spring.IsGUIHidden
-local unitNames = {}
 local unitHumanNames = {}
 for unitDefID, unitDef in pairs(UnitDefs) do
-  unitNames[unitDefID] = unitDef.name
   unitHumanNames[unitDefID] = unitDef.humanName
 end
 
@@ -72,12 +71,15 @@ local houseClickSelection = VFS.Include('luaui/widgets_mosaic/include/house_clic
 -------------------------------------------------------------------------------
 
 local ui_opacityMultiplier = 0.6
-local ui_opacity = tonumber(Spring.GetConfigFloat("ui_opacity",0.66) or 0.66) * ui_opacityMultiplier
+local ui_opacity = tonumber(spGetConfigFloat("ui_opacity",0.66) or 0.66) * ui_opacityMultiplier
 
 local bgcorner = ":l:LuaUI/images/bgcorner.png"
 local highlightImg = ":l:LuaUI/images/button-highlight.dds"
 
-local iconsPerRow = 16    -- not functional yet, I doubt I will put this in
+local uiScale = spGetConfigFloat("ui_scale", 1)
+local columns, lastRow, lastRowX = 1, 0, 0
+local iconDefs = {}
+local layoutDirty = true
 
 local leftmouseColor = {1, 0.72, 0.25, 0.22}
 local middlemouseColor = {1, 1, 1, 0.16}
@@ -85,11 +87,8 @@ local rightmouseColor = {1, 0.4, 0.4, 0.2}
 --local hoverColor = { 1, 1, 1, 0.25 }
 
 local unitTypes = 0
-local countsTable = {}
 local activePress = false
 local mouseIcon = -1
-local currentDef = nil
-local prevUnitCount = spGetSelectedUnitsCounts()
 local alternativeUnitpics = false
 
 local hasAlternativeUnitpic = {}
@@ -101,12 +100,8 @@ for id, def in pairs(UnitDefs) do
   end
 end
 
-local iconSizeX = 76
-local iconSizeY = 76
 local iconImgMult = 0.85
-
-local usedIconSizeX = iconSizeX
-local usedIconSizeY = iconSizeY
+local usedIconSizeX, usedIconSizeY = 76, 76
 local rectMinX = 0
 local rectMaxX = 0
 local rectMinY = 0
@@ -115,93 +110,127 @@ local rectMaxY = 0
 local prevMouseIcon
 local hoverClock = nil
 
-local backgroundDimentions = {}
-local iconMargin = usedIconSizeX / 25   -- changed in ViewResize anyway
-local fontSize = iconSizeY * 0.28   -- changed in ViewResize anyway
-local picList
+local backgroundRect = {}
+local iconMargin, fontSize
+local picList, dlistGuishader
 
 local playSounds = true
 local leftclick = 'LuaUI/sounds/buildbar_add.wav'
 local middleclick = 'LuaUI/sounds/buildbar_click.wav'
 local rightclick = 'LuaUI/sounds/buildbar_rem.wav'
 
-local guishaderDisabled = true
-if spGetSelectedUnitsCount() > 0 then
-  local checkSelectedUnits = true
-end
--------------------------------------------------------------------------------
--------------------------------------------------------------------------------
-
-
 local function updateGuishader()
-  if WG['guishader'] then
-    if not picList then
-            WG['guishader'].RemoveDlist('selectionbuttons')
-            guishaderDisabled = true
-        else
-      if backgroundDimentions[1] ~= nil then
-                if dlistGuishader ~= nil then
-                  WG['guishader'].RemoveDlist('selectionbuttons')
-                  gl.DeleteList(dlistGuishader)
-                end
-                dlistGuishader = gl.CreateList( function()
-                  RectRound(backgroundDimentions[1], backgroundDimentions[2], backgroundDimentions[3], backgroundDimentions[4], usedIconSizeX / 8)
-                  WG['guishader'].InsertDlist(dlistGuishader, 'selectionbuttons')
-                end)
-                guishaderDisabled = false
-      end
-    end
+  local shader = WG.guishader
+  if dlistGuishader then
+    if shader then shader.RemoveDlist('selectionbuttons') end
+    gl.DeleteList(dlistGuishader)
+    dlistGuishader = nil
+  end
+  if shader and picList then
+    dlistGuishader = gl.CreateList(function()
+      RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], usedIconSizeX / 8)
+    end)
+    shader.InsertDlist(dlistGuishader, 'selectionbuttons')
   end
 end
 
-local selectedUnits = Spring.GetSelectedUnits()
-local selectedUnitsCount = Spring.GetSelectedUnitsCount()
-local selectedUnitsCounts = Spring.GetSelectedUnitsCounts()
-
+local selectedUnitsCounts
 local selectionChanged = true
-function widget:SelectionChanged(sel)
-  selectedUnits = Spring.GetSelectedUnits()
-  selectedUnitsCount = spGetSelectedUnitsCount()
-  selectedUnitsCounts = spGetSelectedUnitsCounts()
+function widget:SelectionChanged()
   selectionChanged = true
 end
 
-local vsx, vsy = widgetHandler:GetViewSizes()
-function widget:ViewResize(n_vsx,n_vsy)
+function widget:ViewResize()
   vsx,vsy = Spring.GetViewGeometry()
-  iconsPerRow = math.floor(8 * (vsx / vsy))
-  local newFontfileScale = (0.5 + (vsx*vsy / 5700000))
-  if (fontfileScale ~= newFontfileScale) then
+  uiScale = spGetConfigFloat("ui_scale", 1)
+  layoutDirty = true
+  local newFontfileScale = 0.5 + vsx*vsy / 5700000
+  if fontfileScale ~= newFontfileScale then
     fontfileScale = newFontfileScale
     gl.DeleteFont(font)
     font = gl.LoadFont(fontfile, fontfileSize*fontfileScale, fontfileOutlineSize*fontfileScale, fontfileOutlineStrength)
   end
+end
 
-  usedIconSizeX = math.floor((iconSizeX/2) + ((vsx*vsy) / 115000))
-  usedIconSizeY =  math.floor((iconSizeY/2) + ((vsx*vsy) / 115000))
-  fontSize = usedIconSizeY * 0.28
-  iconMargin = usedIconSizeX / 25
-  
-  if picList then
-    gl.DeleteList(picList)
-    picList = gl.CreateList(DrawPicList)
+-- Menus can be moved or loaded after this widget. Their coordinates are
+-- fractions of the viewport, with Y measured up to the top of the panel.
+local menuX, menuTop, menuWidth, menuHeight, buildTop
+local function menusChanged()
+  local x, y, w, h = 0, 0, 0, 0
+  local orders, build = WG.ordermenu, WG.buildmenu
+  if orders and orders.getPosition then x, y, w, h = orders.getPosition() end
+  local bottom = 0
+  if build and build.getBottomPosition and build.getBottomPosition() and build.getSize then
+    bottom = build.getSize()
   end
+  if x == menuX and y == menuTop and w == menuWidth and h == menuHeight and bottom == buildTop then
+    return false
+  end
+  menuX, menuTop, menuWidth, menuHeight, buildTop = x, y, w, h, bottom
+  return true
+end
+
+local function layoutIcons()
+  local gap = max(2, floor(0.0045 * vsy * uiScale))
+  local size = max(1, floor((38 + vsx*vsy / 115000) * uiScale))
+  local padding = gap + ceil(size / 25 + 0.5)
+  local left = 0
+  rectMinY = buildTop > 0 and ceil(buildTop*vsy) + gap or 0
+  local fullColumns = max(1, floor((vsx - 2*padding) / size))
+  local top = rectMinY + ceil(unitTypes / fullColumns)*size + padding
+  if menuTop*vsy > rectMinY and (menuTop - menuHeight)*vsy < top then
+    left = ceil((menuX + menuWidth)*vsx)
+    if vsx - left < size + 2*padding then
+      -- A narrow viewport can leave less than one button beside the menu.
+      rectMinY = ceil(menuTop*vsy) + gap
+      -- A left-hand build menu can continue up beside the order menu.
+      left = ceil(menuX*vsx)
+      if vsx - left < size + 2*padding then left = 0 end
+    end
+  end
+
+  -- Wrap upwards and keep the last row centred. Only shrink the buttons if
+  -- even the wrapped selection would extend beyond the top of the viewport.
+  local width = max(1, vsx - left - 2*padding)
+  size = min(size, width)
+  while size > 1 and ceil(unitTypes / floor(width / size))*size > vsy - rectMinY - padding do
+    size = size - 1
+  end
+  usedIconSizeX, usedIconSizeY = size, size
+  iconMargin, fontSize = size / 25, size * 0.28
+  columns = min(unitTypes, floor(width / size))
+  lastRow = floor((unitTypes - 1) / columns)
+  local center = (left + vsx) / 2
+  rectMinX = floor(center - columns*size / 2)
+  rectMaxX = rectMinX + columns*size
+  rectMaxY = rectMinY + (lastRow + 1)*size
+  lastRowX = floor(center - (unitTypes - lastRow*columns)*size / 2)
+  backgroundRect = {rectMinX-iconMargin-0.5, rectMinY, rectMaxX+iconMargin+0.5, rectMaxY+iconMargin-1}
+end
+
+local function rowLeft(row)
+  return row == lastRow and lastRowX or rectMinX
+end
+
+local function iconOrigin(icon)
+  local row = floor(icon / columns)
+  return rowLeft(row) + (icon % columns)*usedIconSizeX, rectMinY + row*usedIconSizeY
 end
 
 function cacheUnitIcons()
     if cached == nil then
-        gl.Color(1,1,1,0.001)
+        glColor(1,1,1,0.001)
         for id, unit in pairs(UnitDefs) do
           if alternativeUnitpics and hasAlternativeUnitpic[id] then
-            gl.Texture(':lcr96,96:unitpics/alternative/'..unitBuildPic[id])
+            glTexture(':lcr96,96:unitpics/alternative/'..unitBuildPic[id])
           else
-            --gl.Texture('#' .. id)
-            gl.Texture(':lcr96,96:unitpics/'..unitBuildPic[id])
+            --glTexture('#' .. id)
+            glTexture(':lcr96,96:unitpics/'..unitBuildPic[id])
           end
-            gl.TexRect(-1,-1,0,0)
-            gl.Texture(false)
+            glTexRect(-1,-1,0,0)
+            glTexture(false)
         end
-        gl.Color(1,1,1,1)
+        glColor(1,1,1,1)
         cached = true
     end
 end
@@ -218,6 +247,8 @@ function widget:DrawScreen()
   if picList then
     if (spIsGUIHidden()) then return end
 
+    local x,y,lb,mb,rb = spGetMouseState()
+    mouseIcon = MouseOverIcon(x, y)
     if mouseIcon ~= prevMouseIcon then
       gl.DeleteList(picList)
       picList = gl.CreateList(DrawPicList)
@@ -226,8 +257,6 @@ function widget:DrawScreen()
     gl.CallList(picList)
 
     -- draw the highlights
-    local x,y,lb,mb,rb = spGetMouseState()
-    mouseIcon = MouseOverIcon(x, y)
     if (not widgetHandler:InTweakMode() and (mouseIcon >= 0)) then
       if (lb or mb or rb) then
         if lb then
@@ -242,40 +271,18 @@ function widget:DrawScreen()
       end
       if hoverClock == nil then hoverClock = os.clock() end
       Spring.SetMouseCursor('cursornormal')
-      if WG['tooltip'] ~= nil and mouseIcon then
-        local unitName = ' --- '
-        local i = 0
-        for udid,count in pairs(selectedUnitsCounts) do
-          if type(udid) == 'number' then
-            if i == mouseIcon then
-              unitName = unitHumanNames[udid]
-              break
-            end
-            i = i + 1
-          end
-        end
-        WG['tooltip'].ShowTooltip('selectedunitbuttons_unit', "\255\215\255\215"..unitName, x, backgroundDimentions[4]+(usedIconSizeY*0.4))
+      if WG['tooltip'] ~= nil then
+        local unitName = unitHumanNames[iconDefs[mouseIcon+1]] or ' --- '
+        WG['tooltip'].ShowTooltip('selectedunitbuttons_unit', "\255\215\255\215"..unitName, x, backgroundRect[4]+(usedIconSizeY*0.4))
       end
       if WG['tooltip'] ~= nil and os.clock() - hoverClock > 0.6 then
         local text = "\255\215\255\215Selected units\n \255\255\255\255Left click\255\210\210\210: Select\n \255\255\255\255   + CTRL\255\210\210\210: Select units of this type on map\n \255\255\255\255   + ALT\255\210\210\210: Remove all by 1 unit of this unit type\n \255\255\255\255Right click\255\210\210\210: Remove\n \255\255\255\255    + CTRL\255\210\210\210: Remove only 1 unit from that unit type\n \255\255\255\255Middle click\255\210\210\210: Move to center location\n \255\255\255\255    + CTRL\255\210\210\210: Move to center off whole selection"
         local textHeight, desc, numLines = font:GetTextHeight(text)
-        WG['tooltip'].ShowTooltip('selectedunitbuttons', text, vsx, backgroundDimentions[4]+(usedIconSizeY*1.3) + (textHeight*numLines*15*fontfileScale))
+        WG['tooltip'].ShowTooltip('selectedunitbuttons', text, vsx, backgroundRect[4]+(usedIconSizeY*1.3) + (textHeight*numLines*15*fontfileScale))
       end
     else
       hoverClock = nil
     end
-  end
-end
-
-function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeamID)
-  if unitCounts ~= nil and unitCounts[unitDefID] ~= nil then
-    if unitCounts[unitDefID] > 1 then
-      unitCounts[unitDefID] = unitCounts[unitDefID] - 1
-    else
-      unitCounts[unitDefID] = nil
-    end
-    checkSelectedUnits = true
-    skipGetUnitCounts = true
   end
 end
 
@@ -284,30 +291,42 @@ local selChangedSec = 0
 function widget:Update(dt)
   houseClickSelection:Update()
   uiOpacitySec = uiOpacitySec + dt
-  if uiOpacitySec>0.5 then
+  if uiOpacitySec > 0.5 then
     uiOpacitySec = 0
-    if ui_opacity ~= (Spring.GetConfigFloat("ui_opacity",0.66) * ui_opacityMultiplier) then
-      ui_opacity = Spring.GetConfigFloat("ui_opacity",0.66) * ui_opacityMultiplier
-      gl.DeleteList(picList)
-      picList = gl.CreateList(DrawPicList)
+    local opacity = spGetConfigFloat("ui_opacity", 0.66) * ui_opacityMultiplier
+    local scale = spGetConfigFloat("ui_scale", 1)
+    if ui_opacity ~= opacity or uiScale ~= scale then
+      ui_opacity, uiScale = opacity, scale
+      layoutDirty = true
     end
   end
 
   selChangedSec = selChangedSec + dt
-  if selectionChanged and selChangedSec>0.1 then
+  if selectionChanged and selChangedSec > 0.1 then
     selChangedSec = 0
-    selectionChanged = nil
-    if picList then
-      gl.DeleteList(picList)
-      picList = nil
+    selectionChanged = false
+    selectedUnitsCounts = spGetSelectedUnitsCounts()
+    iconDefs = {}
+    for id in pairs(selectedUnitsCounts) do
+      if type(id) == 'number' then iconDefs[#iconDefs+1] = id end
     end
-    if selectedUnitsCount > 0 then
-      picList = gl.CreateList(DrawPicList)
-    end
-    updateGuishader()
+    unitTypes = #iconDefs
+    layoutDirty = true
   end
+  if unitTypes > 0 and menusChanged() then layoutDirty = true end
+  if not layoutDirty then return end
+  layoutDirty = false
+  mouseIcon, prevMouseIcon, hoverClock = -1, -1, nil
+  if picList then
+    gl.DeleteList(picList)
+    picList = nil
+  end
+  if unitTypes > 0 then
+    layoutIcons()
+    picList = gl.CreateList(DrawPicList)
+  end
+  updateGuishader()
 end
-
 
 function widget:Initialize()
   Spring.Echo("gui selected units buttons")
@@ -317,8 +336,9 @@ function widget:Initialize()
   end
   WG['selunitbuttons'].setAlternativeIcons = function(value)
     alternativeUnitpics = value
+    layoutDirty = true
   end
-  widget:ViewResize(vsx, vsy)
+  widget:ViewResize()
 end
 
 function widget:Shutdown()
@@ -332,89 +352,20 @@ function widget:Shutdown()
   updateGuishader()
 end
 
-local startFromIcon = 0
 function DrawPicList()
-  if selectedUnitsCount == 0 then return end
-  --Spring.Echo(Spring.GetGameFrame()..'  '..math.random())
-
-  unitTypes = selectedUnitsCounts.n;
-  displayedUnitTypes = unitTypes
-  if displayedUnitTypes > iconsPerRow then
-    displayedUnitTypes = iconsPerRow
-  end
-
-  if (unitTypes <= 0) then
-    countsTable = {}
-    activePress = false
-    currentDef  = nil
-    return
-  end
-  
-  local xmid = vsx * 0.5
-  local width = math.floor(usedIconSizeX * displayedUnitTypes)
-  rectMinX = math.floor(xmid - (0.5 * width))
-  rectMaxX = math.floor(xmid + (0.5 * width))
-  rectMinY = 0
-  rectMaxY = math.floor(rectMinY + usedIconSizeY)
-  
-  -- draw background bar
-  local xmin = math.floor(rectMinX)
-  local xmax = math.floor(rectMinX + (usedIconSizeX * displayedUnitTypes))
-
-
-  if unitTypes > 16 then
-    -- back button
-    if startFromIcon > 0 then
-      xmin = xmin - usedIconSizeX
-    end
-    -- forward button
-    if startFromIcon + iconsPerRow < unitTypes then
-      xmax = xmax + usedIconSizeX
-    end
-  end
-
-  if ((xmax < 0) or (xmin > vsx)) then return end  -- bail
-  local ymin = rectMinY
-  local ymax = rectMaxY
-  local xmid = (xmin + xmax) * 0.5
-  local ymid = (ymin + ymax) * 0.5
-
-  backgroundDimentions = {xmin-iconMargin-0.5, ymin, xmax+iconMargin+0.5, ymax+iconMargin-1}
-  gl.Color(0,0,0,ui_opacity)
-  RectRound(backgroundDimentions[1],backgroundDimentions[2],backgroundDimentions[3],backgroundDimentions[4],usedIconSizeX / 8)
+  glColor(0,0,0,ui_opacity)
+  RectRound(backgroundRect[1],backgroundRect[2],backgroundRect[3],backgroundRect[4],usedIconSizeX / 8)
   local borderPadding = iconMargin*1.4
   glColor(1,1,1,ui_opacity*0.055)
-  RectRound(backgroundDimentions[1]+borderPadding, backgroundDimentions[2]+borderPadding, backgroundDimentions[3]-borderPadding, backgroundDimentions[4]-borderPadding, usedIconSizeX / 14)
+  RectRound(backgroundRect[1]+borderPadding, backgroundRect[2]+borderPadding, backgroundRect[3]-borderPadding, backgroundRect[4]-borderPadding, usedIconSizeX / 14)
 
-  -- back button
-  if startFromIcon > 0 then
-
-  end
-  -- forward button
-  if startFromIcon + iconsPerRow < unitTypes then
-
-  end
-
-  -- draw the buildpics
-  local row = 0
-  local icon = 0
-  local displayedIcon = 0
-  for udid,count in pairs(selectedUnitsCounts) do
-    if type(udid) == 'number' then
-      if icon >= startFromIcon then
-        --if icon % iconsPerRow == 0 then
-        --  row = row + 1
-        --end
-        DrawUnitDefTexture(udid, icon, count, row)
-        displayedIcon = displayedIcon + 1
-        if displayedIcon >= iconsPerRow then break end
-      end
-      icon = icon + 1
-    end
+  for i = 1, unitTypes do
+    local id = iconDefs[i]
+    DrawUnitDefTexture(id, i-1, selectedUnitsCounts[id])
   end
 end
 
-function DrawUnitDefTexture(unitDefID, iconPos, count, row)
+function DrawUnitDefTexture(unitDefID, iconPos, count)
   local usedIconImgMult = iconImgMult
   local ypad2 = -usedIconSizeY/50
   local color = {1, 1, 1, 0.9 }
@@ -431,14 +382,13 @@ function DrawUnitDefTexture(unitDefID, iconPos, count, row)
   local yPad = (usedIconSizeY*(1-usedIconImgMult)) / 3
   local xPad = (usedIconSizeX*(1-usedIconImgMult)) / 3
   
-  local xmin = math.floor(rectMinX + (usedIconSizeX * iconPos)) + xPad
+  local x, y = iconOrigin(iconPos)
+  local xmin = x + xPad
   local xmax = xmin + usedIconSizeX - xPad - xPad
   if ((xmax < 0) or (xmin > vsx)) then return end  -- bail
   
-  local ymin = rectMinY + yPad
-  local ymax = rectMaxY - yPad
-  local xmid = (xmin + xmax) * 0.5
-  local ymid = (ymin + ymax) * 0.5
+  local ymin = y + yPad
+  local ymax = y + usedIconSizeY - yPad
 
   glColor(color)
   if alternativeUnitpics and hasAlternativeUnitpic[unitDefID] then
@@ -447,12 +397,12 @@ function DrawUnitDefTexture(unitDefID, iconPos, count, row)
     --glTexture('#' .. unitDefID)
     glTexture(':lcr96,96:unitpics/'..unitBuildPic[unitDefID])
   end
-  glTexRect(math.floor(xmin+iconMargin), math.floor(ymin+iconMargin+ypad2), math.ceil(xmax-iconMargin), math.ceil(ymax-iconMargin+ypad2))
+  glTexRect(floor(xmin+iconMargin), floor(ymin+iconMargin+ypad2), ceil(xmax-iconMargin), ceil(ymax-iconMargin+ypad2))
   glTexture(false)
   
   if count > 1 then
     -- draw the count text
-    local offset = math.ceil((ymax - (ymin+iconMargin+iconMargin)) / 20)
+    local offset = ceil((ymax - (ymin+iconMargin+iconMargin)) / 20)
     font:Begin()
     font:SetTextColor(0.85,0.85,0.85,1)
     font:Print(count, xmax-(iconMargin*1.3)-offset, ymin+(iconMargin*2.2)+offset+(fontSize/16)-(yPad/2) , fontSize, "or")
@@ -463,7 +413,7 @@ end
 
 function RectRound(px,py,sx,sy,cs)
   
-  local px,py,sx,sy,cs = math.floor(px),math.floor(py),math.ceil(sx),math.ceil(sy),math.floor(cs)
+  local px,py,sx,sy,cs = floor(px),floor(py),ceil(sx),ceil(sy),floor(cs)
   
   glTexture(false)
   glRect(px+cs, py, sx-cs, sy)
@@ -492,23 +442,22 @@ function DrawIconQuad(iconPos, color)
   local yPad = (usedIconSizeY*(1-usedIconImgMult)) / 2
   local xPad = (usedIconSizeX*(1-usedIconImgMult)) / 2
 
-  local xmin = math.floor(rectMinX + (usedIconSizeX * iconPos)) + xPad
+  local x, y = iconOrigin(iconPos)
+  local xmin = x + xPad
   local xmax = xmin + usedIconSizeX - xPad - xPad
   if ((xmax < 0) or (xmin > vsx)) then return end  -- bail
 
-  local ymin = rectMinY
-  local ymax = rectMaxY - yPad
-  local xmid = (xmin + xmax) * 0.5
-  local ymid = (ymin + ymax) * 0.5
+  local ymin = y
+  local ymax = y + usedIconSizeY - yPad
 
-  gl.Texture(highlightImg)
-  gl.Color(color)
+  glTexture(highlightImg)
+  glColor(color)
   glTexRect(xmin+iconMargin, ymin+iconMargin+iconMargin, xmax-iconMargin, ymax-iconMargin)
-  gl.Texture(false)
+  glTexture(false)
   
   RectRound(xmin+iconMargin, ymin+iconMargin+iconMargin, xmax-iconMargin, ymax-iconMargin, (xmax-xmin)/15)
   glBlending(GL_SRC_ALPHA, GL_ONE)
-  gl.Color(color[1],color[2],color[3],color[4]/2)
+  glColor(color[1],color[2],color[3],color[4]/2)
   RectRound(xmin+iconMargin, ymin+iconMargin+iconMargin, xmax-iconMargin, ymax-iconMargin, (xmax-xmin)/15)
   glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 end
@@ -602,28 +551,11 @@ function widget:MouseRelease(x, y, button)
   activePress = false
   local icon = MouseOverIcon(x, y)
 
+  local unitDefID = iconDefs[icon+1]
+  if not unitDefID then return -1 end
   local units = spGetSelectedUnitsSorted()
-  if (units.n ~= unitTypes) then
-    return -1  -- discard this click
-  end
-  units.n = nil
-
-  local unitDefID = -1
-  local unitTable = nil
-  local index = 0
-  for udid,uTable in pairs(units) do
-    if (index == icon) then
-      unitDefID = udid
-      unitTable = uTable
-      break
-    end
-    index = index + 1
-  end
-  if (unitTable == nil) then
-    return -1
-  end
-
-  local alt, ctrl, meta, shift = spGetModKeyState()
+  local unitTable = units[unitDefID]
+  if units.n ~= unitTypes or not unitTable then return -1 end
 
   if (button == 1) then
     LeftMouseButton(unitDefID, unitTable)
@@ -638,26 +570,13 @@ end
 
 
 function MouseOverIcon(x, y)
-  if (unitTypes <= 0) then return -1 end
-  if (x < rectMinX)   then return -1 end
-  if (x > rectMaxX)   then return -1 end
-  if (y < rectMinY)   then return -1 end
-  if (y > rectMaxY)   then return -1 end
-
-  local icon = math.floor((x - rectMinX) / usedIconSizeX)
-  -- clamp the icon range
-  if (icon < 0) then
-    icon = 0
-  end
-  if (icon >= unitTypes) then
-    icon = (unitTypes - 1)
-  end
+  if unitTypes == 0 or y < rectMinY or y >= rectMaxY or x >= rectMaxX then return -1 end
+  local row = floor((y - rectMinY) / usedIconSizeY)
+  local column = floor((x - rowLeft(row)) / usedIconSizeX)
+  local icon = row*columns + column
+  if column < 0 or column >= columns or icon >= unitTypes then return -1 end
   return icon
 end
-
-
--------------------------------------------------------------------------------
-
 
 function widget:GetConfigData()
   return {alternativeUnitpics=alternativeUnitpics}
