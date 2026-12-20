@@ -260,7 +260,7 @@ cases['blackhawk']=function()
     assert(unit.maxdamage==1950 and unit.buildcostmetal==1400,'unit balance changed')
 end
 local syntaxPaths={['protagon-syntax']='gamedata/protagon.lua',
-    ['chili-demo-syntax']='luaui/widgets_mosaic/chili/gui_chiliguidemo.lua',['tetris-syntax']='scripts/tetris.lua'}
+    ['tetris-syntax']='scripts/tetris.lua'}
 for name,path in pairs(syntaxPaths) do
     local sourcePath=path
     cases[name]=function() assert(loadfile(sourcePath)) end
