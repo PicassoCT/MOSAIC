@@ -257,14 +257,6 @@ end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
-function widget:GameFrame()
-  if (Spring.GetGameFrame() > 0) then
-    Spring.SendLuaRulesMsg("lups running","allies")
-    widgetHandler:RemoveWidgetCallIn("GameFrame",widget)
-  end
-end
-
-
 local function CheckForExistingUnits()
   --// initialize effects for existing units
   local allUnits = Spring.GetAllUnits();
@@ -359,8 +351,6 @@ function widget:Shutdown()
     end
     particleIDs = {}
   end
-
-  Spring.SendLuaRulesMsg("lups shutdown","allies")
 end
 
 --------------------------------------------------------------------------------

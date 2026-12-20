@@ -48,17 +48,6 @@ if (gadgetHandler:IsSyncedCode()) then
     end
   end
 
-  startFrame = Spring.GetGameFrame()+1
-  -- Cache API functions used by callbacks in this scope.
-  local spGetGameFrame = Spring.GetGameFrame
-
-  function gadget:Initialize()
-    startFrame = spGetGameFrame()+1
-  end
-
-  function gadget:UnitCreated(unitID,unitDefID)
-    SendToUnsynced("lups_unit_created", unitID, unitDefID)
-  end
   function gadget:UnitDestroyed(unitID,unitDefID)
     SendToUnsynced("lups_unit_destroyed", unitID, unitDefID)
   end
@@ -75,13 +64,6 @@ if (gadgetHandler:IsSyncedCode()) then
 	end
   end
 
-  function gadget:RecvLuaMsg(msg, playerID)
-    if (msg=="lups running") then
-      SendToUnsynced("lups_luaui", playerID, true)
-    elseif (msg=="lups shutdown") then
-      SendToUnsynced("lups_luaui", playerID, false)
-    end
-  end
 
 else
 
@@ -107,10 +89,6 @@ local pairs = pairs
 local Lups  --// Lua Particle System
 local particleIDs = {}
 local initialized = false --// if LUPS isn't started yet, we try it once a gameframe later
-
-local lups_luaui = false --// lups running as widget?
-local nilDispList
-
 
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
@@ -140,10 +118,8 @@ local DecloakEffect    = {
 
 
 -- Cache API functions used by callbacks in this scope.
-local glDeleteList = gl and gl.DeleteList
 local spGetGameFrameCached = Spring.GetGameFrame
 local spGetLocalAllyTeamID = Spring.GetLocalAllyTeamID
-local spGetLocalPlayerID = Spring.GetLocalPlayerID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
 local spGetUnitBasePosition = Spring.GetUnitBasePosition
@@ -275,35 +251,6 @@ local function UnitDestroyed(_,unitID,unitDefID)
 end
 
 
-local function UnitCreated(_,unitID,unitDefID)
-  --[[if (lups_luaui)and(corfusdefid == unitDefID) then
-    Spring.UnitRendering.SetLODCount(unitID,1)
-    Spring.UnitRendering.SetLODLength(unitID,1,1)
-    Spring.UnitRendering.SetMaterial(unitID,1,"default3do",{shader="3do"})
-    for pieceID,pieceName in pairs(Spring.GetUnitPieceList(unitID)) do
-      if (pieceID~="n") then
-        if (pieceName=="globetop")or(pieceName=="globebottom") then
-          Spring.UnitRendering.SetPieceList(unitID,1,pieceID,nilDispList)
-        else
-          Spring.UnitRendering.SetPieceList(unitID,1,pieceID)
-        end
-      end
-    end
-  end]]
-end
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-
-local function LupsLuaUI(_,playerID,enabled)
-  if (playerID==spGetLocalPlayerID()) then
-    lups_luaui = enabled
-  end
-end
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-
 function gadget:Update()
   if (spGetGameFrameCached()<1) then
     return
@@ -328,12 +275,6 @@ function gadget:Initialize()
   gadgetHandler:AddSyncAction("lups_unit_cloaked",        UnitCloaked)
   gadgetHandler:AddSyncAction("lups_unit_decloaked",      UnitDecloaked)
   gadgetHandler:AddSyncAction("lups_unit_destroyed",      UnitDestroyed)
-
-  gadgetHandler:AddSyncAction("lups_luaui",               LupsLuaUI)
-  gadgetHandler:AddSyncAction("lups_unit_created",        UnitCreated)
-  gadgetHandler:AddSyncAction("lups_unit_sendcloakiconunits",   setCloakIconUnit)
-
-  nilDispList = gl.CreateList(function() end)
 end
 
 function gadget:Shutdown()
@@ -342,9 +283,6 @@ function gadget:Shutdown()
   gadgetHandler:RemoveSyncAction("lups_unit_decloaked")
   gadgetHandler:RemoveSyncAction("lups_unit_destroyed")
 
-  gadgetHandler:RemoveSyncAction("lups_luaui")
-  gadgetHandler:RemoveSyncAction("lups_unit_created")
-  gadgetHandler:RemoveSyncAction("lups_unit_sendcloakiconunits")
 
   if (initialized) then
     for _,unitFxIDs in pairs(particleIDs) do
@@ -355,7 +293,6 @@ function gadget:Shutdown()
     particleIDs = {}
   end
 
-  glDeleteList(nilDispList)
 end
 
 --------------------------------------------------------------------------------
