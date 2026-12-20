@@ -1,12 +1,14 @@
 -- Routine neighbourhood visits own a separate, bounded pool from dispatch.
 local M = {}
-function M.New(config, officers, position, move)
+function M.New(config, officers, position, move, trafficTypes)
     local cfg = config.police.patrol
-    if not cfg then return {Update=function()end} end
+    if not cfg then return {Update=function()end, Shutdown=function()end} end
     local spCreateUnit, spDestroyUnit = Spring.CreateUnit, Spring.DestroyUnit
     local spGetUnitTeam, spGetUnitRadius = Spring.GetUnitTeam, Spring.GetUnitRadius
     local spGetGroundHeight, spTestMoveOrder = Spring.GetGroundHeight, Spring.TestMoveOrder
     local spGiveOrderToUnit, spSetUnitRulesParam = Spring.GiveOrderToUnit, Spring.SetUnitRulesParam
+    local spGetUnitsInCylinder, spGetUnitVelocity = Spring.GetUnitsInCylinder, Spring.GetUnitVelocity
+    local spGetUnitTransporter = Spring.GetUnitTransporter
     local gaia = Spring.GetGaiaTeamID()
     local carDef, footDef = UnitDefNames.policetruck.id, UnitDefNames.riotpolice.id
     local groups = GG.PoliceRoutineGroups or {}
@@ -108,7 +110,51 @@ function M.New(config, officers, position, move)
         release(g.car)
         groups[g.car]=nil
     end
+    -- Each passing vehicle gets a single limit, shared across overlapping patrols.
+    -- Keep its registration until it leaves so a queue cannot restart its timer.
+    local control, passes = cfg.trafficControl, {}
+    local function ordinaryTraffic(id,record)
+        return record and trafficTypes[record.defID] and not record.stranded and not record.retryFrame
+            and not (GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[id])
+            and not (GG.AerosolAffectedCivilians and GG.AerosolAffectedCivilians[id])
+            and not (GG.CityParade and GG.CityParade:OwnsUnit(id))
+            and not (GG.CivilianGatherings and GG.CivilianGatherings:OwnsUnit(id))
+            and not spGetUnitTransporter(id)
+    end
+    local function slowTraffic(p,frame)
+        local vehicles, traffic = GG.CivilianVehicles, GG.CivilianTable
+        if not vehicles or not traffic then return end
+        for _,id in ipairs(spGetUnitsInCylinder(p.x,p.z,control.radius,gaia) or {}) do
+            local record, pass = traffic[id], passes[id]
+            if pass and pass.record == record then
+                pass.lastSeen = frame
+            elseif ordinaryTraffic(id,record) and not vehicles.HasPoliceSpeed(id) then
+                local vx,_,vz = spGetUnitVelocity(id)
+                if vx and vx*vx+vz*vz > 0.01 and vehicles.SetPoliceSpeed(id,record,control.speedFactor) then
+                    passes[id] = {record=record, lastSeen=frame, expires=frame+control.durationFrames}
+                end
+            end
+        end
+    end
+    local function releaseTraffic(frame,peaceful)
+        local vehicles, traffic = GG.CivilianVehicles, GG.CivilianTable
+        for id,pass in pairs(passes) do
+            local record = traffic and traffic[id]
+            if not peaceful or not vehicles or record ~= pass.record or not ordinaryTraffic(id,record) then
+                if vehicles and pass.expires then vehicles.SetPoliceSpeed(id,pass.record,nil) end
+                passes[id] = nil
+            elseif pass.expires and frame >= pass.expires then
+                vehicles.SetPoliceSpeed(id,pass.record,nil)
+                pass.expires = nil
+            elseif not pass.expires and frame-pass.lastSeen > 30 then
+                passes[id] = nil
+            end
+        end
+    end
     local api={}
+    function api.Shutdown()
+        releaseTraffic(0,false)
+    end
     function api.Update(frame)
         local peaceful=GG.GlobalGameState==config.game.states.normal
         local count=0
@@ -157,7 +203,11 @@ function M.New(config, officers, position, move)
                             end
                         end
                     end
-                    if complete or frame>=g.expires then returnToCar(g,frame) end
+                    if complete or frame>=g.expires then
+                        returnToCar(g,frame)
+                    elseif control and frame%30==0 and next(g.walkers) then
+                        slowTraffic(p,frame)
+                    end
                 elseif g.phase=="returning" then
                     for id in pairs(g.walkers) do
                         local q=position(id)
@@ -198,6 +248,7 @@ function M.New(config, officers, position, move)
                 end
             end
         end
+        if control and frame%30==0 and next(passes) then releaseTraffic(frame,peaceful) end
     end
     return api
 end

@@ -547,6 +547,11 @@ function getGameConfig()
                 passDistance = 220,
             },
             patrol = {
+                trafficControl = {
+                    radius = 240,
+                    durationFrames = 20 * 30,
+                    speedFactor = 0.4,
+                },
                 maxPatrols = 2,
                 firstVisitFrames = 45 * 30,
                 intervalFrames = 90 * 30,

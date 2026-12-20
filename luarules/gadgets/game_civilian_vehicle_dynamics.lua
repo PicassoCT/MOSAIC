@@ -7,6 +7,7 @@ local config = VFS.Include('luarules/configs/civilian_vehicle_dynamics.lua')
 local carriers,payloads,dirty,parents,ownership,hijacks,builders = {},{},{},{},{},{},{}
 local capturable,boarding = {},{}
 local loadedPassengers = {}
+local policeSpeed = {}
 local warheads, walkingSpeed = {}, nil
 local gaia = Spring.GetGaiaTeamID()
 local private = {private=true}
@@ -73,7 +74,15 @@ local function update(id)
     local profile=config.profiles[param(id,'profile')] or config.profiles[default]
     if not param(id,'profile') then save(id,'profile',default) end
     local cargoMass=mass(id)
-    local data,speed=config.Calculate(profile,cargoMass,param(id,'speed_factor') or 1)
+    local factor=param(id,'speed_factor') or 1
+    -- Police events never overwrite bus stops, parade pace or other speed changes.
+    local event=policeSpeed[id]
+    if event then
+        local limit=event.factor
+        if limit<1 then factor=math.min(factor,limit)
+        elseif factor==1 then factor=limit end
+    end
+    local data,speed=config.Calculate(profile,cargoMass,factor)
     if hasWarhead(id) then data.maxSpeed=math.min(data.maxSpeed,walkingSpeed) end
     Spring.MoveCtrl.SetGroundMoveTypeData(id,data)
     save(id,'base_speed',speed)
@@ -99,6 +108,19 @@ function api.ScaleSpeed(id,factor)
     if not carrier(id) then return false end
     save(id,'speed_factor',factor)
     -- Calls are already event-driven (bus stops, parade pace); no motion loop.
+    update(id)
+    return true
+end
+function api.HasPoliceSpeed(id) return policeSpeed[id] ~= nil end
+-- A registration identifies this particular trip even if the unit ID is reused.
+function api.SetPoliceSpeed(id,record,factor)
+    if factor then
+        if policeSpeed[id] or not carrier(id) or spGetUnitTeam(id)~=gaia then return false end
+        policeSpeed[id]={record=record,factor=factor}
+    else
+        if not policeSpeed[id] or policeSpeed[id].record~=record then return false end
+        policeSpeed[id]=nil
+    end
     update(id)
     return true
 end
@@ -170,6 +192,7 @@ function gadget:UnitUnloaded(id,def,team,transport)
     parents[id]=nil;mark(transport)
 end
 function gadget:UnitDestroyed(id)
+    policeSpeed[id]=nil
     loadedPassengers[id] = nil
     local payload = refugeeByTruck[id]
     if payload then
@@ -185,6 +208,7 @@ function gadget:UnitDestroyed(id)
     boarding[id]=nil
 end
 function gadget:UnitGiven(id,def,newTeam)
+    policeSpeed[id]=nil
     if capturable[def] then ownership[id]=newTeam end
 end
 -- A boarding callback can run inside another unit script. Start passenger
@@ -253,5 +277,6 @@ function gadget:GameFrame()
     for _,id in ipairs(sorted(updates)) do update(id) end
 end
 function gadget:Shutdown()
+    for _,id in ipairs(sorted(policeSpeed)) do api.SetPoliceSpeed(id,policeSpeed[id].record,nil) end
     if GG.CivilianVehicles==api then GG.CivilianVehicles=nil end
 end

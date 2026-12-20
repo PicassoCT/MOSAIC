@@ -278,7 +278,7 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
 end
 function gadget:Initialize()
     nearMisses = VFS.Include("luarules/gadgets/include/police_near_misses.lua").New(config, position, move)
-    patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move)
+    patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move, trucks)
     GG.ReportBomberCharge = function(id)
         report(id,id,"bomber")
         scanner.Flush()
@@ -378,6 +378,7 @@ end
 
 function gadget:Shutdown()
     GG.ReportBomberCharge = nil
+    if patrols then patrols.Shutdown() end
     hostages.Shutdown()
     if GG.PoliceHostages == hostages then GG.PoliceHostages=nil end
     GG.ReportCyberCrime,GG.CancelCyberCrimeReport=nil,nil
