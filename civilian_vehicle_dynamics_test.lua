@@ -120,6 +120,21 @@ near(car.motion.accRate,config.Calculate(config.profiles.rigid,12000,1).accRate)
 attach(22,21);tick()
 near(car.motion.accRate,config.Calculate(config.profiles.rigid,13000,1).accRate)
 detach(22);tick();near(car.motion.accRate,config.Calculate(config.profiles.rigid,12000,1).accRate)
+-- Police use a temporary speed limit without undoing other traffic rules.
+local trip, oldTrip = {}, {}
+local cruise=car.motion.maxSpeed
+assert(api.SetPoliceSpeed(10,trip,.4) and api.HasPoliceSpeed(10))
+near(car.motion.maxSpeed,cruise*.4)
+assert(not api.SetPoliceSpeed(10,oldTrip,nil) and not api.SetPoliceSpeed(10,trip,1.15))
+api.ScaleSpeed(10,.2);near(car.motion.maxSpeed,cruise*.2)
+assert(api.SetPoliceSpeed(10,trip,nil) and not api.HasPoliceSpeed(10))
+near(car.motion.maxSpeed,cruise*.2)
+api.ScaleSpeed(10,1)
+assert(api.SetPoliceSpeed(10,trip,1.15));near(car.motion.maxSpeed,cruise*1.15)
+api.ScaleSpeed(10,.5);near(car.motion.maxSpeed,cruise*.5)
+api.SetPoliceSpeed(10,trip,nil);api.ScaleSpeed(10,1)
+near(car.motion.maxSpeed,cruise)
+print('PASS: independent police speed changes and stale trip rejection')
 local count=writes;for i=1,100 do tick() end
 assert(writes==count and scans==1,'Idle frames must not scan units or rewrite movement')
 -- All real warheads and decoys cap cargo speed without overwriting existing
