@@ -12,15 +12,49 @@ function gadget:GetInfo()
 end
 
 
--- modified the script: only corpses with the customParam "featuredecaytime" will disappear
-
 if (gadgetHandler:IsSyncedCode()) then
 
     VFS.Include("scripts/lib_mosaic.lua")
-    local GameConfig = getGameConfig()
+    local states = getGameConfig().game.states
+    local debugStates = {
+        [states.normal] = true,
+        [states.launchLeak] = true,
+        [states.anarchy] = true,
+        [states.postLaunch] = true,
+        [states.pacification] = true,
+    }
+    local help = " [status|normal|launchleak|anarchy|postlaunch|pacification|reset]"
+    local spEcho = Spring.Echo
+    local spIsCheatingEnabled = Spring.IsCheatingEnabled
+
+    local function gameStateCommand(_, _, words, playerID)
+        local state = (words[1] or "status"):lower()
+        if #words > 1 or (state ~= "status" and state ~= "reset" and not debugStates[state]) then
+            spEcho("Usage: /gamestate" .. help)
+        elseif state == "status" then
+            spEcho("Game state: " .. tostring(GG.GlobalGameState) ..
+                " | override: " .. (GG.GlobalGameStateOverride or "off"))
+        elseif (playerID ~= 0 and playerID ~= 255) or not spIsCheatingEnabled() then
+            -- Same permissions as the synced gadget management commands.
+            spEcho("Game state overrides require the host and /cheat.")
+        elseif state == "reset" then
+            GG.GlobalGameStateOverride = nil
+            spEcho("Game state override cleared. Automatic transitions resumed.")
+        else
+            -- Let the normal state machine apply the change on its next update.
+            GG.GlobalGameStateOverride = state
+            spEcho("Game state override: " .. state .. ". Use /gamestate reset to clear.")
+        end
+        return true
+    end
 
     function gadget:Initialize()
         if not GG.TrackedPersons then GG.TrackedPersons = {} end
+        gadgetHandler:AddChatAction("gamestate", gameStateCommand, help)
+    end
+
+    function gadget:Shutdown()
+        gadgetHandler:RemoveChatAction("gamestate")
     end
 
     -- Cache API functions used by callbacks in this scope.
@@ -42,16 +76,6 @@ if (gadgetHandler:IsSyncedCode()) then
                 idTracked = tonumber(id)
                 GG.TrackedPersons[idTracked] = nil
             end
-
-            if stringFind(msg, "SetGameState:") then
-                msg = msg:gsub("SetGameState:", "")
-                GG.GlobalGameStateOverride = msg
-            end
-
-            if stringFind(msg, "ResetGameState") then
-                GG.GlobalGameStateOverride = nil
-            end
-
         end
     end
 end

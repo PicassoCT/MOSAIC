@@ -14,7 +14,6 @@ on:
       - 'luaui/widgets_mosaic/gui_options.lua'
       - 'units/shared/chasis/air/copter/air_copter_blackhawk.lua'
       - 'gamedata/protagon.lua'
-      - 'luaui/widgets_mosaic/chili/gui_chiliguidemo.lua'
       - 'scripts/tetris.lua'
       - '.github/mosaic-tests.ref'
       - '.github/lua-audit-cases/**'

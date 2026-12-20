@@ -106,6 +106,11 @@ function Shutdown()
 end
 
 function ConfigureLayout(command)
+  -- Keep the short console command usable without a debug widget.
+  if command == "gamestate" or command:match("^gamestate%s") then
+    spSendCommands("luarules " .. command)
+    return true
+  end
   return widgetHandler:ConfigureLayout(command)
 end
 
