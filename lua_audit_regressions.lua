@@ -133,7 +133,7 @@ local function neonRenderer(compile)
         PushPopMatrix=function(fn) fn() end,UnitPiece=function() f.pieces=f.pieces+1 end}, {__index=function() return noop end})
     local env={gadget={},gl=gl,GL=setmetatable({},{__index=function() return 1 end}),
         UnitDefs={{id=1,name='house_western_hologram_casino',customParams={}}},
-        VFS={Include=function() return function() return shader end end,LoadFile=function() return '' end},
+        VFS={FileExists=function() return false end,Include=function() return function() return shader end end,LoadFile=function() return '' end},
         Spring={GetViewGeometry=function() return 1920,1080,0,0 end,Echo=noop,GetGameFrame=function() return 30 end,
             GetGameSeconds=function() return 1 end,GetCameraPosition=function() return 0,0,0 end,
             GetUnitPosition=function() return 0,0,0 end,GetUnitDefID=function() return 1 end,
