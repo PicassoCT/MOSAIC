@@ -7,7 +7,7 @@ outlinefont       1
 dropShadows       0
 useOptionLEDs     1
 textureAlpha       1.0
-frameAlpha         1.0  // use the GUI alpha if < 0.0
+frameAlpha         0.0  // use the GUI alpha if < 0.0
 selectGaps           0
 selectThrough        1
 
