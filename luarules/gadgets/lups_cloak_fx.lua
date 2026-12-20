@@ -21,42 +21,16 @@ function gadget:GetInfo()
     }
 end
 
-if (gadgetHandler:IsSyncedCode()) then return end
+-- LuaRules receives these events directly, including enemy units. Keep a
+-- single unsynced owner for transition, hit and delayed shimmer effects.
+if gadgetHandler:IsSyncedCode() then return false end
 
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
---
--- speed ups + some table functions
---
+VFS.Include("scripts/lib_mosaic.lua")
+local cloakIconTypes = getCloakIconTypes(UnitDefs)
+assert(cloakIconTypes[UnitDefNames.antagonsafehouse.id])
 
- VFS.Include("scripts/lib_mosaic.lua")
-  local notCloakedLUPSIconTypes =getCloakIconTypes(UnitDefs)
-  assert(notCloakedLUPSIconTypes[UnitDefNames["antagonsafehouse"].id])
-
-local tinsert = function(tab, insert) tab[#tab + 1] = insert end
-
-local type = type
-local pairs = pairs
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-
-local Lups -- // Lua Particle System
+local Lups
 local particleIDs = {}
-local initialized = false -- // if LUPS isn't started yet, we try it once a gameframe later
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
---
--- �� some basic functions ��
---
-
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
---
--- �� cloaked unit handling ��
---
 
 local CloakedHitEffect = {
     class = 'UnitJitter',
@@ -98,202 +72,96 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local spGetUnitTeam = Spring.GetUnitTeam
 
+local function clearEffects(unitID)
+    local ids = particleIDs[unitID]
+    if not ids then return end
+    for i = 1, #ids do Lups.RemoveParticles(ids[i]) end
+    particleIDs[unitID] = nil
+end
+
+local function clearAllEffects()
+    for unitID in pairs(particleIDs) do clearEffects(unitID) end
+end
+
+local function alliedView(allyTeam)
+    local _, fullView = spGetSpectatingState()
+    return fullView or allyTeam == spGetLocalAllyTeamID()
+end
+
+local function applyEffects(unitID, unitDefID, teamID, allyTeam, effects)
+    clearEffects(unitID)
+    local ids = {}
+    for i = 1, #effects do
+        local fx = effects[i]
+        local options = fx.options
+        options.unit = unitID
+        options.unitDefID = unitDefID
+        options.team = teamID
+        options.allyTeam = allyTeam
+        local id = Lups.AddParticles(fx.class, options)
+        -- One-shot sounds and unsupported classes return -1. Delayed
+        -- particles do have a real ID and must be cancelled on decloak.
+        if id and id > 0 then ids[#ids + 1] = id end
+    end
+    if ids[1] then particleIDs[unitID] = ids end
+end
+
+local hitEffects = {CloakedHitEffect}
 function gadget:UnitDamaged(unitID, unitDefID, teamID)
-    if (not spGetUnitIsCloaked(unitID)) then return end
-	
-	if notCloakedLUPSIconTypes[unitDefID] then return end
-
-    local allyTeamID = spGetUnitAllyTeam(unitID)
-
-    local LocalAllyTeamID
-    local _, specFullView = spGetSpectatingState()
-    if (specFullView) then
-        LocalAllyTeamID = allyTeamID
-    else
-        LocalAllyTeamID = spGetLocalAllyTeamID()
+    if not Lups or cloakIconTypes[unitDefID] or not spGetUnitIsCloaked(unitID) then return end
+    local allyTeam = spGetUnitAllyTeam(unitID)
+    if not alliedView(allyTeam) then
+        applyEffects(unitID, unitDefID, teamID, allyTeam, hitEffects)
     end
-
-    if (allyTeamID == LocalAllyTeamID) then return end
-
-    if (particleIDs[unitID]) then
-        for _, fxID in ipairs(particleIDs[unitID]) do
-            Lups.RemoveParticles(fxID)
-        end
-    end
-
-    particleIDs[unitID] = {}
-    CloakedHitEffect.options.unit = unitID
-    CloakedHitEffect.options.team = teamID
-    CloakedHitEffect.options.unitDefID = unitDefID
-    tinsert(particleIDs[unitID],
-            Lups.AddParticles(CloakedHitEffect.class, CloakedHitEffect.options))
 end
 
 function gadget:UnitCloaked(unitID, unitDefID, teamID)
-    if not Lups then return end
-	if notCloakedLUPSIconTypes[unitDefID] then return end
-
-    local allyTeamID = spGetUnitAllyTeam(unitID)
-
-    local LocalAllyTeamID
-    local _, specFullView = spGetSpectatingState()
-    if (specFullView) then
-        LocalAllyTeamID = allyTeamID
-    else
-        LocalAllyTeamID = spGetLocalAllyTeamID()
-    end
-
-    if (particleIDs[unitID]) then
-        for i = 1, #particleIDs[unitID] do
-            Lups.RemoveParticles(particleIDs[unitID][i])
-        end
-    end
-    particleIDs[unitID] = {}
-    if (LocalAllyTeamID == allyTeamID) then
-        for i = 1, #CloakEffect do
-            local fx = CloakEffect[i]
-            fx.options.unit = unitID
-            fx.options.unitDefID = unitDefID
-            fx.options.team = teamID
-            fx.options.allyTeam = allyTeamID
-            tinsert(particleIDs[unitID], Lups.AddParticles(fx.class, fx.options))
-        end
-    else
-        for i = 1, #EnemyCloakEffect do
-            local fx = EnemyCloakEffect[i]
-            fx.options.unit = unitID
-            fx.options.unitDefID = unitDefID
-            fx.options.team = teamID
-            fx.options.allyTeam = allyTeamID
-            tinsert(particleIDs[unitID], Lups.AddParticles(fx.class, fx.options))
-        end
-    end
+    if not Lups or cloakIconTypes[unitDefID] then return end
+    local allyTeam = spGetUnitAllyTeam(unitID)
+    applyEffects(unitID, unitDefID, teamID, allyTeam,
+        alliedView(allyTeam) and CloakEffect or EnemyCloakEffect)
 end
 
 function gadget:UnitDecloaked(unitID, unitDefID, teamID)
-    if not initialized then return end
-	if notCloakedLUPSIconTypes[unitDefID] then return end
-
-    local allyTeamID = spGetUnitAllyTeam(unitID)
-	
-
-    local LocalAllyTeamID
-    local _, specFullView = spGetSpectatingState()
-    if (specFullView) then
-        LocalAllyTeamID = allyTeamID
-    else
-        LocalAllyTeamID = spGetLocalAllyTeamID()
-    end
-
-    if (particleIDs[unitID]) then
-        for i = 1, #particleIDs[unitID] do
-            Lups.RemoveParticles(particleIDs[unitID][i])
-        end
-    end
-    particleIDs[unitID] = {}
-    if (LocalAllyTeamID == allyTeamID) then
-        for i = 1, #DecloakEffect do
-            local fx = DecloakEffect[i]
-            fx.options.unit = unitID
-            fx.options.unitDefID = unitDefID
-            fx.options.team = teamID
-            fx.options.allyTeam = allyTeamID
-            tinsert(particleIDs[unitID], Lups.AddParticles(fx.class, fx.options))
-        end
-    else
-        for i = 1, #EnemyDecloakEffect do
-            local fx = EnemyDecloakEffect[i]
-            fx.options.unit = unitID
-            fx.options.unitDefID = unitDefID
-            fx.options.team = teamID
-            fx.options.allyTeam = allyTeamID
-            tinsert(particleIDs[unitID], Lups.AddParticles(fx.class, fx.options))
-        end
-    end
-    -- Spring.Echo("Lups unit decloaked lups cloak fx")
+    if not Lups or cloakIconTypes[unitDefID] then return end
+    local allyTeam = spGetUnitAllyTeam(unitID)
+    applyEffects(unitID, unitDefID, teamID, allyTeam,
+        alliedView(allyTeam) and DecloakEffect or EnemyDecloakEffect)
 end
 
-function gadget:UnitGiven(unitID, unitDefID, teamID, oldTeamID)
-    if (spGetUnitIsCloaked(unitID)) then
+function gadget:UnitGiven(unitID, unitDefID, teamID)
+    if Lups and not cloakIconTypes[unitDefID] and spGetUnitIsCloaked(unitID) then
         gadget:UnitCloaked(unitID, unitDefID, teamID)
     end
 end
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
---
--- �� Unit Destroyed handling ��
---
-function gadget:UnitDestroyed(unitID, unitDefID)
-    if (particleIDs[unitID]) then
-        local effects = particleIDs[unitID]
-        for i = 1, #effects do Lups.RemoveParticles(effects[i]) end
-        particleIDs[unitID] = nil
-    end
+
+function gadget:UnitDestroyed(unitID)
+    clearEffects(unitID)
 end
 
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
 function gadget:PlayerChanged(playerID)
-    if (playerID == spGetMyPlayerID()) then
-        -- // this should reset the cloak fx when becoming a spec
-        -- gadget.Update = ReinitializeUnitFX
-        gadgetHandler:UpdateCallIn("Update")
-    end
+    if playerID == spGetMyPlayerID() then gadgetHandler:UpdateCallIn("Update") end
 end
 
-local function ReinitializeUnitFX()
-    -- // clear old FXs
-    for _, unitFxIDs in pairs(particleIDs) do
-        for i = 1, #unitFxIDs do Lups.RemoveParticles(unitFxIDs[i]) end
-    end
-    particleIDs = {}
-
-    -- // initialize effects for existing units
-    local allUnits = spGetAllUnits();
-    for i = 1, #allUnits do
-        local unitID = allUnits[i]
-        if (spGetUnitIsCloaked(unitID)) then
-            local unitDefID = spGetUnitDefID(unitID)
-			if not notCloakedLUPSIconTypes[unitDefID] then
-				local teamID = spGetUnitTeam(unitID)
-				gadget:UnitCloaked(unitID, unitDefID, teamID)
-			end
-        end
-    end
-
-    gadgetHandler:RemoveCallIn("Update")
-end
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
+-- Recover already-cloaked units on startup, Lua reload or spectator changes.
 function gadget:Update()
-    if (spGetGameFrame() < 1) then return end
-
-    Lups = GG['Lups']
-
-    if (Lups) then
-        initialized = true
-    else
-        return
-    end
-
-    gadget.Update = ReinitializeUnitFX
-    gadgetHandler:UpdateCallIn("Update")
-
-end
-
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-function gadget:Shutdown()
-    if (initialized) then
-        for _, unitFxIDs in pairs(particleIDs) do
-            for i = 1, #unitFxIDs do
-                Lups.RemoveParticles(unitFxIDs[i])
+    if spGetGameFrame() < 1 or not GG.Lups then return end
+    gadgetHandler:RemoveCallIn("Update")
+    clearAllEffects()
+    Lups = GG.Lups
+    local units = spGetAllUnits()
+    for i = 1, #units do
+        local unitID = units[i]
+        if spGetUnitIsCloaked(unitID) then
+            local unitDefID = spGetUnitDefID(unitID)
+            if unitDefID and not cloakIconTypes[unitDefID] then
+                gadget:UnitCloaked(unitID, unitDefID, spGetUnitTeam(unitID))
             end
         end
-        particleIDs = {}
     end
 end
 
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
+function gadget:Shutdown()
+    clearAllEffects()
+    Lups = nil
+end
