@@ -1,44 +1,159 @@
-include "createCorpse.lua"
 include "lib_OS.lua"
 include "lib_UnitScript.lua"
-include "lib_Animation.lua"
-include "lib_mosaic.lua"
---riotpolice
-local Animations = include('animations_police.lua')
-local GameConfig = getGameConfig()
-local center = piece"center"
-local Torso = piece"Torso"
-local UpLeg2 = piece"UpLeg2"
-local LowLeg2 = piece"LowLeg2"
-local UpLeg1 = piece"UpLeg1"
-local LowLeg1 = piece"LowLeg1"
-local UpBody = piece"UpBody"
-local UpArm2 = piece"UpArm2"
-local LowArm2 = piece"LowArm2"
-local Hand2 = piece"Hand2"
-local BeatDown = piece"BeatDown"
-local UpArm1 = piece"UpArm1"
-local LowArm1 = piece"LowArm1"
-local Hand1 = piece"Hand1"
-local Head = piece"Head"
-local Shield = piece"Shield"
-local Visor = piece"Visor"
+if not GG.GameConfig then include "lib_mosaic.lua" end
 
-local TablesOfPiecesGroups = {}
+local timeTotal = GG.GameConfig.police.riot.lifetimeSeconds * 1000
+local cacheKey = "riot-police-keyframes-v1:" .. unitDefID
+local random, rad = math.random, math.rad
+local floor, max = math.floor, math.max
+local spGetGameFrame = Spring.GetGameFrame
+local center, Torso, BeatDown, Shield, Visor = piece("center", "Torso", "BeatDown", "Shield", "Visor")
+local UpLeg1, LowLeg1, UpLeg2, LowLeg2 = piece("UpLeg1", "LowLeg1", "UpLeg2", "LowLeg2")
+local UpArm1, UpArm2 = piece("UpArm1", "UpArm2")
+local animations
 
-function script.HitByWeapon(x, z, weaponDefID, damage) end
+-- All police clips are rotations. Resolve the model's piece IDs once and
+-- share only data, never a unit's script functions or playback state.
+local function prepareModel()
+    local model = GetSharedOneTimeResult(cacheKey)
+    if model then return model end
 
-function showRiotCop()
-    Show(Visor)
-    Show(BeatDown)
-    Show(Shield)
-    if maRa() then
-      Turn(Visor,x_axis, math.rad(90), 15)
+    local clips = include("animations_police.lua")
+    local map = Spring.GetUnitPieceMap(unitID)
+    for _, clip in pairs(clips) do
+        for i = 1, #clip do
+            local frame = clip[i]
+            for j = 1, #frame.commands do
+                local cmd = frame.commands[j]
+                assert(cmd.c == "turn" and not (cmd.r or cmd.ru or cmd.rl), "Unexpected police animation command")
+                cmd.p = assert(map[cmd.p], cmd.p)
+            end
+            if i < #clip then frame.delay = (clip[i+1].time - frame.time) * 33 end
+        end
+    end
+    local groups = getPieceTableByNameGroups(false, true)
+    model = {animations = clips, faces = groups["Riot-Face_"]}
+    SetSharedOneTimeResult(cacheKey, model)
+    return model
+end
+
+-- The scheduler rounds each Sleep independently. Combine empty hold frames
+-- only after rounding, keeping the next pose on exactly the authored tick.
+local function holdFrames(ms)
+    return max(1, floor(ms / 33))
+end
+
+local stance
+local extraLegTurns = false
+local function play(clip, speed, filter)
+    local scale = math.abs(1 / speed)
+    local i = 1
+    while i <= #clip do
+        local frame = clip[i]
+        local commands = frame.commands
+        if clip ~= animations.FULLBODY_STANDING_IDLE then
+            -- A strike or fall can change leg angles during a stride.
+            stance = nil
+            extraLegTurns = true
+        end
+        for j = 1, #commands do
+            local cmd = commands[j]
+            if not filter or not filter[cmd.p] then
+                Turn(cmd.p, cmd.a, cmd.t, cmd.s * speed)
+            end
+        end
+        if not frame.delay then break end
+        local delay = frame.delay * scale
+        i = i + 1
+        if #clip[i].commands == 0 then
+            local ticks = holdFrames(delay)
+            repeat
+                local rest = clip[i].delay
+                if rest then ticks = ticks + holdFrames(rest * scale) end
+                i = i + 1
+            until i > #clip or #clip[i].commands > 0
+            delay = ticks * 33
+        end
+        Sleep(delay)
     end
 end
 
+function PlayAnimation(name, filter, speed)
+    local start = spGetGameFrame()
+    play(animations[name], speed or 1, filter)
+    return spGetGameFrame() - start
+end
 
-local timeTotal = GameConfig.police.riot.lifetimeSeconds *1000
+local moving, requestedMoving = false, false
+local SIG_MOVEMENT = 1
+local function delayedMovement()
+    SetSignalMask(SIG_MOVEMENT)
+    Sleep(500)
+    moving = requestedMoving
+end
+
+local function requestMovement(value)
+    if requestedMoving == value then return end
+    requestedMoving = value
+    Signal(SIG_MOVEMENT)
+    if moving ~= value then StartThread(delayedMovement) end
+end
+
+function script.StartMoving() requestMovement(true) end
+function script.StopMoving() requestMovement(false) end
+
+local speed = 2.5
+local legSpread, armSwing, armLift = rad(10), rad(60), rad(30)
+local function setStance(walking)
+    if stance == walking then return end
+    stance = walking
+    Turn(UpLeg2, z_axis, walking and -legSpread or 0, speed)
+    Turn(UpLeg1, z_axis, walking and legSpread or 0, speed)
+end
+
+local function waitLeg(id, spread)
+    WaitForTurn(id, x_axis)
+    -- Recheck after each yield in case a baton swing started mid-step.
+    if extraLegTurns then WaitForTurn(id, y_axis) end
+    if extraLegTurns or spread then WaitForTurn(id, z_axis) end
+end
+
+local function step(back, lowerBack, front, lowerFront, swing, lift, spread)
+    local backAngle = random(20,30)
+    Turn(back, x_axis, rad(backAngle), speed)
+    Turn(lowerBack, x_axis, rad(backAngle * 0.5), speed)
+    local frontAngle = -random(35,45)
+    Turn(front, x_axis, rad(frontAngle), speed)
+    Turn(lowerFront, x_axis, rad(frontAngle * -0.5), speed)
+    Turn(UpArm1, y_axis, swing, speed)
+    Turn(UpArm2, y_axis, -swing, speed)
+    Turn(UpArm1, x_axis, lift, speed * 0.5)
+    Turn(UpArm2, x_axis, -lift, speed * 0.5)
+
+    waitLeg(LowLeg1)
+    waitLeg(LowLeg2)
+    waitLeg(UpLeg1, spread)
+    waitLeg(UpLeg2, spread)
+    if stance ~= nil then extraLegTurns = false end
+end
+
+local function moveAnimation()
+    while true do
+        if moving then
+            Turn(Torso, x_axis, rad(12), speed)
+            local spread = stance ~= true
+            setStance(true)
+            step(UpLeg2, LowLeg2, UpLeg1, LowLeg1, armSwing, armLift, spread)
+            Turn(Torso, x_axis, rad(10), speed)
+            step(UpLeg1, LowLeg1, UpLeg2, LowLeg2, -armSwing, -armLift)
+        else
+            setStance(false)
+            play(animations.FULLBODY_STANDING_IDLE, random(75,100) / 100)
+        end
+        Sleep(250)
+    end
+end
+
 local function officerLifetime()
     -- Routine walkers live for their visit; response officers retain their timer.
     Sleep(100)
@@ -48,221 +163,40 @@ end
 
 function script.Create()
     setupPrintf(unitID)
-    TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
-    setupAnimation()
-    hideT(TablesOfPiecesGroups["Riot-Face_"])
-    showOnePiece(TablesOfPiecesGroups["Riot-Face_"], math.random(1,100))
-    Hide(Shield)
+    local model = prepareModel()
+    animations = model.animations
+    hideT(model.faces)
+    showOnePiece(model.faces, random(1,100))
     Hide(center)
-    Hide(Visor)
-    Hide(BeatDown)
-    showRiotCop()
+    Show(Visor)
+    Show(BeatDown)
+    Show(Shield)
+    if maRa() then Turn(Visor, x_axis, rad(90), 15) end
     StartThread(officerLifetime)
     StartThread(moveAnimation)
     Spring.SetUnitTooltip(unitID, "Riotpolice: Id "..unitID)
 end
 
-function setupAnimation()
-    local map = Spring.GetUnitPieceMap(unitID);
-
-    local offsets = constructSkeleton(unitID, center, {0, 0, 0});
-
-    for a, anim in pairs(Animations) do
-       -- echo("Setting up animation "..a)
-        for i, keyframe in pairs(anim) do
-            local commands = keyframe.commands;
-            for k, command in pairs(commands) do
-
-                if command.p and type(command.p) == "string" then
-                    if  map[command.p] then
-                        command.p = map[command.p]
-                    end
-                end
-                -- -Spring.Echo("Piece "..command.p.." maps to "..getUnitPieceName(unitID, command.p))
-                -- commands are described in (c)ommand,(p)iece,(a)xis,(t)arget,(s)peed format
-                -- the t attribute needs to be adjusted for move commands from blender's absolute values
-                if (command.c == "move") then
-                    local adjusted = command.t - (offsets[command.p][command.a]);
-                    Animations[a][i]['commands'][k].t =
-                        command.t - (offsets[command.p][command.a]);
-                end
-
-                --Animations[a][i]['commands'][k].a = switchAxis(command.a)
-            end
-        end
-    end
-end
-
-local animCmd = {['turn'] = Turn, ['move'] = Move}
-local axisSign = {[x_axis] = 1, [y_axis] = 1, [z_axis] = 1}
-
-function PlayAnimation(animname, piecesToFilterOutTable, speed)
-    local speedFactor = speed or 1.0
-    if not piecesToFilterOutTable then piecesToFilterOutTable = {} end
-    assert(animname, "animation name is nil")
-    assert(type(animname) == "string",
-           "Animname is not string " .. toString(animname))
-    assert(Animations[animname], "No animation with name ")
-    local anim = Animations[animname];
-    local randoffset
-    startFrame = Spring.GetGameFrame()
-    for i = 1, #anim do
-        local commands = anim[i].commands;
-        for j = 1, #commands do
-            local cmd = commands[j];
-            randoffset = 0.0
-            if cmd.r then
-                randVal = cmd.r * 100
-                randoffset = math.random(-randVal, randVal) / 100
-            end
-
-            if cmd.ru or cmd.rl then
-                randUpVal = (cmd.ru or 0.01) * 100
-                randLowVal = (cmd.rl or 0) * 100
-                randoffset = math.random(randLowVal, randUpVal) / 100
-            end
-
-            if not cmd.t then cmd.t = 0 end
-
-            if not piecesToFilterOutTable[cmd.p] then
-                if type(cmd.p) == "string" then
-                    echo("Unit piece is not valid: " ..cmd.p)
-                else
-                    animCmd[cmd.c](cmd.p, cmd.a, axisSign[cmd.a] * (cmd.t + randoffset),  cmd.s * speedFactor)
-                end
-            end
-        end
-        if (i < #anim) then
-            local t = anim[i + 1]['time'] - anim[i]['time'];
-            Sleep(t * 33 * math.abs(1 / speedFactor)); -- sleep works on milliseconds
-        end
-    end
-    return Spring.GetGameFrame() - startFrame
-end
-
-function constructSkeleton(unit, piece, offset)
-    if (offset == nil) then offset = {0, 0, 0}; end
-
-    local bones = {};
-    local info = Spring.GetUnitPieceInfo(unit, piece);
-
-    for i = 1, 3 do info.offset[i] = offset[i] + info.offset[i]; end
-
-    bones[piece] = info.offset;
-    local map = Spring.GetUnitPieceMap(unit);
-    local children = info.children;
-
-    if (children) then
-        for i, childName in pairs(children) do
-      if not map[childName] then assert(false, childName) end
-            local childId = map[childName];
-            local childBones = constructSkeleton(unit, childId, info.offset);
-            for cid, cinfo in pairs(childBones) do
-                bones[cid] = cinfo;
-            end
-        end
-    end
-    return bones;
-end
+function script.HitByWeapon(x, z, weaponDefID, damage) end
 
 function script.Killed(recentDamage, _)
-    PlayAnimation("FULLBODY_DEATH")
+    play(animations.FULLBODY_DEATH, 1)
     Sleep(100)
     return 1
 end
-SIG_DELAYEDSTART = 1
-SIG_ANIMATION = 2
-SIG_DELAYEDSTOP = 4
-
-
-boolMoving = false
-function moveAnimation()
-    speed = 2.5
-    while true do
-        if boolMoving == true then
-            Turn(Torso, x_axis, math.rad(12), speed)
-            Turn(UpLeg2,z_axis, math.rad(-10), speed)
-            Turn(UpLeg1,z_axis, math.rad(10), speed)
-            backLeg = math.random(20,30)
-            Turn(UpLeg2,x_axis, math.rad(backLeg), speed)
-            Turn(LowLeg2,x_axis, math.rad(backLeg*0.5), speed)
-            forwardLeg = math.random(35,45)*-1
-            Turn(UpLeg1,x_axis, math.rad(forwardLeg), speed)
-            Turn(LowLeg1,x_axis, math.rad(forwardLeg*-0.5), speed)
-
-            Turn(UpArm1, y_axis, math.rad(60), speed)
-            Turn(UpArm2, y_axis, math.rad(-60), speed)
-            Turn(UpArm1, x_axis, math.rad(30), speed*0.5)
-            Turn(UpArm2, x_axis, math.rad(-30), speed*0.5)
-
-            WaitForTurns( LowLeg1, LowLeg2, UpLeg1, UpLeg2)
-            Turn(Torso, x_axis, math.rad(10), speed)
-            backLeg = math.random(20,30)
-            Turn(UpLeg1,x_axis, math.rad(backLeg), speed)
-            Turn(LowLeg1,x_axis, math.rad(backLeg*0.5), speed)
-            forwardLeg = math.random(35,45)*-1
-            Turn(UpLeg2,x_axis, math.rad(forwardLeg), speed)
-            Turn(LowLeg2,x_axis, math.rad(forwardLeg*-0.5), speed)
-
-            Turn(UpArm1, y_axis, math.rad(-60), speed)
-            Turn(UpArm2, y_axis, math.rad(60), speed)
-            Turn(UpArm1, x_axis, math.rad(-30), speed*0.5)
-            Turn(UpArm2, x_axis, math.rad(30), speed*0.5)
-
-            WaitForTurns( LowLeg1, LowLeg2, UpLeg1, UpLeg2)
-        else
-            Turn(UpLeg2,z_axis, math.rad(0), speed)
-            Turn(UpLeg1,z_axis, math.rad(0), speed)
-            PlayAnimation("FULLBODY_STANDING_IDLE",{}, math.random(75,100)/100)
-        end
-        Sleep(250)
-    end
-end
-
-function delayedStart()
-    Signal(SIG_DELAYEDSTOP)
-    SetSignalMask(SIG_DELAYEDSTART)
-    Sleep(500)
-    boolMoving = true
-end
-
-function script.StartMoving() 
-    StartThread(delayedStart)
-end
-function delayedStop()
-    Signal(SIG_DELAYEDSTART)
-    SetSignalMask(SIG_DELAYEDSTOP)
-    Sleep(500)
-    boolMoving = false   
-end
-
-function script.StopMoving() 
-    StartThread(delayedStop)
-end
 
 function script.Activate() return 1 end
-
 function script.Deactivate() return 0 end
-
 function script.AimFromWeapon1() return BeatDown end
-
 function script.QueryWeapon1() return BeatDown end
-
 function script.AimWeapon1(Heading, pitch) return true end
 
 function script.FireWeapon1()
-    Signal(SIG_ANIMATION)
-    PlayAnimation("FULLBODY_BEATDOWN",{},math.random(80,150)/50)
-    return true 
+    play(animations.FULLBODY_BEATDOWN, random(80,150) / 50)
+    return true
 end
-
 
 function script.AimFromWeapon2() return BeatDown end
-
 function script.QueryWeapon2() return BeatDown end
-
 function script.AimWeapon2(Heading, pitch) return false end
-
-function script.FireWeapon2()
-  return true 
-end
+function script.FireWeapon2() return true end
