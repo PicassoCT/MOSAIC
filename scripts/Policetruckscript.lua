@@ -79,7 +79,7 @@ end
 function theySeeMeRollin()
     -- Active incident movement belongs to game_police; do not overwrite its orders.
     while true do
-        if not routinePatrol() and not (GG.PoliceInPursuit and GG.PoliceInPursuit[unitID]) and
+        if not GG.PoliceChaseSpawn and not routinePatrol() and not (GG.PoliceInPursuit and GG.PoliceInPursuit[unitID]) and
             not (GG.PoliceBribes and GG.PoliceBribes[unitID]) then
             local x,y,z = Spring.GetUnitPosition(unitID)
             local angle = math.random()*2*math.pi
@@ -92,6 +92,7 @@ function theySeeMeRollin()
 end
 
 function isInActionInterval(frame)
+    if GG.PoliceChaseCar == unitID then return true end
     if routinePatrol() then return false end
     if not GG.PoliceActionSoundInterVallStartFrame then return true end
 
@@ -101,9 +102,10 @@ function isInActionInterval(frame)
 end
 
 function delayedSirens()
-    setFireState(unitID, routinePatrol() and 1 or 2)
-    setMoveState(unitID, routinePatrol() and 0 or 2)
-    sleeptime = math.random(1, 10)
+    local chasing = GG.PoliceChaseSpawn or GG.PoliceChaseCar == unitID
+    setFireState(unitID, chasing and 0 or (routinePatrol() and 1 or 2))
+    setMoveState(unitID, (chasing or routinePatrol()) and 0 or 2)
+    sleeptime = chasing and 1 or math.random(1, 10)
     Sleep(sleeptime * 1000)
     if not routinePatrol() then
     for i = 1, 3 do
@@ -197,7 +199,7 @@ function script.AimWeapon2(Heading, pitch) return true end
 
 function script.FireWeapon2() return true end
 
--- Includes queued targets: roadblock cars never discharge during a live hold.
+-- Block even queued shots during ambient pursuits and hostage holds.
 function script.BlockShot(weaponID, targetID)
-    return GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID) or false
+    return GG.PoliceChaseCar == unitID or (GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID)) or false
 end

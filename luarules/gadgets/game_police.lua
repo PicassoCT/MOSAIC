@@ -22,7 +22,7 @@ local houses = getCultureUnitModelTypes(config.game.culture,"house",UnitDefs)
 local scraps = getScrapheapTypeTable(UnitDefs)
 local incidents, officers = {}, {}
 local revealedSafehouses = {}
-local bribery, hostages, patrols, nearMisses
+local bribery, hostages, patrols, nearMisses, carChase
 local damageToPolice = 0
 local reportDelay = cfg.dispatch.reportDelayFrames or 240
 local escapeTime = cfg.pursuit.escapeFrames or 900
@@ -148,7 +148,7 @@ local function dispatch(incident,frame)
     local officer, count = nil,0
     for id,state in pairs(officers) do
         if not state.patrol then count=count+1 end
-        if not state.patrol and not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
+        if not state.patrol and not state.chase and not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
             (not officer or id<officer) then officer=id end
     end
     if not officer and count < cfg.population.maxOfficers then
@@ -217,6 +217,7 @@ function gadget:AllowUnitCloak(id)
     return not exposure or spGetGameFrame() >= exposure.untilFrame
 end
 function gadget:UnitTaken(id,defID)
+    if carChase then carChase.Removed(id) end
     hostages.Destroyed(id)
     bribery.Destroyed(id)
     if defID == UnitDefNames.icon_bribe.id and alive(id) then spDestroyUnit(id,false,true) end
@@ -241,6 +242,7 @@ function gadget:UnitCreated(id,defID,team,builder)
     end
 end
 function gadget:UnitDestroyed(id,defID)
+    if carChase then carChase.Removed(id,true) end
     hostages.Destroyed(id)
     bribery.Destroyed(id)
     if officers[id] then
@@ -279,6 +281,9 @@ end
 function gadget:Initialize()
     nearMisses = VFS.Include("luarules/gadgets/include/police_near_misses.lua").New(config, position, move)
     patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move, trucks)
+    if cfg.carChase then
+        carChase = VFS.Include("luarules/gadgets/include/police_car_chase.lua").New(config, officers, position, move)
+    end
     GG.ReportBomberCharge = function(id)
         report(id,id,"bomber")
         scanner.Flush()
@@ -310,6 +315,7 @@ function gadget:GameFrame(frame)
             if not dispatch(incident,frame) then incident.due=frame+90 end
         end
     end
+    if carChase then carChase.Update(frame) end
     for id,state in pairs(officers) do
         local incident=state.incident
         if incident and incident.kind=="hostage_death" and
@@ -318,6 +324,8 @@ function gadget:GameFrame(frame)
         end
         if state.patrol then
             -- Routine visits have their own route and lifetime, independent of dispatch.
+        elseif state.chase then
+            -- The chase controller follows civilian traffic without attacking.
         elseif state.cordon then
             -- The containment controller owns road placement and holds fire.
         elseif GG.PoliceBribes[id] then
@@ -378,6 +386,7 @@ end
 
 function gadget:Shutdown()
     GG.ReportBomberCharge = nil
+    if carChase then carChase.Shutdown() end
     if patrols then patrols.Shutdown() end
     hostages.Shutdown()
     if GG.PoliceHostages == hostages then GG.PoliceHostages=nil end

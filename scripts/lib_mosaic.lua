@@ -531,6 +531,20 @@ function getGameConfig()
 
         -- Dispatch and pursuit timers are simulation frames, including durationFrames.
         police = {
+            carChase = {
+                intervalDays = 12,
+                chancePercent = 50,
+                durationFrames = 35 * 30,
+                retryFrames = 30 * 30,
+                leadDistance = 190,
+                escapeDistance = 650,
+                civilianSpeedFactor = 1.15,
+                policeSpeedFactor = 1.32,
+                carNames = {
+                    truck_arab0=true, truck_arab1=true, truck_arab2=true,
+                    truck_western0=true, truck_western1=true,
+                },
+            },
             nearMiss = {
                 operativeNames = {operativeasset=true, operativepropagator=true, operativeinvestigator=true},
                 incidentKinds = {violence=true},
