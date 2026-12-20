@@ -1,357 +1,301 @@
--- $Id: UnitPieceLight.lua 3171 2008-11-06 09:06:29Z det $
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
-
+-- Close-up, depth-tested bloom for explicitly illuminated model pieces.
+-- The event owner must stop the effect when it hides the piece. gl.UnitPiece
+-- draws raw geometry independently of the unit script's Show/Hide state.
 local UnitPieceLight = {}
 UnitPieceLight.__index = UnitPieceLight
 
-local depthtex, offscreentex, blurtex
-local offscreen4, offscreen8
-local blur4, blur8
-
-local depthShader
-local blurShader
-local uniformScreenXY, uniformPixelSize, uniformDirection
-
-
-local GL_DEPTH_COMPONENT24 = 0x81A6
-
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
-
 function UnitPieceLight.GetInfo()
   return {
-    name      = "UnitPieceLight",
-    backup    = "", --// backup class, if this class doesn't work (old cards,ati's,etc.)
-    desc      = "",
-
-    layer     = 32, --// extreme simply z-ordering :x
-
-    --// gfx requirement
-    fbo       = true,
-    shader    = true,
-    rtt       = true,
-    ctt       = true,
-    ms        = 0,
+    name = "UnitPieceLight", backup = "", layer = 32,
+    desc = "Close-up bloom on a model piece",
+    fbo = true, shader = true, rtt = true, ctt = true, ms = 0,
   }
 end
 
-
 UnitPieceLight.Default = {
-  layer         = 32,
-  life          = math.huge,
-  worldspace    = true,
-
-  piecenum      = 0,
-
-  colormap      = { {1,1,1,0} },
-  repeatEffect  = true,
-
-  --// internal
-  color         = {1,1,1,0},
+  layer = 32, life = math.huge, repeatEffect = true,
+  worldspace = true, piecenum = 0, colormap = {{1,1,1,0}},
 }
 
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetCameraDirection = Spring.GetCameraDirection
+local spGetCameraFOV = Spring.GetCameraFOV
+local spGetGameFrame = Spring.GetGameFrame
+local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+local spIsUnitIcon = Spring.IsUnitIcon
+local spIsSphereInView = Spring.IsSphereInView
+local spWorldToScreenCoords = Spring.WorldToScreenCoords
+local spValidUnitID = Spring.ValidUnitID
+local ceil, floor, min, max = math.ceil, math.floor, math.min, math.max
+local sqrt, tan, rad, abs = math.sqrt, math.tan, math.rad, math.abs
+local glColor, glTexture, glTexRect = gl.Color, gl.Texture, gl.TexRect
+local glPushMatrix, glPopMatrix = gl.PushMatrix, gl.PopMatrix
+local glUnitMultMatrix, glUnitPieceMultMatrix = gl.UnitMultMatrix, gl.UnitPieceMultMatrix
+local glUnitPiece, glRenderToTexture = gl.UnitPiece, gl.RenderToTexture
+local glUniform, glUseShader = gl.Uniform, gl.UseShader
 
-function UnitPieceLight:BeginDraw()
-  gl.CopyToTexture(depthtex, 0, 0, 0, 0, vsx, vsy)
-  gl.Texture(depthtex)
-  gl.UseShader(depthShader)
-  gl.Uniform(uniformScreenXY, math.ceil(vsx*0.5),math.ceil(vsy*0.5) )
-  gl.RenderToTexture(offscreentex, gl.Clear, GL.COLOR_BUFFER_BIT ,0,0,0,0)
-end
+-- Match the projected scale of the civilian detail fade. Use the actual
+-- emitter, since the parent unit may be far away (e.g. a circling plane).
+local fadeStart, fadeWidth = 0.00055, 0.00060
+local padding = 32 -- seven quarter-resolution taps plus filtering margin
+local queue, count = {}, 0
+local left, bottom, right, top
+local targets, maskShader, blurShader, texelStep
+local liveEffects, lastDraw = 0, 0
 
-function UnitPieceLight:EndDraw()
-  gl.Color(1,1,1,1)
-  gl.UseShader(0)
-  gl.RenderToTexture(offscreen4, function()
-     gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
-     gl.Texture(offscreentex)
-     gl.TexRect(-1,1,1,-1)
-  end)
-
-  gl.Texture(offscreentex)
-  gl.UseShader(blurShader)
-  gl.RenderToTexture(blurtex, function()
-     gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
-     gl.Uniform(uniformDirection,  1,0 )
-     gl.Uniform(uniformPixelSize,  1.0/math.ceil(vsx*0.5) )
-     gl.TexRect(-1-0.25/vsx,1+0.25/vsy,1+0.25/vsx,-1-0.25/vsy)
-  end)
-  gl.Texture(blurtex)
-  gl.RenderToTexture(offscreentex, function()
-     gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
-     gl.Uniform(uniformDirection,  0,1 )
-     gl.Uniform(uniformPixelSize,  math.ceil(vsy*0.5) )
-     gl.TexRect(-1-0.25/vsx,1+0.25/vsy,1+0.25/vsx,-1-0.25/vsy)
-  end)
-
-  gl.Texture(offscreen4)
-  gl.RenderToTexture(blur4, function()
-     gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
-     gl.Uniform(uniformDirection,  1,0 )
-     gl.Uniform(uniformPixelSize,  1.0/math.ceil(vsx*0.25) )
-     gl.TexRect(-1-0.125/vsx,1+0.125/vsy,1+0.125/vsx,-1-0.125/vsy)
-  end)
-  gl.Texture(blur4)
-  gl.RenderToTexture(offscreen4, function()
-     gl.Clear(GL.COLOR_BUFFER_BIT,0,0,0,0)
-     gl.Uniform(uniformDirection,  0,1 )
-     gl.Uniform(uniformPixelSize,  1.0/math.ceil(vsy*0.25) )
-     gl.TexRect(-1-0.125/vsx,1+0.125/vsy,1+0.125/vsx,-1-0.125/vsy)
-  end)
-
-  gl.UseShader(0)
-  gl.Blending(GL.ONE,GL.ONE)
-
-  gl.MatrixMode(GL.PROJECTION); gl.PushMatrix(); gl.LoadIdentity()
-  gl.MatrixMode(GL.MODELVIEW);  gl.PushMatrix(); gl.LoadIdentity()
-
-  gl.Texture(offscreentex)
-  gl.TexRect(-1-0.5/vsx,1+0.5/vsy,1+0.5/vsx,-1-0.5/vsy)
-  gl.Texture(offscreen4)
-  gl.TexRect(-1-0.5/vsx,1+0.5/vsy,1+0.5/vsx,-1-0.5/vsy)
-
-  gl.MatrixMode(GL.PROJECTION); gl.PopMatrix()
-  gl.MatrixMode(GL.MODELVIEW);  gl.PopMatrix()
-
-  gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-  gl.Texture(false)
-  gl.UseShader(0)
-end
-
-function UnitPieceLight:Draw()
-  gl.Color(self.color)
-  gl.RenderToTexture(offscreentex, function()
-     gl.PushMatrix()
-     gl.ResetMatrices()
-     gl.UnitMultMatrix(self.unit)
-     gl.UnitPieceMultMatrix(self.unit,self.piecenum)
-     gl.UnitPiece(self.unit,self.piecenum)
-     gl.PopMatrix()
-  end)
-end
-
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
-
-function UnitPieceLight:Update()
-  self.life  = self.life + self.life_incr
-  self.color = {GetColor(self.colormap,self.life)}
-end
-
--- used if repeatEffect=true;
-function UnitPieceLight:ReInitialize()
-  self.life = 0
-  self.dieGameFrame = self.dieGameFrame + self.clife
-end
-
-function UnitPieceLight.Initialize()
-  depthShader = gl.CreateShader({
-    fragment = [[
-	  #version 150 compatibility
-      uniform sampler2D tex0;
-      uniform vec2 screenXY;
-
-      void main(void)
-      {
-        vec2 texCoord = vec2( gl_FragCoord.x/screenXY.x , gl_FragCoord.y/screenXY.y );
-        float depth  = texture2D(tex0, texCoord ).z;
-
-        if (depth <= gl_FragCoord.z-0.0005) {
-          discard;
-        }
-        gl_FragColor = gl_Color;
-      }
-    ]],
-    uniformInt = {
-      tex0 = 0,
-    },
-    uniform = {
-      screenXY = {math.ceil(vsx*0.5),math.ceil(vsy*0.5)},
-    },
-  })
-
-  if (depthShader == nil) then
-    print(PRIO_MAJOR,"LUPS->UnitPieceLights: Critical Shader Error: DepthShader: "..gl.GetShaderLog())
-    return false
-  end
-
-  blurShader = gl.CreateShader({
-    fragment = [[
-	  #version 150 compatibility
-      float kernel[7];
-      uniform sampler2D tex0;
-      uniform float pixelsize;
-      uniform vec2 dir;
-
-      void InitKernel(void) {
-	 kernel[0] = 0.013;
-	 kernel[1] = 0.054;
-	 kernel[2] = 0.069;
-	 kernel[3] = 0.129;
-	 kernel[4] = 0.212;
-	 kernel[5] = 0.301;
-	 kernel[6] = 0.372;
-      }
-
-      void main(void) {
-        InitKernel();
-        vec2 texCoord  = vec2(gl_TextureMatrix[0] * gl_TexCoord[0]);
-        gl_FragColor = vec4(0.0);
-
-        int n,i;
-
-        i=1;
-	for(n=6; n >= 0; --n){
-          gl_FragColor += kernel[n] * texture2D(tex0, texCoord.st + dir * float(i)*pixelsize );
-          ++i;
-        }
-
-        gl_FragColor += 0.4 * texture2D(tex0, texCoord );
-
-	i = -7;
-	for(n=0; n <= 6; ++n){
-          gl_FragColor += kernel[n] * texture2D(tex0, texCoord.st + dir * float(i)*pixelsize );
-	  ++i;
-        }
-      }
-    ]],
-    uniformInt = {
-      tex0 = 0,
-      uniform = {
-        pixelsize = 1.0/math.ceil(vsx*0.5),
-      }
-    },
-  })
-
-
-  if (blurShader == nil) then
-    print(PRIO_MAJOR,"LUPS->UnitPieceLights: Critical Shader Error: BlurShader: "..gl.GetShaderLog())
-    return false
-  end
-
-  uniformScreenXY  = gl.GetUniformLocation(depthShader, 'screenXY')
-  uniformPixelSize = gl.GetUniformLocation(blurShader,  'pixelsize')
-  uniformDirection = gl.GetUniformLocation(blurShader,  'dir')
-
-  UnitPieceLight.ViewResize(vsx, vsy)
+local function releaseTargets()
+  if not targets then return end
+  -- DeleteTexture owns both the texture and its attached FBO in Spring.
+  for i = 1, #targets do gl.DeleteTexture(targets[i]) end
+  targets = nil
 end
 
 function UnitPieceLight.Finalize()
-  gl.DeleteTexture(depthtex)
-  if (gl.DeleteTextureFBO) then
-    gl.DeleteTextureFBO(offscreentex)
-    gl.DeleteTextureFBO(blurtex)
-  end
+  releaseTargets()
+  if maskShader then gl.DeleteShader(maskShader) end
+  if blurShader then gl.DeleteShader(blurShader) end
+  maskShader, blurShader = nil, nil
+end
 
-  if (gl.DeleteShader) then
-    gl.DeleteShader(depthShader or 0)
-    gl.DeleteShader(blurShader or 0)
+local shaderFailed = false
+local function ensureShaders()
+  if shaderFailed then return false end
+  if blurShader then return true end
+  maskShader = gl.CreateShader({
+    fragment = [[
+      #version 150 compatibility
+      uniform sampler2D sceneDepth;
+      void main() {
+        ivec2 pixel = ivec2(gl_FragCoord.xy * 2.0);
+        if (texelFetch(sceneDepth, pixel, 0).r < gl_FragCoord.z - 0.0005) discard;
+        gl_FragColor = vec4(gl_Color.rgb * gl_Color.a, 1.0);
+      }
+    ]],
+    uniformInt = {sceneDepth = 0},
+  })
+  if maskShader then
+    blurShader = gl.CreateShader({
+      fragment = [[
+        #version 150 compatibility
+        uniform sampler2D source;
+        uniform vec2 stepUV;
+        vec3 pairAt(vec2 uv, float offset) {
+          return texture(source, uv + stepUV * offset).rgb
+               + texture(source, uv - stepUV * offset).rgb;
+        }
+        void main() {
+          vec2 uv = gl_TexCoord[0].xy;
+          // Adjacent weights of the 15-tap kernel share a linear sample.
+          vec3 sum = texture(source, uv).rgb * 0.400
+                   + pairAt(uv, 1.44725) * 0.673
+                   + pairAt(uv, 3.37830) * 0.341
+                   + pairAt(uv, 5.43902) * 0.123
+                   + pairAt(uv, 7.00000) * 0.013;
+          gl_FragColor = vec4(sum / 2.7, 1.0);
+        }
+      ]],
+      uniformInt = {source = 0},
+    })
+  end
+  if not blurShader then
+    print(PRIO_MAJOR, "LUPS UnitPieceLight shader error: " .. gl.GetShaderLog())
+    UnitPieceLight.Finalize()
+    shaderFailed = true
+    return false
+  end
+  texelStep = gl.GetUniformLocation(blurShader, "stepUV")
+  return true
+end
+
+local depthOptions = {format = 0x81A6, min_filter = GL.NEAREST, mag_filter = GL.NEAREST}
+local colorOptions = {
+  min_filter = GL.LINEAR, mag_filter = GL.LINEAR,
+  wrap_s = GL.CLAMP_TO_BORDER, wrap_t = GL.CLAMP_TO_BORDER, fbo = true,
+}
+
+local function ensureTargets(w, h)
+  if targets and targets.w == w and targets.h == h then return true end
+  releaseTargets()
+  targets = {w = w, h = h}
+  for i = 1, 5 do
+    local divisor = i == 1 and 1 or (i <= 3 and 2 or 4)
+    local tex = gl.CreateTexture(w / divisor, h / divisor, i == 1 and depthOptions or colorOptions)
+    if not tex then
+      releaseTargets()
+      return false
+    end
+    targets[i] = tex
+  end
+  return true
+end
+
+-- Keep the same allocation while pieces move within a size bucket.
+local function crop(lo, hi, size)
+  local length = min(ceil(size / 4) * 4, ceil((hi - lo) / 128) * 128)
+  local start = max(0, min(floor(lo / 4), floor((size - length) / 4))) * 4
+  return start, length
+end
+
+local function drawMask(x, y)
+  gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
+  gl.Viewport(-x / 2, -y / 2, ceil(vsx / 2), ceil(vsy / 2))
+  gl.MatrixMode(GL.PROJECTION)
+  gl.LoadMatrix("projection")
+  gl.MatrixMode(GL.MODELVIEW)
+  gl.LoadMatrix("view")
+  for i = 1, count do
+    local fx = queue[i]
+    glColor(fx.r, fx.g, fx.b, fx.a * fx.fade)
+    glPushMatrix()
+    glUnitMultMatrix(fx.unit)
+    glUnitPieceMultMatrix(fx.unit, fx.piecenum)
+    glUnitPiece(fx.unit, fx.piecenum)
+    glPopMatrix()
   end
 end
 
-function UnitPieceLight.ViewResize(vsx, vsy)
-  gl.DeleteTexture(depthtex or 0)
-  gl.DeleteTextureFBO(offscreentex or 0)
-  gl.DeleteTextureFBO(blurtex or 0)
-
-  gl.DeleteTextureFBO(offscreen4 or 0)
-  gl.DeleteTextureFBO(blur4 or 0)
-
-  depthtex = gl.CreateTexture(vsx,vsy, {
-    border = false,
-    format = GL_DEPTH_COMPONENT24,
-    min_filter = GL.NEAREST,
-    mag_filter = GL.NEAREST,
-  })
-
-  offscreentex = gl.CreateTexture(math.ceil(vsx*0.5),math.ceil(vsy*0.5), {
-    border = false,
-    min_filter = GL.LINEAR,
-    mag_filter = GL.LINEAR,
-    wrap_s = GL.CLAMP_TO_BORDER,
-    wrap_t = GL.CLAMP_TO_BORDER,
-    fbo = true,
-  })
-
-  offscreen4 = gl.CreateTexture(math.ceil(vsx*0.25),math.ceil(vsy*0.25), {
-    border = false,
-    min_filter = GL.LINEAR,
-    mag_filter = GL.LINEAR,
-    wrap_s = GL.CLAMP_TO_BORDER,
-    wrap_t = GL.CLAMP_TO_BORDER,
-    fbo = true,
-  })
-
-  blurtex = gl.CreateTexture(math.ceil(vsx*0.5),math.ceil(vsy*0.5), {
-    border = false,
-    min_filter = GL.LINEAR,
-    mag_filter = GL.LINEAR,
-    wrap_s = GL.CLAMP_TO_BORDER,
-    wrap_t = GL.CLAMP_TO_BORDER,
-    fbo = true,
-  })
-
-  blur4 = gl.CreateTexture(math.ceil(vsx*0.25),math.ceil(vsy*0.25), {
-    border = false,
-    min_filter = GL.LINEAR,
-    mag_filter = GL.LINEAR,
-    wrap_s = GL.CLAMP_TO_BORDER,
-    wrap_t = GL.CLAMP_TO_BORDER,
-    fbo = true,
-  })
+local function blur(source, temp, w, h)
+  glTexture(source)
+  glUniform(texelStep, 1 / w, 0)
+  glRenderToTexture(temp, glTexRect, -1, 1, 1, -1)
+  glTexture(temp)
+  glUniform(texelStep, 0, 1 / h)
+  glRenderToTexture(source, glTexRect, -1, 1, 1, -1)
 end
 
+local function drawBatch()
+  local x, w = crop(left, right, vsx)
+  local y, h = crop(bottom, top, vsy)
+  if not ensureShaders() or not ensureTargets(w, h) then return end
+  lastDraw = spGetGameFrame()
+  local depth, half, halfTemp, quarter, quarterTemp = unpack(targets)
+  gl.DepthTest(false)
+  gl.DepthMask(false)
+  gl.AlphaTest(false)
+  gl.Blending(false)
+  gl.CopyToTexture(depth, 0, 0, x + vpx, y + vpy, min(w, vsx - x), min(h, vsy - y))
+  glTexture(depth)
+  glUseShader(maskShader)
+  glRenderToTexture(half, drawMask, x, y)
+  glUseShader(0)
+  glColor(1,1,1,1)
+  glTexture(half)
+  glRenderToTexture(quarter, glTexRect, -1, 1, 1, -1)
+  glUseShader(blurShader)
+  blur(half, halfTemp, w / 2, h / 2)
+  blur(quarter, quarterTemp, w / 4, h / 4)
+  glUseShader(0)
+
+  gl.Blending(GL.ONE, GL.ONE)
+  gl.MatrixMode(GL.PROJECTION)
+  glPushMatrix()
+  gl.LoadIdentity()
+  gl.MatrixMode(GL.MODELVIEW)
+  glPushMatrix()
+  gl.LoadIdentity()
+  local x1, y1 = 2*x/vsx - 1, 2*y/vsy - 1
+  local x2, y2 = 2*(x+w)/vsx - 1, 2*(y+h)/vsy - 1
+  glTexture(half)
+  glTexRect(x1, y2, x2, y1)
+  glTexture(quarter)
+  glTexRect(x1, y2, x2, y1)
+  glPopMatrix()
+  gl.MatrixMode(GL.PROJECTION)
+  glPopMatrix()
+  gl.MatrixMode(GL.MODELVIEW)
+  glTexture(false)
+end
+
+function UnitPieceLight.BeginDraw()
+  left, bottom, right, top = vsx, vsy, 0, 0
+end
+
+function UnitPieceLight:Draw()
+  local x, y = spWorldToScreenCoords(self.x, self.y, self.z)
+  -- Perspective magnifies the side of the sphere nearest the camera.
+  local offset = max(abs(x - vsx/2), abs(y - vsy/2))
+  local radius = self.near > 0 and ceil((self.focal*vsy + offset) * self.radius / self.near) or max(vsx,vsy)
+  radius = radius + padding
+  if x + radius <= 0 or y + radius <= 0 or x - radius >= vsx or y - radius >= vsy then return end
+  left, bottom = min(left, x-radius), min(bottom, y-radius)
+  right, top = max(right, x+radius), max(top, y+radius)
+  count = count + 1
+  queue[count] = self
+end
+
+function UnitPieceLight.EndDraw()
+  if count == 0 then return end
+  gl.PushAttrib()
+  drawBatch()
+  gl.PopAttrib()
+  for i = 1, count do queue[i] = nil end
+  count = 0
+end
 
 function UnitPieceLight:Visible()
-  local ux,uy,uz = Spring.GetUnitViewPosition(self.unit)
-  if not ux then
-    return false
+  if shaderFailed or self.a <= 0 or spIsUnitIcon(self.unit) or not GetUnitLosState(self.unit) then return false end
+  local x, y, z = spGetUnitPiecePosDir(self.unit, self.piecenum)
+  if not x then return false end
+  local cx, cy, cz = spGetCameraPosition()
+  local dx, dy, dz = x-cx, y-cy, z-cz
+  local focal = 0.5 / tan(rad(spGetCameraFOV()) * 0.5)
+  local distanceSq = dx*dx + dy*dy + dz*dz
+  if distanceSq * fadeStart * fadeStart >= focal * focal then return false end
+  if not spIsSphereInView(x, y, z, self.radius) then return false end
+  local t = min(1, (focal / sqrt(max(distanceSq, 1)) - fadeStart) / fadeWidth)
+  self.fade = t*t*(3 - 2*t)
+  self.x, self.y, self.z = x, y, z
+  local fx, fy, fz = spGetCameraDirection()
+  self.focal = focal
+  self.near = dx*fx + dy*fy + dz*fz - self.radius
+  return true
+end
+
+function UnitPieceLight:Update(frames)
+  if not spValidUnitID(self.unit) then
+    RemoveParticles(self.id)
+    return
   end
-
-  local pos = {0,0,0}
-  pos[1],pos[2],pos[3] = pos[1]+ux,pos[2]+uy,pos[3]+uz
-  local radius = 300 + Spring.GetUnitRadius(self.unit)
-  local losState = Spring.GetUnitLosState(self.unit, LocalAllyTeamID)
-
-  return (losState and losState.los)and(Spring.IsSphereInView(pos[1],pos[2],pos[3],radius))
-end
-
-function UnitPieceLight:Valid()
-  local ux = Spring.GetUnitViewPosition(self.unit)
-  if (ux) then
-    return true
-  else
-    return false
+  if targets and spGetGameFrame() - lastDraw > 30 then releaseTargets() end
+  if #self.colormap > 1 then
+    self.life = self.life + frames / self.clife
+    self.r, self.g, self.b, self.a = GetColor(self.colormap, self.life)
   end
 end
 
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
-
-function UnitPieceLight:CreateParticle()
-  self.clife     = self.life
-  self.life_incr = 1/self.life
-  self.life      = 0
-  self.dieGameFrame  = Spring.GetGameFrame() + self.clife
+function UnitPieceLight:ReInitialize()
+  self.life = 0
+  self.dieGameFrame = self.dieGameFrame + self.clife
+  self.r, self.g, self.b, self.a = GetColor(self.colormap, 0)
 end
 
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
+-- GetUnitPiecePosDir returns a vertex. Bound the full diagonal from that
+-- vertex, accounting for the model's inherited scale once at creation.
+local function pieceRadius(unit, piece, low, high)
+  local ax,ay,az,_, bx,by,bz,_, cx,cy,cz = Spring.GetUnitPieceMatrix(unit, piece)
+  local w, h, d = high[1]-low[1], high[2]-low[2], high[3]-low[3]
+  return sqrt(w*w*(ax*ax + ay*ay + az*az)
+            + h*h*(bx*bx + by*by + bz*bz)
+            + d*d*(cx*cx + cy*cy + cz*cz))
+end
 
-function UnitPieceLight.Create(Options)
-  local newObject = MergeTable(Options, UnitPieceLight.Default)
-  setmetatable(newObject,UnitPieceLight)  -- make handle lookup
-  newObject:CreateParticle()
-  return newObject
+function UnitPieceLight.Create(options)
+  local fx = setmetatable(MergeTable(options, UnitPieceLight.Default), UnitPieceLight)
+  if not fx.unit or fx.life <= 0 then return false end
+  local info = Spring.GetUnitPieceInfo(fx.unit, fx.piecenum)
+  if not info or info.isEmpty then return false end
+  fx.radius = fx.radius or pieceRadius(fx.unit, fx.piecenum, info.min, info.max)
+  fx.alwaysVisible = false
+  fx.clife, fx.life = fx.life, 0
+  fx.dieGameFrame = spGetGameFrame() + fx.clife
+  fx.r, fx.g, fx.b, fx.a = GetColor(fx.colormap, 0)
+  liveEffects = liveEffects + 1
+  return fx
 end
 
 function UnitPieceLight:Destroy()
+  liveEffects = liveEffects - 1
+  if liveEffects == 0 then releaseTargets() end
 end
-
------------------------------------------------------------------------------------------------------------------
------------------------------------------------------------------------------------------------------------------
 
 return UnitPieceLight

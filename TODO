@@ -8,6 +8,18 @@ bugs:
 
 features:
 
+Close-up UnitPieceLight events (deferred)
+- Airport: follow the circling plane's alternating SignalLightOn meshes.
+  Stop on Hide or departure. Keep these out of ground radiance.
+- Helion: anchor a small flash at the hidden Emitor position during the
+  12-frame interception beam. Use a sprite to avoid drawing the helper box.
+- Printer Dock: follow only the active WeldSpot on each working crane.
+- Spaceport: test restrained RocketFusionPlume bloom during ignition.
+- Evaluate geoengineering warning lights and police strobes last. Compare
+  cheap sprites for point lights and avoid duplicating existing lighting.
+- Check animated alignment, occlusion, LOS, night/rain and zoom transitions.
+  Profile simultaneous events before enabling them in normal play.
+
 Suspense and thrill ideas (deferred; do not implement yet):
 - Reveal intelligence in stages: unusual deliveries, suspected production,
   confirmed warhead, then last-known convoy position with sighting age.
