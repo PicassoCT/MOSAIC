@@ -26,6 +26,7 @@ local integerDefaults = {
 }
 
 function widget:Initialize()
+    if spGetConfigInt("MosaicStartupDefaults", 0) >= 1 then return end
     if spGetConfigInt(defaultsMarker, 0) >= defaultsVersion then return end
 
     -- Preserve existing preferences; only seed missing non-shadow settings.

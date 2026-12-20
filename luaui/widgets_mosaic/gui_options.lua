@@ -15,6 +15,7 @@ end
 --   function init
 ]]--
 
+local hasEngineDefaults = Spring.GetConfigInt("MosaicStartupDefaults", 0) >= 1
 local advSettings = false
 
 local initialized = false
@@ -291,6 +292,7 @@ end
 
 
 local function setEngineFont()
+	if hasEngineDefaults then return end
 	local relativesize = 0.75
 	--"fonts/FreeSansBold.otf"
 	Spring.SetConfigInt("SmallFontSize", fontfileSize*fontfileScale * relativesize)
@@ -854,12 +856,14 @@ function widget:Update(dt)
 	end
 	sec = sec + dt
 
-	Spring.SetConfigInt("MaxDynamicModelLights", 0)
+	if not hasEngineDefaults then
+		Spring.SetConfigInt("MaxDynamicModelLights", 0)
 
-	Spring.SetConfigInt("ROAM", 1)
-	Spring.SendCommands("mapmeshdrawer 2")
-	if tonumber(Spring.GetConfigInt("GroundDetail",1) or 1) < 100 then
-		Spring.SendCommands("GroundDetail "..100)
+		Spring.SetConfigInt("ROAM", 1)
+		Spring.SendCommands("mapmeshdrawer 2")
+		if tonumber(Spring.GetConfigInt("GroundDetail",1) or 1) < 100 then
+			Spring.SendCommands("GroundDetail "..100)
+		end
 	end
 	-- Setting basic map mesh rendering cause of performance tanking bug: https://springrts.com/mantis/view.php?id=6340
 	-- /mapmeshdrawer    (unsynced)  Switch map-mesh rendering modes: 0=GCM, 1=HLOD, 2=ROAM
@@ -3474,7 +3478,7 @@ function init()
 	end
 
 	-- reset tonemap defaults (only once)
-	if not resettedTonemapDefault then
+	if not hasEngineDefaults and not resettedTonemapDefault then
 		local optionID = getOptionByID('tonemapDefaults')
 		options[optionID].value = true
 		applyOptionValue(optionID)
@@ -3553,7 +3557,7 @@ function init()
 	end
 
 	-- fsaa is deprecated in 104.x
-	if tonumber(Spring.GetConfigInt("FSAALevel",0)) > 0 then
+	if not hasEngineDefaults and tonumber(Spring.GetConfigInt("FSAALevel",0)) > 0 then
 		local fsaa = tonumber(Spring.GetConfigInt("FSAALevel",0))
 		if fsaa > 8 then
 			fsaa = 8
@@ -3563,7 +3567,8 @@ function init()
 	end
 
 	-- remove engine particles if nano beams are enabled
-	if options[getOptionByID('nanoeffect')] and options[getOptionByID('nanoeffect')].value == 1 then
+	if not hasEngineDefaults
+		and options[getOptionByID('nanoeffect')] and options[getOptionByID('nanoeffect')].value == 1 then
 		Spring.SetConfigInt("MaxNanoParticles", 0)
 	end
 
@@ -3571,7 +3576,7 @@ function init()
 	loadAllWidgetData()
 
 	-- while we have set config-ints, that isnt enough to have these settings applied ingame
-	if savedConfig and Spring.GetGameFrame() == 0 then
+	if not hasEngineDefaults and savedConfig and Spring.GetGameFrame() == 0 then
 		for k, v in pairs(savedConfig) do
 			if getOptionByID(k) then
 				applyOptionValue(getOptionByID(k))
@@ -3958,9 +3963,10 @@ function widget:PlayerChanged(playerID)
 end
 
 
-function widget:Initialize()
-
-	widget:ViewResize()
+-- Legacy clients rely on LuaUI to seed settings. A profiled engine has
+-- resolved them before renderer startup, including any player overrides.
+local function applyLegacyStartupSettings()
+	if hasEngineDefaults then return end
 
 	Spring.SetConfigFloat("CamTimeFactor", 1)
 
@@ -4022,7 +4028,15 @@ function widget:Initialize()
 		--if Platform ~= nil and Platform.gpuVendor == 'Intel' then
 		--	Spring.SendCommands("Shadows 1 1000")
 		--end
+	end
+end
 
+function widget:Initialize()
+
+	widget:ViewResize()
+
+	applyLegacyStartupSettings()
+	if Spring.GetGameFrame() == 0 then
 		-- set custom user map sun position
 		if customMapSunPos[Game.mapName] and customMapSunPos[Game.mapName][1] then
 			Spring.SetSunDirection(customMapSunPos[Game.mapName][1],customMapSunPos[Game.mapName][2],customMapSunPos[Game.mapName][3])
@@ -4225,7 +4239,8 @@ function widget:SetConfigData(data)
 	if data.advSettings ~= nil then
 		advSettings = data.advSettings
 	end
-	if data.savedConfig ~= nil then
+	-- This snapshot can predate edits to the engine config or a profile switch.
+	if not hasEngineDefaults and data.savedConfig ~= nil then
 		savedConfig = data.savedConfig
 		for k, v in pairs(savedConfig) do
 			Spring.SetConfigFloat(v[1],v[2])

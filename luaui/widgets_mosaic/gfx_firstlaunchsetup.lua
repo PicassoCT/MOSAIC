@@ -31,7 +31,7 @@ function widget:SetConfigData(data)
 end
 
 function widget:Initialize()
-    if firstlaunchsetupDone == false then
+    if not firstlaunchsetupDone and Spring.GetConfigInt("MosaicStartupDefaults", 0) < 1 then
         if turnVsyncOff and tonumber(Spring.GetConfigInt("Vsync",1) or 1) == 1 then
             Spring.SendCommands("Vsync 0")
             Spring.SetConfigInt("Vsync",0)
