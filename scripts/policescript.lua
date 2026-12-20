@@ -9,7 +9,9 @@ local floor, max = math.floor, math.max
 local spGetGameFrame = Spring.GetGameFrame
 local center, Torso, BeatDown, Shield, Visor = piece("center", "Torso", "BeatDown", "Shield", "Visor")
 local UpLeg1, LowLeg1, UpLeg2, LowLeg2 = piece("UpLeg1", "LowLeg1", "UpLeg2", "LowLeg2")
-local UpArm1, UpArm2 = piece("UpArm1", "UpArm2")
+local UpArm1, UpArm2, LowArm2 = piece("UpArm1", "UpArm2", "LowArm2")
+local SIG_GAIT, SIG_STRIKE = 2, 4
+local striking = false
 local animations
 
 -- All police clips are rotations. Resolve the model's piece IDs once and
@@ -46,19 +48,22 @@ end
 local stance
 local extraLegTurns = false
 local function play(clip, speed, filter)
+    local idle = clip == animations.FULLBODY_STANDING_IDLE
+    local overridesLegs = not idle and clip ~= animations.FULLBODY_GUARD
     local scale = math.abs(1 / speed)
     local i = 1
     while i <= #clip do
         local frame = clip[i]
         local commands = frame.commands
-        if clip ~= animations.FULLBODY_STANDING_IDLE then
+        if overridesLegs then
             -- A strike or fall can change leg angles during a stride.
             stance = nil
             extraLegTurns = true
         end
+        local skipBaton = idle and striking
         for j = 1, #commands do
             local cmd = commands[j]
-            if not filter or not filter[cmd.p] then
+            if not (skipBaton and cmd.p == LowArm2) and not (filter and filter[cmd.p]) then
                 Turn(cmd.p, cmd.a, cmd.t, cmd.s * speed)
             end
         end
@@ -103,9 +108,19 @@ function script.StartMoving() requestMovement(true) end
 function script.StopMoving() requestMovement(false) end
 
 local speed = 2.5
-local legSpread, armSwing, armLift = rad(10), rad(60), rad(30)
+local legSpread = rad(10)
+-- The shield rides with the shoulder. Keep its travel much smaller than
+-- the free arm's so its lower edge stays clear of the leading knee.
+local function carryArms(side)
+    if striking then return end
+    Turn(UpArm1, y_axis, rad(-67 + 2*side), 0.3)
+    Turn(UpArm2, y_axis, rad(22 - 5*side), 0.75)
+    Turn(UpArm1, x_axis, rad(14 + side), 0.2)
+    Turn(UpArm2, x_axis, rad(-9*side), 1.25)
+end
 local function setStance(walking)
     if stance == walking then return end
+    if stance and not walking then carryArms(0) end
     stance = walking
     Turn(UpLeg2, z_axis, walking and -legSpread or 0, speed)
     Turn(UpLeg1, z_axis, walking and legSpread or 0, speed)
@@ -118,17 +133,14 @@ local function waitLeg(id, spread)
     if extraLegTurns or spread then WaitForTurn(id, z_axis) end
 end
 
-local function step(back, lowerBack, front, lowerFront, swing, lift, spread)
+local function step(back, lowerBack, front, lowerFront, side, spread)
     local backAngle = random(20,30)
     Turn(back, x_axis, rad(backAngle), speed)
     Turn(lowerBack, x_axis, rad(backAngle * 0.5), speed)
     local frontAngle = -random(35,45)
     Turn(front, x_axis, rad(frontAngle), speed)
     Turn(lowerFront, x_axis, rad(frontAngle * -0.5), speed)
-    Turn(UpArm1, y_axis, swing, speed)
-    Turn(UpArm2, y_axis, -swing, speed)
-    Turn(UpArm1, x_axis, lift, speed * 0.5)
-    Turn(UpArm2, x_axis, -lift, speed * 0.5)
+    carryArms(side)
 
     waitLeg(LowLeg1)
     waitLeg(LowLeg2)
@@ -138,14 +150,15 @@ local function step(back, lowerBack, front, lowerFront, swing, lift, spread)
 end
 
 local function moveAnimation()
+    SetSignalMask(SIG_GAIT)
     while true do
         if moving then
             Turn(Torso, x_axis, rad(12), speed)
             local spread = stance ~= true
             setStance(true)
-            step(UpLeg2, LowLeg2, UpLeg1, LowLeg1, armSwing, armLift, spread)
+            step(UpLeg2, LowLeg2, UpLeg1, LowLeg1, 1, spread)
             Turn(Torso, x_axis, rad(10), speed)
-            step(UpLeg1, LowLeg1, UpLeg2, LowLeg2, -armSwing, -armLift)
+            step(UpLeg1, LowLeg1, UpLeg2, LowLeg2, -1)
         else
             setStance(false)
             play(animations.FULLBODY_STANDING_IDLE, random(75,100) / 100)
@@ -168,6 +181,12 @@ function script.Create()
     hideT(model.faces)
     showOnePiece(model.faces, random(1,100))
     Hide(center)
+    -- One local bind correction. The model inherits all further motion
+    -- through the forearm, so no per-frame shield tracking is needed.
+    Move(Shield, x_axis, -0.447)
+    Move(Shield, z_axis, -4.036)
+    Move(Shield, y_axis, -9.054)
+    play(animations.FULLBODY_GUARD, 1)
     Show(Visor)
     Show(BeatDown)
     Show(Shield)
@@ -180,6 +199,7 @@ end
 function script.HitByWeapon(x, z, weaponDefID, damage) end
 
 function script.Killed(recentDamage, _)
+    Signal(SIG_GAIT + SIG_STRIKE + SIG_MOVEMENT)
     play(animations.FULLBODY_DEATH, 1)
     Sleep(100)
     return 1
@@ -192,7 +212,11 @@ function script.QueryWeapon1() return BeatDown end
 function script.AimWeapon1(Heading, pitch) return true end
 
 function script.FireWeapon1()
+    Signal(SIG_STRIKE)
+    SetSignalMask(SIG_STRIKE)
+    striking = true
     play(animations.FULLBODY_BEATDOWN, random(80,150) / 50)
+    striking = false
     return true
 end
 

@@ -5,7 +5,24 @@ deg_1 =  3.141592653589793 / 180.0
 x_axis = 1
 y_axis = 2
 z_axis = 3
+-- Arm angles here follow the DAE's X/Y/Z axes. The shield is rigidly
+-- mounted to LowArm1, with the grip inside Hand1 and the plate forward.
+local rad = math.rad
+local function pose(piece, axis, degrees, speed)
+    return {c='turn', p=piece, a=axis, t=rad(degrees), s=rad(speed or 0)}
+end
+
 return {
+    ['FULLBODY_GUARD'] = {{
+        time = 0,
+        commands = {
+            pose('UpArm1', x_axis, 14), pose('UpArm1', y_axis, 6), pose('UpArm1', z_axis, -67),
+            pose('LowArm1', x_axis, -11.66), pose('LowArm1', y_axis, -58.15), pose('LowArm1', z_axis, -58.4),
+            pose('Shield', x_axis, -53.75), pose('Shield', y_axis, 148.38), pose('Shield', z_axis, -130.87),
+            pose('UpArm2', x_axis, 0), pose('UpArm2', y_axis, -55), pose('UpArm2', z_axis, 22),
+            pose('LowArm2', x_axis, -30), pose('LowArm2', y_axis, -28), pose('LowArm2', z_axis, 37),
+        },
+    }},
     ['FULLBODY_DEATH']= {
     {
         ['time'] = 0,
@@ -43,7 +60,8 @@ return {
             {['c']='turn',['p']='Head', ['a']=x_axis, ['t']=0.387804, ['s']=3.155921},
             {['c']='turn',['p']='Head', ['a']=y_axis, ['t']=0.003698, ['s']=0.028803},
             {['c']='turn',['p']='Head', ['a']=z_axis, ['t']=-0.003352, ['s']=0.029487},
-            {['c']='turn',['p']='UpArm2', ['a']=x_axis, ['t']=0.211000, ['s']=0.155574},
+            -- Keep the baton outside the plate as the shoulder rolls back.
+            pose('UpArm2', x_axis, 0, 60),
             {['c']='turn',['p']='UpArm2', ['a']=y_axis, ['t']=-0.983943, ['s']=0.753804},
             {['c']='turn',['p']='UpArm2', ['a']=z_axis, ['t']=0.548507, ['s']=4.545901},
         }
@@ -173,17 +191,17 @@ return {
     {
         ['time'] = 2,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=0.057004, ['s']=0.213765},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=0.002734, ['s']=0.010251},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=0.034924, ['s']=0.130964},
+            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=rad(-30) + (0.057004), ['s']=0.213765},
+            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=rad(-28) + (0.002734), ['s']=0.010251},
+            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=rad(37) + (0.034924), ['s']=0.130964},
         }
     },
     {
         ['time'] = 10,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=-0.084346, ['s']=0.471167},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=-0.001300, ['s']=0.013444},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=-0.051606, ['s']=0.288432},
+            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=rad(-30) + (-0.084346), ['s']=0.471167},
+            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=rad(-28) + (-0.001300), ['s']=0.013444},
+            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=rad(37) + (-0.051606), ['s']=0.288432},
         }
     },
     {
@@ -205,9 +223,9 @@ return {
     {
         ['time'] = 19,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=0.000000, ['s']=0.253039},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=0.000000, ['s']=0.003899},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=0.000000, ['s']=0.154818},
+            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=rad(-30) + (0.000000), ['s']=0.253039},
+            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=rad(-28) + (0.000000), ['s']=0.003899},
+            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=rad(37) + (0.000000), ['s']=0.154818},
         }
     },
     {
@@ -230,21 +248,14 @@ return {
     {
         ['time'] = 1,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm1', ['a']=x_axis, ['t']=-0.531758, ['s']=0.155725},
-            {['c']='turn',['p']='LowArm1', ['a']=y_axis, ['t']=-0.136589, ['s']=0.177930},
-            {['c']='turn',['p']='LowArm1', ['a']=z_axis, ['t']=-0.957350, ['s']=0.267133},
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=-0.362974, ['s']=0.683181},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=0.233530, ['s']=0.410793},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=1.137502, ['s']=2.116408},
+            pose('UpArm1', x_axis, 15, 14), pose('UpArm1', y_axis, 7, 14), pose('UpArm1', z_axis, -66, 14),
+            pose('LowArm1', x_axis, -12, 14), pose('LowArm1', y_axis, -58, 14), pose('LowArm1', z_axis, -58, 14),
+            pose('UpArm2', x_axis, -18, 90), pose('UpArm2', y_axis, -49, 90), pose('UpArm2', z_axis, 32, 90),
+            pose('LowArm2', x_axis, -29, 90), pose('LowArm2', y_axis, -32, 90), pose('LowArm2', z_axis, 58, 90),
+            pose('Hand2', z_axis, 12, 90),
             {['c']='turn',['p']='LowLeg2', ['a']=x_axis, ['t']=0.035307, ['s']=0.396932},
             {['c']='turn',['p']='Torso', ['a']=y_axis, ['t']=-0.000000, ['s']=0.000000},
             {['c']='turn',['p']='Torso', ['a']=z_axis, ['t']=-0.240853, ['s']=0.425035},
-            {['c']='turn',['p']='UpArm1', ['a']=x_axis, ['t']=0.004277, ['s']=0.007547},
-            {['c']='turn',['p']='UpArm1', ['a']=y_axis, ['t']=1.144923, ['s']=0.024882},
-            {['c']='turn',['p']='UpArm1', ['a']=z_axis, ['t']=-0.245481, ['s']=0.433202},
-            {['c']='turn',['p']='UpArm2', ['a']=x_axis, ['t']=0.795521, ['s']=0.018884},
-            {['c']='turn',['p']='UpArm2', ['a']=y_axis, ['t']=-1.061116, ['s']=0.008097},
-            {['c']='turn',['p']='UpArm2', ['a']=z_axis, ['t']=-0.727684, ['s']=0.016505},
             {['c']='turn',['p']='UpLeg1', ['a']=x_axis, ['t']=0.126251, ['s']=0.001318},
             {['c']='turn',['p']='UpLeg1', ['a']=y_axis, ['t']=0.011998, ['s']=0.012412},
             {['c']='turn',['p']='UpLeg1', ['a']=z_axis, ['t']=0.211659, ['s']=0.218958},
@@ -254,21 +265,16 @@ return {
     {
         ['time'] = 18,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=-0.333492, ['s']=0.073706},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=0.441990, ['s']=0.521152},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=2.066217, ['s']=2.321788},
+            pose('UpArm1', x_axis, 13, 14), pose('UpArm1', y_axis, 5, 14), pose('UpArm1', z_axis, -69, 14),
+            pose('UpArm2', x_axis, -8, 170), pose('UpArm2', y_axis, -49, 170), pose('UpArm2', z_axis, 37, 170),
+            pose('LowArm2', x_axis, -29, 170), pose('LowArm2', y_axis, -33, 170), pose('LowArm2', z_axis, 34, 170),
+            pose('Hand2', z_axis, -38, 170),
             {['c']='turn',['p']='LowLeg2', ['a']=x_axis, ['t']=0.121509, ['s']=0.099464},
             {['c']='turn',['p']='LowLeg2', ['a']=y_axis, ['t']=0.015497, ['s']=0.017881},
             {['c']='turn',['p']='LowLeg2', ['a']=z_axis, ['t']=-0.021131, ['s']=0.024382},
             {['c']='turn',['p']='Torso', ['a']=x_axis, ['t']=0.057052, ['s']=0.000000},
             {['c']='turn',['p']='Torso', ['a']=y_axis, ['t']=0.000000, ['s']=0.000000},
             {['c']='turn',['p']='Torso', ['a']=z_axis, ['t']=0.288296, ['s']=0.721567},
-            {['c']='turn',['p']='UpArm1', ['a']=x_axis, ['t']=0.019003, ['s']=0.036815},
-            {['c']='turn',['p']='UpArm1', ['a']=y_axis, ['t']=1.129608, ['s']=0.038287},
-            {['c']='turn',['p']='UpArm1', ['a']=z_axis, ['t']=-0.522326, ['s']=0.692112},
-            {['c']='turn',['p']='UpArm2', ['a']=x_axis, ['t']=-1.105160, ['s']=4.751702},
-            {['c']='turn',['p']='UpArm2', ['a']=y_axis, ['t']=-0.871084, ['s']=0.475080},
-            {['c']='turn',['p']='UpArm2', ['a']=z_axis, ['t']=1.096722, ['s']=4.561016},
             {['c']='turn',['p']='UpBody', ['a']=x_axis, ['t']=0.004831, ['s']=0.010936},
             {['c']='turn',['p']='UpBody', ['a']=y_axis, ['t']=-0.022987, ['s']=0.039442},
             {['c']='turn',['p']='UpBody', ['a']=z_axis, ['t']=-0.414305, ['s']=0.719280},
@@ -280,23 +286,16 @@ return {
     {
         ['time'] = 24,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm1', ['a']=x_axis, ['t']=-0.192444, ['s']=0.636213},
-            {['c']='turn',['p']='LowArm1', ['a']=y_axis, ['t']=0.241066, ['s']=0.708102},
-            {['c']='turn',['p']='LowArm1', ['a']=z_axis, ['t']=-0.088518, ['s']=1.629060},
+            pose('LowArm1', x_axis, -11, 14), pose('LowArm1', y_axis, -59, 14), pose('LowArm1', z_axis, -59, 14),
         }
     },
     {
         ['time'] = 30,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=-0.862758, ['s']=1.587798},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=-0.093706, ['s']=1.607089},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=0.005833, ['s']=6.181154},
-            {['c']='turn',['p']='UpArm1', ['a']=x_axis, ['t']=-0.000000, ['s']=0.020360},
-            {['c']='turn',['p']='UpArm1', ['a']=y_axis, ['t']=1.159023, ['s']=0.031515},
-            {['c']='turn',['p']='UpArm1', ['a']=z_axis, ['t']=-0.000000, ['s']=0.559635},
-            {['c']='turn',['p']='UpArm2', ['a']=x_axis, ['t']=-0.341449, ['s']=2.291132},
-            {['c']='turn',['p']='UpArm2', ['a']=y_axis, ['t']=-0.783937, ['s']=0.261441},
-            {['c']='turn',['p']='UpArm2', ['a']=z_axis, ['t']=0.552561, ['s']=1.632486},
+            pose('UpArm1', x_axis, 14, 14), pose('UpArm1', y_axis, 6, 14), pose('UpArm1', z_axis, -67, 14),
+            pose('UpArm2', x_axis, 6, 97), pose('UpArm2', y_axis, -54, 97), pose('UpArm2', z_axis, 28, 97),
+            pose('LowArm2', x_axis, -30, 97), pose('LowArm2', y_axis, -32, 97), pose('LowArm2', z_axis, 20, 97),
+            pose('Hand2', z_axis, -61, 97),
             {['c']='turn',['p']='UpBody', ['a']=x_axis, ['t']=0.204742, ['s']=0.599732},
             {['c']='turn',['p']='UpBody', ['a']=y_axis, ['t']=-0.067215, ['s']=0.132683},
             {['c']='turn',['p']='UpBody', ['a']=z_axis, ['t']=0.237645, ['s']=1.955849},
@@ -311,17 +310,12 @@ return {
     {
         ['time'] = 40,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm1', ['a']=x_axis, ['t']=-0.412368, ['s']=0.347249},
-            {['c']='turn',['p']='LowArm1', ['a']=y_axis, ['t']=-0.273001, ['s']=0.811685},
-            {['c']='turn',['p']='LowArm1', ['a']=z_axis, ['t']=-1.162153, ['s']=1.695212},
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=-0.869332, ['s']=0.039445},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=0.034457, ['s']=0.768979},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=0.086870, ['s']=0.486223},
+            pose('UpArm2', x_axis, 0, 90), pose('UpArm2', y_axis, -55, 90), pose('UpArm2', z_axis, 22, 90),
+            pose('LowArm1', x_axis, -11.66, 14), pose('LowArm1', y_axis, -58.15, 14), pose('LowArm1', z_axis, -58.4, 14),
+            pose('LowArm2', x_axis, -31, 90), pose('LowArm2', y_axis, -28, 90), pose('LowArm2', z_axis, 22, 90),
+            pose('Hand2', z_axis, -35, 90),
             {['c']='turn',['p']='Torso', ['a']=x_axis, ['t']=0.000000, ['s']=0.095087},
             {['c']='turn',['p']='Torso', ['a']=z_axis, ['t']=0.000000, ['s']=0.480494},
-            {['c']='turn',['p']='UpArm2', ['a']=x_axis, ['t']=0.784820, ['s']=1.778320},
-            {['c']='turn',['p']='UpArm2', ['a']=y_axis, ['t']=-1.065704, ['s']=0.444895},
-            {['c']='turn',['p']='UpArm2', ['a']=z_axis, ['t']=-0.718331, ['s']=2.006671},
             {['c']='turn',['p']='UpBody', ['a']=x_axis, ['t']=0.000000, ['s']=0.267055},
             {['c']='turn',['p']='UpBody', ['a']=y_axis, ['t']=0.000000, ['s']=0.087672},
             {['c']='turn',['p']='UpBody', ['a']=z_axis, ['t']=0.000000, ['s']=0.309971},
@@ -345,9 +339,8 @@ return {
     {
         ['time'] = 45,
         ['commands'] = {
-            {['c']='turn',['p']='LowArm2', ['a']=x_axis, ['t']=0.024162, ['s']=1.914629},
-            {['c']='turn',['p']='LowArm2', ['a']=y_axis, ['t']=0.000747, ['s']=0.072237},
-            {['c']='turn',['p']='LowArm2', ['a']=z_axis, ['t']=-0.061796, ['s']=0.318569},
+            pose('LowArm2', x_axis, -30, 100), pose('LowArm2', y_axis, -28, 100), pose('LowArm2', z_axis, 37, 100),
+            pose('Hand2', z_axis, 0, 100),
         }
     },
     {
