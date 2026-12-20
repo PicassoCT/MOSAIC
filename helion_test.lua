@@ -107,9 +107,13 @@ local pieces={};for node in xml:gmatch('<node%s+([^>]+)>') do
 end
 local turns,threads,signals={}, {}, {}
 local scriptFrame=0
+local emitterHidden=false
 local env=setmetatable({script={},unitID=10,x_axis=1,y_axis=2,z_axis=3,COB={YARD_OPEN=1,INBUILDSTANCE=2},
  piece=function(name) return assert(pieces[name],name..' missing from model') end,
- Hide=function() error('visible authored geometry was hidden') end,
+ Hide=function(name)
+  assert(name=='Emitor','visible Helion geometry was hidden: '..name)
+  emitterHidden=true
+ end,
  Turn=function(p,axis,angle,speed) turns[p..':'..axis]={angle,speed} end,
  WaitForTurn=function() coroutine.yield('turn') end,
  SetSignalMask=function(mask) signals[coroutine.running()]=mask end,
@@ -121,6 +125,7 @@ local env=setmetatable({script={},unitID=10,x_axis=1,y_axis=2,z_axis=3,COB={YARD
  GetUnitVectors=function() return {0,0,1},{0,1,0},{-1,0,0} end,
  SetUnitNanoPieces=function(_,t) assert(t[1]=='BuildingBase') end}}, {__index=_G})
 setfenv(assert(loadfile('scripts/helionscript.lua')),env)();env.script.Create()
+assert(emitterHidden,'beam origin helper was visible after creation')
 assert(#threads==0 and env.script.QueryBuildInfo()=='BuildingBase')
 assert(not env.AimHelion(100,300,800),'closed cupola fired')
 assert(#threads==1 and turns['CamHead1:3'] and turns['CamSwivel1:1'])
@@ -131,7 +136,7 @@ local oldHeading=turns['CamHead1:3'][1];scriptFrame=3;env.AimHelion(-500,400,700
 assert(turns['CamHead1:3'][1]~=oldHeading and #threads==1,'tracking failed or spawned duplicate threads')
 scriptFrame=100;for i=1,3 do assert(coroutine.resume(threads[1])) end;assert(turns['CupolaPetal01:1'][1]==0,'idle cupola did not close')
 assert(not env.AimHelion(100,300,800));assert(#threads==2,'closing was not interrupted by new launch')
-print('PASS: authored pieces, visible base, no idle threads, petal-before-fire gate, sensor tracking and interrupted closing')
+print('PASS: hidden beam origin, visible base, no idle threads, petal-before-fire gate, sensor tracking and interrupted closing')
 
 -- Execute actual launch and crash coroutines with signal cancellation and rules
 -- persistence. Game APIs are substituted; trajectory and scripts are unchanged.
