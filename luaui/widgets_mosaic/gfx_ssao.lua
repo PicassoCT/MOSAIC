@@ -254,6 +254,14 @@ function widget:ViewResize()
 end
 
 function widget:Initialize()
+	-- A valid output FBO does not imply that Recoil populated its input
+	-- textures. Sampling missing G-buffers can project stale silhouettes.
+	if not LuaShader.isDeferredShadingEnabled or not LuaShader.GetAdvShadingActive() then
+		Spring.Echo("SSAO: deferred terrain and model shading unavailable, skipping ambient occlusion")
+		widgetHandler:RemoveWidget(self)
+		return
+	end
+
 	WG['ssao'] = {}
 	WG['ssao'].getPreset = function()
 		return preset
@@ -279,11 +287,6 @@ function widget:Initialize()
 		widget:Shutdown()
 		widget:Initialize()
 	end
-	local canContinue = LuaShader.isDeferredShadingEnabled and LuaShader.GetAdvShadingActive()
-	if not canContinue then
-		Spring.Echo(string.format("Error in [%s] widget: %s", wiName, "Deferred shading is not enabled or advanced shading is not active"))
-	end
-
 	firstTime = true
 	vsx, vsy, vpx, vpy = Spring.GetViewGeometry()
 
