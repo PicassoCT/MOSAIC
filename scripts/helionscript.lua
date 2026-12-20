@@ -1,6 +1,7 @@
 local buildingBase = piece('BuildingBase')
 local turret = piece('Turret')
 local laser = piece('HelionLaser')
+local emitter = piece('Emitor')
 local petals = {
     {piece('CupolaPetal01'), 1.210549, -1.570796, 1.210549},
     {piece('CupolaPetal02'), 0.369707, 1.570796, -0.369707},
@@ -98,7 +99,7 @@ function AimHelion(x, y, z)
 end
 
 function script.Create()
-    -- Base, laser and Emitor are authored visible geometry, not helper cubes.
+    Hide(emitter) -- The interception controller still reads its beam origin.
     Spring.SetUnitNanoPieces(unitID, {buildingBase})
     SetUnitValue(COB.YARD_OPEN, 1)
     SetUnitValue(COB.INBUILDSTANCE, 1)
