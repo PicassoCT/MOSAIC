@@ -74,7 +74,7 @@ function crisisModeWatcher()
 			Show(Gate)
             Show(Wire)
             
-            addToShowTable(showSeveral(BodyGuards))
+            -- Crisis guards are temporary. Keep the normal visibility list intact.
             showT(BodyGuards)
             if statue then WTurn(statue, x_axis, math.rad(110), 25) end
 			while GG.GlobalGameState ~= "normal" do
