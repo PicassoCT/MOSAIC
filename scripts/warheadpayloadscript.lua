@@ -8,6 +8,8 @@ local defuseCapableUnitTypes = getDefusalCapableTypeTable(UnitDefs)
 local GameConfig = getGameConfig()
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local publicRevealProgress = 0.8
 
 local TruckTypeTable = getCultureUnitModelTypes(GameConfig.game.culture, "truck", UnitDefs)
 local LoadableTruckTypeTable = getLoadAbleTruckTypes(UnitDefs, GameConfig.game.culture)
@@ -187,7 +189,7 @@ end
 
 --Explode on Impact
 function script.HitByWeapon(x, z, weaponDefID, damage) 
-    local hp, maxHp, _, _, buildProgress = Spring.GetUnitHealth(unitID)
+    local hp, maxHp, _, _, buildProgress = spGetUnitHealth(unitID)
     -- Construction health is below maximum health; it does not mean an
     -- unfinished warhead is armed or damaged enough to detonate.
     if not hp or not maxHp or not buildProgress or buildProgress < 1 then
@@ -222,23 +224,30 @@ end
 RepairDefuseRod = piece"RepairDefuseRod"
 HereBeDragons = piece"HereBeDragons"
 
+-- Until the final fifth of production, only normal scouting gives the payload away.
+local function revealPayload()
+    while true do
+        local _, _, _, _, progress = spGetUnitHealth(unitID)
+        if not progress then return end
+        if progress >= publicRevealProgress then break end
+        Sleep(250)
+    end
+
+    Spring.SetUnitAlwaysVisible(unitID, true)
+    if GG.MaterialEconomy then
+        GG.MaterialEconomy.RevealUnit(unitDefID, spGetUnitTeam(unitID))
+    end
+    StartThread(PlaySoundByUnitDefID, unitDefID, "sounds/icons/warhead_created.ogg", 1, 500, 2)
+end
+
 function script.Create()
-    -- generatepiecesTableAndArrayCode(unitID)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
     showTypeDependantWarhead()
-    Spring.SetUnitAlwaysVisible(unitID, true)
-    if GG.MaterialEconomy then GG.MaterialEconomy.RevealUnit(unitDefID,myTeamID) end
-    showTypeDependantWarhead()
-    -- Spring.MoveCtrl.Enable(unitID,true)
-    -- x,y,z =Spring.GetUnitPosition(unitID)
-    -- Spring.MoveCtrl.SetPosition(unitID, x,y+500,z)
-     StartThread(defuseStateMachine)
-     hideT(TablesOfPiecesGroups["ProgressBars"])
-     hideT(TablesOfPiecesGroups["BaseRotor"])
-     StartThread(PlaySoundByUnitDefID, unitDefID,
-                            "sounds/icons/warhead_created.ogg", 1,
-                            500, 2)
-     if boolIsAITeam then StartThread(moveAItoLauncher) end
+    StartThread(revealPayload)
+    StartThread(defuseStateMachine)
+    hideT(TablesOfPiecesGroups["ProgressBars"])
+    hideT(TablesOfPiecesGroups["BaseRotor"])
+    if boolIsAITeam then StartThread(moveAItoLauncher) end
 end
 
 local realRadii = {}
@@ -388,13 +397,11 @@ defuseStatesMachine = {
 
 					if #Enemies > 0 then
 						StartThread(showDefusalIcon)
-						Spring.SetUnitAlwaysVisible(unitID, true)
 						return "defuse_in_progress", persPack
 					end
 	
 					if #Allies > 0 and persPack.defuseTimeMs < GameConfig.military.warheads.defusalTimeMs then
 						StartThread(showRepairIcon)
-						Spring.SetUnitAlwaysVisible(unitID, true)
 						return "repair_in_progress", persPack
 					end
 
@@ -417,13 +424,11 @@ defuseStatesMachine = {
 						
 						if #Allies > 0 then
 							StartThread(showRepairIcon)
-							Spring.SetUnitAlwaysVisible(unitID, true)
 							return "repair_in_progress", persPack
 						end
 
 						if #Enemies == 0 then
 							StartThread(showDamagedIcon)
-							Spring.SetUnitAlwaysVisible(unitID, true)
 							return "kaputt", persPack
 						end
 					
@@ -492,8 +497,6 @@ defuseStatesMachine = {
   
 }
 
-
---Reveal Productionplace, Propagandaplus
 
 function defuseStateMachine()
 	if not GG.WarHeadState then GG.WarHeadState = {} end
