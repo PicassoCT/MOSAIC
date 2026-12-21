@@ -100,20 +100,65 @@ GG.GlobalGameState='normal';standoff=1;gadget:GameFrame(6)
 assert(params[1].material_income_factor==2 and params[2].material_income_factor==0)
 standoff=0;gadget:GameFrame(7);check(10,100)
 
-include,StartThread,Hide,hideT,showTypeDependent=noop,noop,noop,noop,noop
+include,Hide,hideT,showTypeDependent=noop,noop,noop,noop
 getDefusalCapableTypeTable,getCultureUnitModelTypes,getLoadAbleTruckTypes=empty,empty,empty
 getChemTrailInfluencedTypes,getAutomationPayloadDisabledType,getAutomationPayloadDestroyedType=empty,empty,empty
 isTeamAITeam, getPieceTableByNameGroups=noop,empty
 function piece(name) return name end
-function getGameConfig() return {game={culture='test'}} end
-for _,name in ipairs({'biopayload','physicspayload','potemkinpayload','informationpayload'}) do
+function getGameConfig() return {game={culture='test'},military={warheads={defusalTimeMs=45000}}} end
+local progress,worker,sounds
+function Spring.GetUnitHealth(id)
+    if units[id] then return 100,5000,0,0,progress end
+end
+function PlaySoundByUnitDefID(def,path)
+    assert(def==unitDefID and path=='sounds/icons/warhead_created.ogg')
+    sounds=sounds+1
+end
+Sleep=coroutine.yield
+function StartThread(fn,...)
+    if fn==defuseStateMachine or fn==showDefusalIcon or fn==showRepairIcon then return end
+    if fn==PlaySoundByUnitDefID then return fn(...) end
+    worker=coroutine.create(fn)
+    assert(coroutine.resume(worker,...))
+end
+local function createPayload(name,initial)
     reset()
+    progress,worker,sounds=initial,nil,0
     unitID,unitDefID,script=25,UnitDefNames[name].id,{}
     add(unitID,unitDefID,2)
     dofile('scripts/warheadpayloadscript.lua')
     script.Create()
+end
+for _,name in ipairs({'biopayload','physicspayload','potemkinpayload','informationpayload'}) do
+    createPayload(name,0)
     gadget:GameFrame(2)
-    assert(units[25].visible and params[4].military_material_multiplier==1)
+    assert(not units[25].visible and sounds==0)
+    check(10,140)
+    progress=0.7999
+    for i=1,5 do assert(coroutine.resume(worker)) end
+    getOperatorsNearby=function() return {},{42} end
+    assert(defuseStatesMachine.dormant('dormant',0,{})=='defuse_in_progress')
+    getOperatorsNearby=function() return {42},{} end
+    assert(defuseStatesMachine.defuse_in_progress('defuse_in_progress',0,{})=='repair_in_progress')
+    gadget:UnitEnteredLos(25,2,0,unitDefID)
+    gadget:GameFrame(3)
+    assert(not units[25].visible and sounds==0 and params[4].military_material_multiplier==1.4)
+    check(10,100)
+    progress=0.8
+    assert(coroutine.resume(worker))
+    gadget:GameFrame(4)
+    assert(units[25].visible and sounds==1 and params[4].military_material_multiplier==1)
+    assert(coroutine.status(worker)=='dead')
     check(10,100);check(12,3000)
 end
+createPayload('physicspayload',0.5)
+units[25]=nil
+assert(coroutine.resume(worker))
+assert(coroutine.status(worker)=='dead' and sounds==0)
+createPayload('physicspayload',0.5)
+progress=1
+assert(coroutine.resume(worker))
+assert(units[25].visible and sounds==1)
+createPayload('physicspayload',1)
+assert(units[25].visible and sounds==1)
 print('PASS Protagon military prices, launcher LOS, alliance privacy, public warheads, Helion, transfers, reload, supply and trade')
