@@ -38,6 +38,7 @@ UnitDefs={}
 local units={[11]={x=120,z=80},[22]={x=240,z=80},[99]={x=999,z=999}}
 local params,rules,tips={},{},{}
 Spring={GetUnitPosition=function(id) local p=units[id];if p then return p.x,0,p.z end end,
+    GetGroundHeight=function() return 32 end,
     GetUnitRulesParam=function(id,k) return (params[id] or {})[k] end,
     SetUnitRulesParam=function(id,k,v) params[id]=params[id] or {};params[id][k]=v end,
     GetGameRulesParam=function(k) return rules[k] end,
@@ -48,6 +49,7 @@ Spring={GetUnitPosition=function(id) local p=units[id];if p then return p.x,0,p.
 VFS={MAP=1,FileExists=function() return true end,
     Include=function(p)
         if p=='scripts/lib_city_roads.lua' then return roads end
+        if p=='scripts/lib_regional_roads.lua' then return dofile(p) end
         if p=='luaui/widgets_mosaic/include/city_road_mesh.lua' then
             return {build=function(n) visualBuilds=visualBuilds+1;return roadMesh.build(n) end}
         end
@@ -135,7 +137,6 @@ gl={CreateList=function(fn) created=created+1;fn();return created end,
     DepthTest=noop,DepthMask=noop,PolygonOffset=noop,Blending=noop,
     GetViewSizes=function() return 1000,1000 end,GetTextWidth=function(s) return #s*0.5 end,
     Text=function() labels=labels+1 end}
-Spring.GetGroundHeight=function() return 32 end
 Spring.IsSphereInView=function() return true end
 Spring.WorldToScreenCoords=function() return 500,500,0.5 end
 dofile('luaui/widgets_mosaic/gui_city_roads.lua')
@@ -149,5 +150,39 @@ widget:DrawWorld();assert(called==4 and alpha>0 and alpha<0.06,'Zoom fade is not
 widget:DrawScreen();assert(labels==1,'Overlapping road labels were not culled')
 rules.city_roads_revision=2;widget:Update(1);assert(created==4 and deleted==2 and visualBuilds==2)
 widget:Shutdown();assert(deleted==4,'Road mesh leaked on widget shutdown')
+-- Real plot spacing on a map without authored roads. Check the caller's
+-- clearance as well as the inferred geometry.
+Game.mapSizeX,Game.mapSizeZ=4096,4096
+GG={GameConfig=GG.GameConfig,BuildingTable={},CitySpawnComplete=true}
+units,params,rules={},{},{}
+local function lot(x,z)
+    local id=#units+1
+    units[id]={x=x*281,z=z*281}
+    GG.BuildingTable[id]=units[id]
+end
+for z=3,7 do for x=3,9 do lot(x,z) end end
+lot(13,5)
+HouseDescriptor=function() return 'House' end
+gadget:Initialize()
+local function distance(x,z)
+    local nearest=GG.CityAddressService.NearestRoad(x*281,z*281)
+    return nearest and math.sqrt(nearest.distance) or math.huge
+end
+for z=4,6 do for x=4,8 do
+    assert(distance(x+0.5,z)<40 and distance(x,z+0.5)<40,'Street missing between adjacent plots')
+    assert(distance(x,z)>96,'Street crossed the centre of a plot')
+end end
+assert(distance(13,5)>400,'Isolated house acquired a ring road')
+-- A second town should be connected by the synced service, without
+-- requiring the caller to explicitly enable the optional pure Lua hook.
+Game.mapSizeX=10240
+GG={GameConfig=GG.GameConfig,BuildingTable={},CitySpawnComplete=true}
+units,params,rules={},{},{}
+for _,offset in ipairs({0,21}) do
+    for z=3,7 do for x=3,9 do lot(x+offset,z) end end
+end
+gadget:Initialize()
+local crossing=GG.CityAddressService.NearestRoad(16*281,5*281)
+assert(crossing and crossing.road.id:find('^region/'),'Missing regional generation in gadget')
 math.random=realRandom
 print('PASS: deterministic city roads, connected street IDs, OSM addresses, plot rebuilds, tooltips and overlay lifecycle')
