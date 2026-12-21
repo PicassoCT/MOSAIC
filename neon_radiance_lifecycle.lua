@@ -238,7 +238,7 @@ env.Spring.GetUnitPieceInfo=function()return {min={-30,0,-40},max={30,400,40}}en
 env.gl.CreateFBO=function() return 'window-fbo' end
 env.gl.IsValidFBO=function() return true end
 env.gl.CreateList=function() return 'window-points' end
-env.gl.ActiveFBO=function(_,fn) fn() end
+env.gl.ActiveFBO=function(_,fn,...) fn(...) end
 env.Spring.GetGroundHeight=function()return 0 end
 env.gl.ReadPixels=function(_,__,w,h)
  local p={}
@@ -272,13 +272,29 @@ assert(not captureUniforms.taperAmount,'removed taper still executed')
 -- Real blocker changes still rebuild the field, retaining its last completed
 -- presentation until the replacement is ready.
 env.Spring.GetUnitBasePosition=function()return 500,0,500 end
+env.Spring.TraceScreenRay=function()return "ground",{512,0,512} end
+env.Spring.GetCameraPosition=function()return 512,900,512 end
+env.widget:Update(0.21);env.widget:DrawWorldPreUnit()
+local patch=assert(env.WG.GetRainRadiance().detail)
+local maskDraws,renderTarget=0,env.gl.RenderToTexture
+env.gl.RenderToTexture=function(target,...)
+ if target==patch.occupancy then maskDraws=maskDraws+1 end
+ return renderTarget(target,...)
+end
+for i=1,20 do
+ globals.ReceiveBuildingShadowColumnsRemove(900+i)
+ env.widget:Update(0.21);env.widget:DrawWorldPreUnit()
+end
+assert(maskDraws==0,'ordinary unit deaths or lighting refreshes redrew static buildings')
 local function finishChangedBlockers()
+ local initial=maskDraws
  env.widget:Update(0.21);env.widget:DrawWorldPreUnit();env.widget:DrawWorld()
  assert(captureUniforms.windowGain[1]>0,'changed blocker blanked the published window field')
  for i=1,16 do env.widget:DrawWorldPreUnit() end
  env.widget:Update(0.21);env.widget:DrawWorldPreUnit();env.widget:DrawWorld()
  assert(captureUniforms.windowGain[1]==1,'window bake failed to recover after a real blocker change')
  assert(windowCaptures==windowCount,'blocker update recaptured static facade geometry')
+ assert(maskDraws==initial+1,'each building change must update the local mask exactly once')
 end
 local function addBlocker()
  globals.ReceiveBuildingShadowColumnsBegin(98,7,16,128)
@@ -291,6 +307,8 @@ globals.ReceiveBuildingShadowColumnsRemove(98);finishChangedBlockers()
 addBlocker()
 globals.ReceiveBuildingShadowColumnsBegin(98,7,16,128)
 globals.ReceiveBuildingShadowColumnsEnd(98);finishChangedBlockers()
+env.gl.RenderToTexture=renderTarget
+env.Spring.GetCameraPosition,env.Spring.TraceScreenRay=nil,nil
 -- Fog explicitly requests an on-demand envelope; ground radiance alone is never enough.
 local fogAPI=assert(env.WG.GetMosaicFogRadiance)
 env.Spring.GetUnitDefDimensions=function() return {minx=-30,maxx=30,minz=-40,maxz=40,miny=-8,maxy=392} end
@@ -393,10 +411,10 @@ print('PASS: scene buffer reuse, depth fallback, viewport, memory cap, failure r
 -- Camera-local domain stability, one-time allocations and coarse input routing.
 do
  local allocated,deleted,solves,captures=0,{},0,{}
- local zoom=1000
+ local zoom,x,z,layer,revision=1000,2560,2048,2,1
  local localEnv=setmetatable({Game={mapSizeX=8192,mapSizeZ=4096},GL={},
-  Spring={Echo=function() end,TraceScreenRay=function() return "ground",{2560,0,2048} end,
-   GetCameraPosition=function() return 2560,zoom,2048 end},
+  Spring={Echo=function() end,TraceScreenRay=function() return "ground",{x,0,z} end,
+   GetCameraPosition=function() return x,zoom,z end},
   gl={GetViewSizes=function() return 1280,720 end,
    CreateTexture=function(w,h) allocated=allocated+1;return "capture"..allocated end,
    DeleteTexture=function(id) assert(not deleted[id]);deleted[id]=true end,
@@ -407,7 +425,7 @@ do
     return {unitTexture="fine",Shutdown=function() deleted.solver=true end,
      Draw=function(_,e,o,intensity,lo,hi,sceneOnly,domain,ce,co)
       solves=solves+1;assert(domain.span==1024 or domain.span==2048)
-      assert(ce=="coarse-emission" and co=="coarse-occupancy" and lo==128 and hi==256)
+      assert(ce=="coarse-emission" and co=="coarse-occupancy" and lo==(layer-1)*128 and hi==layer*128)
      end}
    end
   end}},{__index=_G})
@@ -422,13 +440,32 @@ do
  assert(edge.x+edge.span<=8192 and edge.z+edge.span<=4096)
  local detail=module.New()
  local function capture(layer,domain) captures[#captures+1]=layer end
- local function refresh() detail:Refresh(2,"coarse-emission","coarse-occupancy",capture,capture) end
+ local function refresh() detail:Refresh(layer,"coarse-emission","coarse-occupancy",capture,capture,revision) end
  refresh();assert(detail.ready and allocated==2 and solves==1)
  assert(captures[1]==2 and captures[2]==1)
  refresh();assert(allocated==2 and solves==2)
- zoom=4000;refresh();assert(not detail.ready and solves==2)
- zoom=1000;refresh();assert(detail.ready and allocated==2)
+ assert(#captures==3 and captures[3]==layer,'stationary lights must refresh without redrawing buildings')
+ local function expectMask(dirty)
+  local n=#captures
+  refresh()
+  assert(captures[n+1]==layer and #captures==n+(dirty and 2 or 1))
+  if dirty then assert(captures[n+2]==layer-1) end
+ end
+ x,z=2563,2050;expectMask(false)
+ x=2568;expectMask(true)
+ z=2056;expectMask(true)
+ layer=3;expectMask(true)
+ revision=revision+1;expectMask(true);expectMask(false)
+ zoom=1800;expectMask(true)
+ zoom=1500;expectMask(false)
+ local oldSolves=solves
+ zoom=4000;refresh();assert(not detail.ready and solves==oldSolves)
+ revision=revision+1;zoom=1800;expectMask(true)
+ zoom=1000;expectMask(true);assert(detail.ready and allocated==2)
  detail.enabled=false;refresh();assert(not detail.ready)
+ revision=revision+1;detail.enabled=true;expectMask(true)
  detail:Shutdown();detail:Shutdown();assert(deleted.solver and deleted.capture1 and deleted.capture2)
+ assert(not detail.occupancyDomain)
+ expectMask(true);assert(allocated==4);detail:Shutdown()
 end
 print('PASS: local patch snapping, zoom hysteresis, map-edge bounds, scene-band capture, reuse and cleanup')
