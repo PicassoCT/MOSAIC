@@ -172,6 +172,102 @@ local function setup()
     return w
 end
 
+-- A succession of takeovers adds triggers, never changes which team receives
+-- the network. Reuse the same two IDs to catch stale references to dead hubs.
+do
+    local normal=setup()
+    normal:add(40,10,3,1800,1000)
+    normal:add(41,3,3,1810,1000,40)
+    assert(GG.Counterintelligence.Register(40,1))
+    normal:tick(15)
+    local ordinaryIcon=GG.DoubleAgents[40]
+    local desc=normal.units[ordinaryIcon].descs[CMD_ACTIVATE_NETWORK]
+    normal.failTeam=1
+    normal:issue(ordinaryIcon,CMD_ACTIVATE_NETWORK)
+    local retry=normal.messages[#normal.messages].text
+    local chain=setup()
+    local root=10
+    assert(GG.Counterintelligence.Register(root,2))
+    chain:tick(15)
+    local original=GG.DoubleAgents[root]
+    eq(chain.units[original].team,2,'first icon sets permanent allegiance')
+    for step=1,127 do
+        local handler=chain.units[root].team
+        local id=root==10 and 40 or 10
+        local team=({3,2,1})[(step-1)%3+1]
+        chain:add(id,2,team,1800,1000)
+        local carry=GG.Counterintelligence.BeginOverbuild(root)
+        chain:kill(root)
+        GG.Counterintelligence.EndOverbuild(root,handler,carry,id)
+        chain:tick(15)
+        eq(chain:count(5),math.min(step+1,3),'one trigger per distinct handler')
+        eq(chain:find(5,2),original,'original icon must never blink out')
+        assert(chain:find(5,handler),'new handler gets a trigger')
+        root=id
+    end
+    -- Different teams now own the hub (3), the trigger (1) and the loyalty (2).
+    local trigger=chain:find(5,1)
+    eq(chain.units[trigger].team,1)
+    GG.Counterintelligence.BeginMorph(root);chain:kill(root)
+    chain:add(root,10,3,1800,1000);GG.Counterintelligence.EndMorph(root,root)
+    chain:add(41,3,3,1810,1000,root)
+    chain:tick(15)
+    local chainDesc=chain.units[trigger].descs[CMD_ACTIVATE_NETWORK]
+    eq(chainDesc.name,desc.name,'same activation button')
+    eq(chainDesc.tooltip,desc.tooltip,'tooltip must not betray the true allegiance')
+    eq(chain.units[original].descs[CMD_ACTIVATE_NETWORK].tooltip,desc.tooltip,'old and new triggers agree')
+    chain.failTeam=2
+    chain:issue(trigger,CMD_ACTIVATE_NETWORK)
+    eq(chain.messages[#chain.messages].team,1,'retry message goes to button holder')
+    eq(chain.messages[#chain.messages].text,retry,'same retry message')
+    assert(chain.units[trigger] and chain.units[root] and chain.units[41])
+    chain.failTeam=nil
+    chain:issue(trigger,CMD_ACTIVATE_NETWORK)
+    assert(chain:find(10,2,1800) and chain:find(3,2,1810),'first team receives hub and production')
+    eq(chain:count(5),0,'activation consumes trigger')
+    assert(not chain.ci:AllowCommand(original,5,2,CMD_ACTIVATE_NETWORK,{},{}),'stale same-frame trigger rejected')
+end
+do
+    local w=setup()
+    assert(GG.Counterintelligence.Register(10,2));w:tick(15)
+    local first=GG.DoubleAgents[10]
+    local carry=GG.Counterintelligence.BeginOverbuild(10)
+    GG.Counterintelligence.EndOverbuild(10,1,carry)
+    assert(GG.DoubleAgents[10]==first and w.units[first],'failed displacement lost original trigger')
+    w:add(40,2,3,2000,1000)
+    carry=GG.Counterintelligence.BeginOverbuild(10)
+    w:kill(10);GG.Counterintelligence.EndOverbuild(10,1,carry,40);w:tick(15)
+    local second=w:find(5,1)
+    assert(second and w.units[first] and w:count(5)==2)
+    w:kill(second);w:tick(15)
+    second=w:find(5,1)
+    assert(second and w.units[first] and w:count(5)==2,'recreate only the missing icon')
+    w:issue(first,CMD_ACTIVATE_NETWORK)
+    assert(w:find(2,2,2000) and w:count(5)==0,'first handler must retain a working trigger')
+    assert(not w.ci:AllowCommand(second,5,1,CMD_ACTIVATE_NETWORK,{},{}))
+end
+do
+    local w=setup()
+    assert(GG.Counterintelligence.Register(10,2));w:tick(15)
+    w:add(40,2,3)
+    local carry=GG.Counterintelligence.BeginOverbuild(10)
+    w:kill(10);GG.Counterintelligence.EndOverbuild(10,1,carry,40);w:tick(15)
+    assert(w:count(5)==2)
+    w:kill(40);w:tick(15)
+    eq(w:count(5),0,'ordinary destruction cleans all linked icons')
+end
+do
+    local loop=setup()
+    assert(GG.Counterintelligence.Register(10,2))
+    loop:add(40,2,2)
+    local carry=GG.Counterintelligence.BeginOverbuild(10)
+    loop:kill(10)
+    GG.Counterintelligence.EndOverbuild(10,1,carry,40)
+    loop:add(41,3,2,1020,1000,40);loop:tick(15)
+    loop:issue(GG.DoubleAgents[40],CMD_ACTIVATE_NETWORK)
+    assert(loop.units[40] and loop.units[41] and loop:count(5)==0,'return to first team leaves units intact')
+end
+print('PASS: unbounded sleeper loyalty, changing handlers, same-ID morph, cap retry and return to origin')
 local w=setup()
 assert(GG.Counterintelligence.Register(10,2));w:tick(15)
 eq(w:count(5),1,'one icon for the whole existing network')
