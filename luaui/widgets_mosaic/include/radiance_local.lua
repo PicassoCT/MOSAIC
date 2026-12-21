@@ -17,6 +17,7 @@ function M.New()
     function self:Shutdown()
         self.ready=false
         self.texture,self.sourceTexture,self.domain=nil,nil,nil
+        self.occupancyDomain,self.occupancyLayer,self.occupancyRevision=nil,nil,nil
         if self.solver then self.solver:Shutdown();self.solver=nil end
         if self.captureFBO then gl.DeleteFBO(self.captureFBO);self.captureFBO=nil end
         for _,key in ipairs({"emission","occupancy","anchors"}) do
@@ -72,7 +73,7 @@ function M.New()
         end
         return true
     end
-    function self:Refresh(layer,coarseEmission,coarseOccupancy,captureEmission,captureOccupancy)
+    function self:Refresh(layer,coarseEmission,coarseOccupancy,captureEmission,captureOccupancy,buildingRevision)
         self.ready=false
         self.sourceTexture=nil
         local domain=self:CameraDomain()
@@ -82,7 +83,14 @@ function M.New()
         else
             gl.RenderToTexture(self.emission,captureEmission,layer,domain)
         end
-        gl.RenderToTexture(self.occupancy,captureOccupancy,layer-1,domain)
+        -- The building mask is static within a snapped camera patch. Emission
+        -- and the lighting solve still run every refresh for moving lights.
+        local cached=self.occupancyDomain
+        if not cached or cached.x~=domain.x or cached.z~=domain.z or cached.span~=domain.span
+            or self.occupancyLayer~=layer or self.occupancyRevision~=buildingRevision then
+            gl.RenderToTexture(self.occupancy,captureOccupancy,layer-1,domain)
+            self.occupancyDomain,self.occupancyLayer,self.occupancyRevision=domain,layer,buildingRevision
+        end
         self.solver:Draw(self.emission,self.occupancy,1,(layer-1)*128,layer*128,
             false,domain,coarseEmission,coarseOccupancy,self.anchors)
         if self.solver.ready==false then self.domain=nil;return end

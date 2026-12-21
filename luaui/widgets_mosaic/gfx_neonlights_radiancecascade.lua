@@ -39,6 +39,7 @@ local occlusionTex = {}
 local occlusionBuildings = {}
 local pendingBuildingColumns = {}
 local occlusionDirty = true
+local occlusionRevision = 0
 local occlusionBuildingCount = 0
 local directLightTex
 local unoccludedTex, firstHitTex
@@ -314,6 +315,9 @@ local function rebuildOcclusionAtlas()
         end)
     end
 
+    -- Local lighting may be disabled or zoomed out during this rebuild.
+    -- Keep its invalidation until the next local capture.
+    occlusionRevision = occlusionRevision + 1
     occlusionDirty = false
 end
 
@@ -1021,7 +1025,7 @@ function widget:DrawWorldPreUnit()
             (sceneLayer-1)*bandHeight,sceneLayer*bandHeight,true)
         sceneRadiance = propagation.sceneTexture
         if localDetail then
-            refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer)
+            refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer,occlusionRevision)
         end
     end
     gl.RenderToTexture(topDownTex, drawNeonPieces, propagationLayer)
@@ -1032,7 +1036,7 @@ function widget:DrawWorldPreUnit()
             if sceneLayer == propagationLayer then
                 sceneRadiance = propagation.unitTexture
                 if localDetail then
-                    refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer)
+                    refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer,occlusionRevision)
                 end
             end
             sceneReady = true
