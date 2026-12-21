@@ -615,6 +615,24 @@ do
     w.add(81,'protagonsafehouse',2,700,500);w.tick(2)
     local attack=assert(w.has(20,30));eq(attack.params[1],80,'assassination target')
 end
+-- The first tactical update has no finished terrain survey. An inlet
+-- should still receive a dry waypoint followed by the real mission target.
+do
+    local w=world('antagon');w.metal=0;w.energy=0
+    w.height=function(x,z) return x>950 and x<1250 and z<800 and -30 or 10 end
+    w.add(30,'operativeasset',1,500,500);w.add(80,'operativeinvestigator',2,1700,500)
+    w.tick(2)
+    local moves={}
+    for _,o in ipairs(w.orders) do if o.id==30 and o.cmd==10 then moves[#moves+1]=o end end
+    assert(#moves==2 and moves[1].params[3]>800,'No landward approach to exposed operative')
+    eq(moves[1].options,0);eq(moves[2].options,w.cmd.OPT_SHIFT)
+    eq(moves[2].params[1],1700);eq(moves[2].params[3],500)
+    local count=#w.orders
+    w.tick(92)
+    for i=count+1,#w.orders do
+        assert(w.orders[i].id~=30 or w.orders[i].cmd~=10,'Repeated tactics cleared coastal route')
+    end
+end
 -- Air-defence vehicles never receive ineffective ground attack orders.
 do
     local w=world('protagon');w.metal=0;w.energy=0

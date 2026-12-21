@@ -45,6 +45,24 @@ local route
 for _=1,50 do route=terrain.Routes(left);if route then break end;terrain.Update() end
 assert(route and terrain.RouteDistance(route,right)>right.x-left.x+400,'bridge detour must count')
 assert(terrain.RouteDistance(route,isolated)==nil,'no invented path over water')
+do
+    local coast=loadIn('luarules/gadgets/prometheus/operative_coast.lua',e)(terrain)
+    local def={id=7,speed=66}
+    local via=assert(coast.Plan(10,def,right,left,300),'Missed dry bridge approach')
+    assert(#via>0 and #via<=8)
+    local x,z=right.x,right.z
+    for i=1,#via+1 do
+        local p=via[i] or {left.x,10,left.z}
+        for n=1,100 do
+            assert(ground(x+(p[1]-x)*n/100,z+(p[3]-z)*n/100),'Bridge route crossed water')
+        end
+        x,z=p[1],p[3]
+    end
+    assert(coast.Cost(def,left,isolated,100^2)==(100+60*66)^2)
+    assert(coast.Cost(def,left,right,100^2)==100^2)
+    assert(not coast.Plan(10,def,left,isolated,390),'Invented land access to island')
+    assert(not coast.Plan(10,def,left,{x=left.x-128,z=left.z},480),'Dry move was rerouted')
+end
 local planner=loadIn('luarules/gadgets/prometheus/expansion.lua',e)(1,0,terrain,policy)
 planner.CaptureStarts()
 assert(#planner.enemyStarts==1 and planner.enemyStarts[1].team==2,'exclude Gaia and allied starts')
