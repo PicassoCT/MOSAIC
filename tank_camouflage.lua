@@ -117,6 +117,12 @@ end
 Spring.GetViewGeometry = function() return vw, vh, ox, oy end
 Spring.GetGameFrame = function() return 60 end
 Spring.GetFrameTimeOffset = function() return 0 end
+-- Mock Recoil's two shadow bits, including a unit with one already off.
+local masks={[10]=255,[11]=239,[12]=253}
+math.bit_and=function(a,b) assert(b==48); return a%64-a%16 end
+math.bit_or=function(a,b) assert(a%64==a%16); return a+b end
+Spring.GetUnitEngineDrawMask=function(id) return masks[id] end
+Spring.SetUnitEngineDrawMask=function(id,mask) masks[id]=mask end
 Spring.Echo = noop
 gl = {
     CreateShader = function() return 1 end, GetUniformLocation = function(_, key) return key end,
@@ -134,7 +140,20 @@ gl = {
     UnitMultMatrix = noop, UnitPieceMultMatrix = noop,
 }
 dofile("luarules/gadgets/gfx_tank_camouflage.lua"); gadget:Initialize()
-local function render() gadget:DrawWorldPreUnit(); gadget:DrawWorld(); assert(matrices == 0 and attributes == 0) end
+local function render()
+    gadget:DrawGenesis()
+    if not los and not fullView or dead or cloaked or noDraw or build<1 then
+        assert(masks[10]==255 and masks[11]==239 and masks[12]==253,'ineligible unit lost its shadow')
+    else
+        for _,id in ipairs(visible) do
+            assert(masks[id]==(id==12 and 205 or 207),'camouflage cast a shadow or changed other draw bits')
+        end
+    end
+    gadget:DrawWorldPreUnit()
+    assert(masks[10]==255 and masks[11]==239 and masks[12]==253,'draw mask not restored')
+    gadget:DrawWorld()
+    assert(matrices == 0 and attributes == 0)
+end
 los = false; render(); assert(copies == 0 and alloc == 0 and draws == 0, "LOS leak")
 los = true; cloaked = true; render(); assert(copies == 0)
 cloaked = false; noDraw = true; render(); assert(copies == 0)
@@ -145,7 +164,7 @@ visible = {10, 11}; render(); assert(copies == 1 and alloc == 1 and draws == 4)
 assert(copyArgs[4] == ox and copyArgs[5] == oy and viewport[1] == ox and viewport[2] == oy)
 gadget:DrawWorld(); assert(draws == 4, "stale capture reused")
 render(); assert(alloc == 1 and copies == 2)
-gadget:DrawWorldPreUnit(); los = false; gadget:DrawWorld(); assert(draws == 8, "LOS recheck missing")
+gadget:DrawGenesis(); gadget:DrawWorldPreUnit(); los = false; gadget:DrawWorld(); assert(draws == 8, "LOS recheck missing")
 fullView = true; render(); assert(draws == 12)
 vw = 800; vh = 600; gadget:ViewResize(); render(); assert(alloc == 2 and deleted == 1)
 -- Mixed tanks/outpost share one terrain copy; only the netting is overdrawn.
@@ -156,7 +175,11 @@ visible={12};beforeDraws=draws;render();assert(draws==beforeDraws+1)
 cloaked=true;beforeCopies=copies;render();assert(copies==beforeCopies,'hidden outpost leaked through net shader')
 cloaked=false;los=false;render();assert(copies==beforeCopies,'outpost outside LOS drew camouflage')
 los=true
-gadget:Shutdown(); assert(deleted == 2)
+gadget:DrawGenesis();assert(masks[12]==205)
+masks[12]=201 -- another renderer disabled reflection, and the world pass was skipped
+visible={};gadget:DrawGenesis();assert(masks[12]==249,'skipped frame clobbered reflection mask')
+visible={12};masks[12]=253;gadget:DrawGenesis()
+gadget:Shutdown(); assert(deleted == 2 and masks[12]==253)
 -- A failed allocation removes the effect without hiding any engine mesh.
 gl.CreateTexture = function() return nil end
 gadget:Initialize(); render(); assert(deleted == 2)
