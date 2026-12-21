@@ -277,11 +277,21 @@ function drawInfo()
   local fontSize = (height*vsy * 0.11) * (1-((1-ui_scale)*0.5))
   local contentPadding = (height*vsy * 0.075) * (1-((1-ui_scale)*0.5))
   local contentWidth = backgroundRect[3]-backgroundRect[1]-contentPadding-contentPadding
-  font:Begin()
-  local text, numLines = font:WrapText(currentTooltip, contentWidth*(loadedFontSize/fontSize))
+  local source = currentTooltip
   if SelectedUnitsCount > 0 then
-    text = "Selected units: "..SelectedUnitsCount.."\n" .. text
+    source = "Selected units: "..SelectedUnitsCount.."\n" .. source
   end
+  -- Keep long titles and their orders inside the existing panel. Rewrap only
+  -- on overflow, when rebuilding the display list, and keep the hitbox fixed.
+  local contentHeight = backgroundRect[4]-backgroundRect[2]-2*contentPadding
+  local text, numLines = font:WrapText(source, contentWidth*(loadedFontSize/fontSize))
+  local lineHeight = font.lineheight
+  if numLines*lineHeight*fontSize > contentHeight then
+    fontSize = math.sqrt(fontSize*contentHeight/(numLines*lineHeight))
+    text, numLines = font:WrapText(source, contentWidth*(loadedFontSize/fontSize))
+    fontSize = math.min(fontSize, contentHeight/(numLines*lineHeight))
+  end
+  font:Begin()
   font:Print(text, backgroundRect[1]+contentPadding, backgroundRect[4]-contentPadding-(fontSize*0.8), fontSize, "o")
   font:End()
 end

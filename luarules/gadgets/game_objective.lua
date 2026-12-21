@@ -51,6 +51,7 @@ local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitTooltip = Spring.GetUnitTooltip
 local spSetUnitAlwaysVisible = Spring.SetUnitAlwaysVisible
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spSetUnitTooltip = Spring.SetUnitTooltip
@@ -92,8 +93,17 @@ local restoration = VFS.Include('luarules/gadgets/include/objective_restoration.
 local function describe(record, dead)
     local defender = record.boolProProtagon and "Protagon" or "Antagon"
     local attacker = record.boolProProtagon and "Antagon" or "Protagon"
-    local name = UnitDefs[record.defID].humanName or UnitDefs[record.defID].name
-    local label=name .. (dead and " <Destroyed objective> " or " <Objective> ")
+    local def = UnitDefs[record.defID]
+    local name = def.humanName or def.name
+    -- Unit scripts run first and can supply a generated title. A destroyed
+    -- site's marker has its own tooltip, so always use the original name there.
+    local title = not dead and spGetUnitTooltip(record.uid)
+    if title and title ~= "" and title ~= name and title ~= name .. " - " .. (def.tooltip or "") then
+        name = title:gsub("%s+$", "") .. "\n"
+    else
+        name = name .. " "
+    end
+    local label=name .. (dead and "<Destroyed objective> " or "<Objective> ")
         .. defender .. " must defend / " .. attacker .. (dead and " must bring units to rebuild" or " must destroy")
     if dead then
         local cfg=config.restoration
