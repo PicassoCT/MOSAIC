@@ -178,6 +178,7 @@ cases['team-platter']=function()
     local env={widget={},WG={},Spring=S,UnitDefNames=names,UnitDefs={[1]={canFly=true},[2]={canFly=true}},
         GL={},gl=setmetatable({DrawListAtUnit=function(id,_,_,radius) draws[#draws+1]={id,radius} end},{__index=function() return noop end}),
         ipairs=function(t) if t==selected then scans=scans+1 end;return ipairs(t) end}
+    env.VFS={Include=function(path,scope) return setfenv(assert(loadfile(path)),scope)() end}
     loadEnv('luaui/widgets_mosaic/gui_team_platter.lua',env)
     env.widget:DrawWorldPreUnit()
     assert(env.WG.UnitSelectedBy[42]==8 and not env.WG.UnitSelectedBy[7],'selection attribution used a team ID')

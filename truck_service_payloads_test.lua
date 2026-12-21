@@ -310,7 +310,14 @@ check('team platters remain on carriers and skip old and new payload bodies',fun
     local carrier=#defs+1; defs[carrier]={name='truck_arab6',customParams={}}
     local splitHouse=#defs+1; defs[splitHouse]={name='house_asian_split_1_2',customParams={house_asian_base='house_asian0'}}
     local units={service,carrier,splitHouse,names.truckpayload.id,names.truckpayloadrefugee.id}
+    local houses={'house_arab0','house_western0','house_asian0','house_asian1','house_asian2','house_asian3','house_asian4'}
+    for _,name in ipairs(houses) do
+        local id=names[name] and names[name].id or #defs+1
+        defs[id]={name=name,customParams={}}
+        units[#units+1]=id
+    end
     local env=environment({widget={},WG={},UnitDefs=defs,UnitDefNames=names,
+        VFS={Include=loadEnv},
         GL={LINE_LOOP=1,TRIANGLE_FAN=2},gl=setmetatable({},{__index=function() return noop end}),
         Spring={
             GetGaiaTeamID=function() return 0 end,
@@ -331,6 +338,7 @@ check('team platters remain on carriers and skip old and new payload bodies',fun
     assert(dimensions[carrier]==1)
     assert(not dimensions[service] and not dimensions[splitHouse])
     assert(not dimensions[names.truckpayload.id] and not dimensions[names.truckpayloadrefugee.id])
+    for id in pairs(dimensions) do assert(id==carrier,defs[id].name..' received a Gaia platter') end
 end)
 
 print('PASS: civilian service payload regression suite')
