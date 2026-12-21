@@ -59,3 +59,36 @@ end
 ray.Shutdown();ice.Shutdown()
 assert(not next(effects) and not ray.Start(7) and not ice.Start(8))
 print('PASS: collector beam and four cold downdrafts with real registration checks')
+
+-- Scramjets use the same visible VTOL envelope on descent and liftoff.
+-- These hull bounds are from the normalized airport export; the old export's
+-- 67.082005-unit mesh at 0.491558072 scale gives the same world wingspan.
+Spring.GetUnitPieceMap=function() return {Jet=1,Nozzle=2,Pad=3,OtherNozzle=4} end
+Spring.GetUnitPieceInfo=function()
+    return {min={-16.4412305668,-29.3626728468,-8.69326938},
+        max={16.5334714288,44.4781967178,5.70938406}}
+end
+Spring.GetUnitPieceMatrix=function() return 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1 end
+local scramjet=dofile('scripts/lib_airport_scramjet_flames.lua')(14)
+local slot='airport-scramjet-1'
+assert(scramjet.Start(1,2,1,false))
+local liftoff=effects[slot]
+assert(liftoff.length==480 and liftoff.width==60,'established liftoff envelope changed')
+assert(scramjet.StartLanding(1,2,1,3,0.0254))
+local landing=effects[slot]
+assert(landing.length==liftoff.length and landing.width==liftoff.width,
+    'landing flame must remain as visible as the liftoff flame')
+assert(landing.mode=='landing' and landing.padPiece==3 and landing.strands==4)
+assert(landing.padLocal[3]==-260*0.0254 and landing.padLocal[4]==1100*0.0254)
+assert(landing.directionSpace=='world' and landing.direction[2]==-1)
+assert(landing.drawInIcon and not landing.distanceCulling and landing.curl==0.65)
+assert(scramjet.StartLanding(2,4,1,3,1))
+scramjet.Stop(1)
+assert(not effects[slot] and effects['airport-scramjet-2'],'touchdown stopped another aircraft')
+assert(scramjet.StartLanding(1,2,1,3,0.0254))
+assert(scramjet.Start(1,2,1,true)) -- An unsafe landing changes into a go-around.
+assert(effects[slot].mode=='smoke' and effects[slot].directionPiece==1)
+assert(effects[slot].length==900 and effects[slot].width==54)
+scramjet.Shutdown()
+assert(not next(effects) and not scramjet.StartLanding(1,2,1,3,0.0254))
+print('PASS: scramjet landing/liftoff parity, pad contact, independent slots, go-around and cleanup')

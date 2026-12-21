@@ -10,13 +10,15 @@ for _,spec in ipairs(scripts) do
  local killed=assert(source:match('(function script.Killed%([^\n]*\n.-\nend)'))
  local hit=assert(source:match('(function script.HitByWeapon%([^\n]*\n.-\nend)'))
  for _,choice in ipairs({1,8}) do
-  local physical,authored,signal,mask,released,smoke=0,0,nil,nil,0,0
+  local physical,authored,signal,mask,released,smoke,retracted=0,0,nil,nil,0,0,0
   local env=setmetatable({
    script={},boolInClosedCombat=true,unitID=77,civilianID=88,
    SIG_ANIM=spec[2]==4152 and 4096 or 512,
    SIG_UP=spec[2]==4152 and 16 or 128,
    SIG_LOW=spec[2]==4152 and 32 or 256,
    SIG_STOP=spec[2]==4152 and 8 or 64,
+   SIG_ROOFTOP_ANIMATION=2048,
+   retractGrapplingHook=function()retracted=retracted+1 end,
    boolHasPonyTail=true,
    math=setmetatable({random=function()return choice end},{__index=math}),
    doesUnitExistAlive=function()return true end,
@@ -43,6 +45,7 @@ for _,spec in ipairs(scripts) do
   assert(env.script.Killed(300,200)==1)
   assert(mask==0 and signal==spec[2],'wrong body animation signal mask')
   assert(env.bodyDying and not env.boolInClosedCombat)
+  assert(retracted==(spec[1]:find('assetscript',1,true) and 1 or 0),'death left grapple animation visible')
   assert(physical==(choice==8 and 1 or 0) and authored==(choice==1 and 1 or 0))
   if spec[1]:find('Investigator',1,true) then assert(smoke==1)
   else assert(released==1) end

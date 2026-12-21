@@ -113,3 +113,9 @@ print('PASS scanner: three-event cycling/wrap/eviction, stable active cycle, tim
 radio('bomber',970,310);tick(315);pause();expect(970)
 assert(widget:GetTooltip():find('Bomber charging',1,true),'bomber charge missing from scanner UI')
 print('PASS bomber charge scanner label and incident navigation')
+
+radio('swimming',980,320);tick(325);pause();expect(980)
+widget:DrawScreen()
+assert(texts[#texts]:find('Figure entered water to swim',1,true),'swimming report missing from scanner')
+tick(600);pause();expect(980)
+print('PASS swimming scanner label and fixed incident location')

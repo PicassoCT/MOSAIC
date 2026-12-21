@@ -21,6 +21,8 @@ local function world(destination)
             return unpack(point)
         end,
         GetGaiaTeamID=function()return 0 end,
+        GetUnitTeam=function()return 0 end,
+        GetUnitRulesParam=function()return nil end,
         GetTeamUnitsByDefs=function(team,defs)
             assert(team==0 and defs[1]==99);local r={};for id in pairs(w.planes)do r[#r+1]=id end;return r
         end,
@@ -68,6 +70,15 @@ do
     assert(w.destroyed[spawned.id] and w.disabled[spawned.id]);assert(w.env.GG.VTOLCounter==0)
 end
 -- No self-destination / center fallback when another pad does not exist.
+do
+    local w=world(true)
+    w.env.GG.VTOLPadReservations={['2:20']=999}
+    local t=w.start();w.resume(t,30)
+    assert(#w.spawned==0,'civilian flight selected a police-reserved landing pad')
+    w.env.GG.VTOLPadReservations['2:20']=nil
+    for i=1,30 do w.resume(t);if #w.spawned>0 then break end end
+    assert(#w.spawned==1,'releasing the police reservation did not restore civilian traffic')
+end
 do
     local w=world(false);local t=w.start();w.resume(t,30)
     assert(#w.spawned==0 and #w.commands==0)

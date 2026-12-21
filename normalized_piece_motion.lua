@@ -155,6 +155,7 @@ local assetSource=scriptFile:read('*a')
 scriptFile:close()
 for _,scale in ipairs({1,0.0254}) do
     local depth=-20
+    local swimRules={}
     local env=setmetatable({
         translationScale=scale, x_axis=1,y_axis=2,z_axis=3,unitID=1,center=11,
         Spring={GetUnitPieceMap=function()return {center=11}end,
@@ -164,9 +165,11 @@ for _,scale in ipairs({1,0.0254}) do
         constructSkeleton=function()return {[11]={0,10*scale,0}}end,
         Show=noop,Hide=noop,hideT=noop,WaitForMove=noop,Move=record,WMove=record,RopeTable={21,22,23},
     },{__index=_G})
+    env.Spring.GetUnitRulesParam=function(_,key)return swimRules[key]end
+    env.Spring.SetUnitRulesParam=function(_,key,value)swimRules[key]=value end
     local translation={p='center',a=2,c='move',t=-390.881045,s=420.848571}
     env.Animations={clip={{commands={translation}}}}
-    for _,name in ipairs({'setupAnimation','rooftopGrappleAnimation'}) do
+    for _,name in ipairs({'setupAnimation','retractGrapplingHook','rooftopGrappleAnimation'}) do
         setfenv(assert(loadstring(assert(assetSource:match('(function '..name..'%(%).-\nend)')))),env)()
     end
     env.setupAnimation()

@@ -111,3 +111,48 @@ assert(radio.police_scanner_kind=='bomber' and radio.police_scanner_frame==5610,
     'bomber charge must publish immediately, before a lethal shot can replace the report')
 assert(radio.police_scanner_x==pos[1][1] and GG.PoliceExposureUntil[1]>frame)
 print('PASS bomber charge incident: immediate scanner report and police exposure')
+
+local exposure=GG.PoliceExposureUntil[2]
+local pursuit=GG.PoliceInPursuit[2]
+frame=5620
+assert(GG.ReportSwimming(2))
+assert(radio.police_scanner_kind=='swimming' and radio.police_scanner_frame==5620)
+local entryX=radio.police_scanner_x
+pos[2][1]=pos[2][1]+500
+assert(radio.police_scanner_x==entryX,'swimming report tracked live position')
+assert(GG.PoliceExposureUntil[2]==exposure and GG.PoliceInPursuit[2]==pursuit,
+    'going swimming must not identify a criminal or start a pursuit')
+assert(not GG.ReportSwimming(99999),'invalid swimmer produced a report')
+gadget:Shutdown();assert(not GG.ReportSwimming,'shutdown left swimming reporter installed')
+print('PASS swimming report: fixed entry location, no criminal exposure/pursuit, cleanup')
+
+-- Real gadget integration: reuse a spinner, then yield its search to nearby
+-- gunfire. Normal retirement has priority over both kinds of assignment.
+cfg.police.waterSearch={unitName='house_spinner',maxSearches=2,hoverFrames=1800,
+ approachFrames=2700,retryFrames=90,reportLifetimeFrames=1800,height=542,
+ arrivalRadius=64,mergeRadius=240,interruptRadius=1200,
+ interruptKinds={violence=true,bomber=true,hostage_death=true}}
+UnitDefNames.house_spinner={id=7};UnitDefs[7]={name='house_spinner'}
+getPoliceTypes=function()return {[4]=true,[7]=true}end
+local unitRules,controlled={},{}
+Spring.GetUnitRulesParam=function(id,key)return (unitRules[id] or {})[key]end
+Spring.SetUnitRulesParam=function(id,key,value)unitRules[id]=unitRules[id] or {};unitRules[id][key]=value end
+Spring.MoveCtrl={Enable=function(id)controlled[id]=true end,Disable=function(id)controlled[id]=nil end,
+ SetVelocity=function()end,SetPosition=function(id,x,y,z)pos[id]={x,y,z}end}
+gadget={};dofile('luarules/gadgets/game_police.lua');gadget:Initialize()
+pos[200]={800,542,300};defs[200]=7;gadget:UnitCreated(200,7)
+frame=10005;cloaked=false
+local before=created
+GG.ReportSwimming(2);tick(10245);tick(10260)
+assert(created==before and unitRules[200].police_water_searchlight==1 and controlled[200])
+assert(not gadget:AllowWeaponTarget(200,1,1,6,0),'search spinner can fire rockets')
+shoot(6);tick(10500);tick(10590)
+assert(GG.PoliceInPursuit[200]==1 and orders[200].cmd==CMD.ATTACK and orders[200].p[1]==1,
+ 'nearby attacker did not take priority over water search')
+assert(unitRules[200].police_water_searchlight==0 and not controlled[200])
+GG.PoliceSpinners.Retire(200);tick(13005)
+assert(pos[200] and not GG.PoliceInPursuit[200] and not gadget:AllowWeaponTarget(200,1,1,6,0),
+ 'ordinary police expiry/targeting overrode helipad retirement')
+GG.PoliceSpinners.Landed(200);Spring.DestroyUnit(200)
+gadget:Shutdown();assert(not GG.PoliceSpinners)
+print('PASS: real police dispatch reuses spinner, releases hover for visible nearby attacker, and respects pad retirement')

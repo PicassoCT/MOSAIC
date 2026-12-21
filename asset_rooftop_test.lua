@@ -109,3 +109,55 @@ assert(widget:DefaultCommand('unit',10)==nil,'mixed selection default unchanged'
 Spring.GetSelectedUnits=function() return {1} end
 assert(widget:DefaultCommand('unit',10)==CMD_ASSET_ROOFTOP)
 print('PASS: movement conversion, mixed selection, Shift, contextual roof cursor')
+
+-- Run the real piece animation with a cancellable coroutine. The old thread
+-- could be killed during WaitForMove, skipping its Hide calls entirely.
+local file=assert(io.open('scripts/operativeassetscript.lua'))
+local source=file:read('*a');file:close()
+local code=assert(source:match([[(function retractGrapplingHook%(%).-)
+if not GG.OperativesDiscovered]]))
+local visible,offsets,threads={},{},{}
+local function noop()end
+local animEnv={RopeTable={21,22,23},GrapplingHook=24,translationScale=.0254,
+    x_axis=1,y_axis=2,SIG_STOP=8,SIG_UP=16,SIG_LOW=32,Torso=25,
+    eAnimState={slaved=1,standing=2,walking=3},
+    releaseHumanShield=noop,setViewRadius=noop,setOverrideAnimationState=noop,
+    SetSignalMask=noop,Turn=noop,
+    Show=function(p)visible[p]=true end,Hide=function(p)visible[p]=false end,
+    hideT=function(list)for _,p in ipairs(list)do visible[p]=false end end,
+    WMove=function(p,axis,value)offsets[p]=value end,
+    Move=function(p,axis,value,speed)if speed==0 then offsets[p]=value end end,
+    WaitForMove=function()coroutine.yield()end,
+    Signal=function(mask)
+        if mask==2048 then for _,thread in ipairs(threads)do thread.cancelled=true end end
+    end,
+    StartThread=function(fn,...)
+        local thread={co=coroutine.create(fn)};threads[#threads+1]=thread
+        assert(coroutine.resume(thread.co,...))
+    end,
+}
+setmetatable(animEnv,{__index=_G})
+local fn
+if setfenv then fn=assert(loadstring(code));setfenv(fn,animEnv)
+else fn=assert(load(code,'asset grapple','t',animEnv)) end
+fn()
+local function retracted()
+    for _,p in ipairs({21,22,23,24})do assert(not visible[p],'grapple piece still visible: '..p)end
+    for _,p in ipairs({21,22,23})do assert(offsets[p]==0,'rope retained extended offset')end
+end
+for _,mode in ipairs({'walk','idle',false})do
+    animEnv.setRooftopMotion('grapple')
+    local old=threads[#threads]
+    assert(visible[24] and offsets[23]<0 and coroutine.status(old.co)=='suspended')
+    animEnv.setRooftopMotion(mode or nil)
+    assert(old.cancelled,'transition did not cancel grappling thread')
+    retracted()
+end
+animEnv.setRooftopMotion('grapple')
+local old=threads[#threads]
+animEnv.setRooftopMotion('grapple')
+assert(old.cancelled,'repeated grapple left previous owner running')
+local current=threads[#threads]
+while coroutine.status(current.co)~='dead' do assert(coroutine.resume(current.co))end
+retracted()
+print('PASS: real grapple piece cleanup on walk, idle, cancellation, restart and natural completion')
