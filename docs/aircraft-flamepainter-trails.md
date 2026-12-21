@@ -70,3 +70,14 @@ give it a flight order. Select it and run `/smokeribbon status`: an eligible
 aircraft has two registered slots. Observe the airport plane through an
 arrival/circling/departure cycle; both fin trails should appear and disappear
 together. Existing airport scramjet flames remain separate slots.
+
+Scramjet vertical takeoff and landing share the established 480-unit length
+and 60-unit width. Landing retains its four curling strands and deck contact;
+touchdown removes the flame, and a go-around replaces it with forward exhaust.
+Previously, landing alone used 37% and 4.6% of the hull's approximately 33-unit
+world wingspan: about 12.2 by 1.5 units, roughly 40 times smaller than takeoff.
+Both the original and normalized exports produce that same world wingspan;
+the discrepancy came from the separate effect sizing, not the export.
+The objective flame lifecycle test checks the shared VTOL dimensions, pad
+coordinates, go-around replacement and cleanup. Visibility still needs an
+in-engine check through a landing cycle.
