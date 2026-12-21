@@ -83,58 +83,64 @@ function houseAttach()
     Sleep(GameConfig.espionage.safehouses.unattachedLifetimeMs)
     checkPreExistingKill(unitID, unitID)
     waitTillComplete(unitID)
+    if not isUnitComplete(unitID) then return end
 
-    boolJustOnce = false
-    T = foreach(getAllNearUnit(unitID, GameConfig.espionage.safehouses.buildRange),
+    foreach(getAllNearUnit(unitID, GameConfig.espionage.safehouses.buildRange),
     function(id) -- filter out all the safe houses
         if houseTypeTable[Spring.GetUnitDefID(id)] and Spring.GetUnitTeam(id) == gaiaTeamID
             and isCityBuildingHabitable(id) then return id end
         end, 
     function(houseID)
-        if boolJustOnce == true then return end
+        if containingHouseID then return end
 
         if not GG.houseHasSafeHouseTable then GG.houseHasSafeHouseTable = {} end
 
-        --common code
-        -- if no previous safe house was attached to this building or the previous attached safehouse has died
-        if not GG.houseHasSafeHouseTable[houseID] or
-            doesUnitExistAlive(GG.houseHasSafeHouseTable[houseID]) == false then
-            boolJustOnce = true
+        local occupant = GG.houseHasSafeHouseTable[houseID]
+        local enemyTeamID, carry, money, material
+        local counterintelligence
+        if occupant and doesUnitExistAlive(occupant) then
+            waitTillComplete(occupant)
+            -- The occupant, its owner or the host can change while we wait.
+            if GG.houseHasSafeHouseTable[houseID] ~= occupant or not isUnitComplete(occupant)
+                or not isUnitComplete(unitID) or not isCityBuildingHabitable(houseID) then return end
+            enemyTeamID = spGetUnitTeam(occupant)
+            local owner = spGetUnitTeam(unitID)
+            if not enemyTeamID or enemyTeamID == gaiaTeamID or owner ~= myTeamID
+                or enemyTeamID == owner or Spring.AreTeamsAllied(owner, enemyTeamID) then return end
+
+            if GG.MaterialEconomy then
+                money, material = GG.MaterialEconomy.Investment(occupant)
+            end
+            if GG.SafehouseTrace then
+                GG.SafehouseTrace.Removal(occupant, "enemy_overbuild",
+                    {replacement = unitID, replacement_team = owner, host = houseID})
+            end
+            counterintelligence = GG.Counterintelligence
+            if counterintelligence then carry = counterintelligence.BeginOverbuild(occupant) end
+            Spring.DestroyUnit(occupant, true, false)
         end
 
-        -- if a previous safehouse is attached
-        if GG.houseHasSafeHouseTable[houseID] and  doesUnitExistAlive(GG.houseHasSafeHouseTable[houseID]) then
-            enemyTeamID = Spring.GetUnitTeam(GG.houseHasSafeHouseTable[houseID])
-            waitTillComplete(GG.houseHasSafeHouseTable[houseID])
-            
-            if  isUnitComplete(GG.houseHasSafeHouseTable[houseID]) and 
-                enemyTeamID ~= myTeamID and 
-                not Spring.AreTeamsAllied(myTeamID, enemyTeamID) then
-                boolJustOnce = true
-
-                -- Turn everything that comes out of this safehouse into a double agent - if the overbuilt unit is safehouse
-                boolIsSafeHouse = safeHouseTypeTable[spGetUnitDefID(GG.houseHasSafeHouseTable[houseID])] ~= nil
-                attachDoubleAgentToUnit(unitID ,enemyTeamID, boolIsSafeHouse)
-                -- destroy the previous created safehouse
-                echo("Previous Safehouse detected destroying "..getUnitName(GG.houseHasSafeHouseTable[houseID]))
-                if GG.SafehouseTrace then
-                    GG.SafehouseTrace.Removal(GG.houseHasSafeHouseTable[houseID], "enemy_overbuild",
-                        {replacement = unitID, replacement_team = myTeamID, host = houseID})
-                end
-                Spring.DestroyUnit(GG.houseHasSafeHouseTable[houseID], true, false)
+        if (enemyTeamID and doesUnitExistAlive(occupant)) or not isCityBuildingHabitable(houseID)
+            or not isUnitComplete(unitID) then
+            if counterintelligence then counterintelligence.EndOverbuild(occupant, enemyTeamID, carry) end
+            return
+        end
+        containingHouseID = houseID
+        GG.houseHasSafeHouseTable[houseID] = unitID
+        if GG.SetHouseIconHost then GG.SetHouseIconHost(unitID, houseID) end
+        if counterintelligence then
+            counterintelligence.EndOverbuild(occupant, enemyTeamID, carry, unitID)
+        end
+        if money then
+            GG.MaterialEconomy.RefundOverbuild(enemyTeamID, money, material)
+            if GG.SafehouseTrace then
+                GG.SafehouseTrace.Event(unitID, "overbuild_refund",
+                    {displaced = occupant, refunded_team = enemyTeamID, money = money, material = material})
             end
         end
-
-        if boolJustOnce == true and isCityBuildingHabitable(houseID) then
---            echo("Attach House "..houseID .." and make safehouse "..unitID.." mortally dependent" )
-            containingHouseID = houseID
-
-            GG.houseHasSafeHouseTable[houseID] = unitID
-            if GG.SetHouseIconHost then GG.SetHouseIconHost(unitID, houseID) end
-            moveUnitToUnit(unitID, houseID)
-            if GG.SafehouseTrace then GG.SafehouseTrace.Event(unitID, "attached", {house = houseID}) end
-            return houseID
-        end
+        moveUnitToUnit(unitID, houseID)
+        if GG.SafehouseTrace then GG.SafehouseTrace.Event(unitID, "attached", {house = houseID}) end
+        return houseID
     end)
     if not containingHouseID and GG.SafehouseTrace then
         GG.SafehouseTrace.Event(unitID, "attachment_failed", {reason = "no_available_habitable_house"})

@@ -883,6 +883,11 @@ local function FinishMorph(unitID, morphData)
   --echo("unitMorph: Destroying unit:".. unitID)
   local trace = GG.SafehouseTrace
   local traceContext = trace and trace.BeginTransform(unitID,morphData.def.into,unitTeam,"morph")
+  local economy = GG.MaterialEconomy
+  local investedMoney, investedMaterial
+  if economy then
+    investedMoney, investedMaterial = economy.Investment(unitID)
+  end
   if trace then trace.Removal(unitID,"morph",{new_type=unitDefNameAfterMorph}) end
   if GG.Counterintelligence then GG.Counterintelligence.BeginMorph(unitID) end
   spDestroyUnit(unitID, false, true, 0, true)
@@ -919,6 +924,10 @@ local function FinishMorph(unitID, morphData)
         oldShieldState = oldShieldState,
         valueToPass = valueToPass,
   })
+    if newUnitID and economy then
+      economy.SetInvestment(newUnitID, investedMoney + (morphData.paidMoney or morphData.def.metal),
+          investedMaterial + (morphData.paidMaterial or morphData.def.energy))
+    end
     if GG.Counterintelligence then GG.Counterintelligence.EndMorph(unitID,newUnitID) end
     --echo("unitMorph: Created unit:".. newUnitID)
     GG.houseHasSafeHouseTable[containingHouseID] = newUnitID
@@ -933,8 +942,8 @@ local function UpdateMorph(unitID, morphData)
   if GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(unitID) then return true end
   if spGetUnitTransporter(unitID) then return true end
 	
-  -- The factory already paid the live military price through its build queue.
-  if not morphData.def.militaryUpgrade and spUseUnitResource(unitID, morphData.def.resTable) then
+  -- Completed factory products already paid in full through the build queue.
+  if morphData.progress < 1 and not morphData.def.militaryUpgrade and spUseUnitResource(unitID, morphData.def.resTable) then
     morphData.progress = morphData.progress + morphData.increment
   end
   if (morphData.progress >= 1.0) then
@@ -1112,6 +1121,11 @@ function gadget:UnitFromFactory(unitID, unitDefID, unitTeam, factID, factDefID, 
     -- It seems that trying to morph right now makes impossible recycling the
     -- unitID, so better we take a detour to let GameFrame carry out the job
     morphUnits[factID] = upgradeUnits[factID]
+    -- Read the completed upgrade product before its temporary unit is removed.
+    if GG.MaterialEconomy then
+      local upgrade = morphUnits[factID]
+      upgrade.paidMoney, upgrade.paidMaterial = GG.MaterialEconomy.Investment(unitID)
+    end
     -- Mark the morphing as finished
     morphUnits[factID].progress = 1.0
     morphUnits[factID].increment = 0.0

@@ -15,6 +15,11 @@ function gadget:Initialize()
     GG.Propgandaservers={}
     economy=VFS.Include('luarules/gadgets/include/material_economy.lua').New(Spring,GG,UnitDefs,UnitDefNames,policy)
     GG.MaterialEconomy=economy
+    for _,team in ipairs(Spring.GetTeamList()) do
+        local money=Spring.GetTeamRulesParam(team,'overbuild_money_due') or 0
+        local material=Spring.GetTeamRulesParam(team,'overbuild_material_due') or 0
+        if money>0 or material>0 then economy.RefundOverbuild(team,money,material) end
+    end
     for _,id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id,Spring.GetUnitDefID(id),Spring.GetUnitTeam(id)) end
     for _,id in ipairs(Spring.GetAllUnits()) do
         local product=Spring.GetUnitIsBuilding(id)

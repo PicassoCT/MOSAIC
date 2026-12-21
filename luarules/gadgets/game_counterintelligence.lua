@@ -131,14 +131,29 @@ local function detachOrphan(id)
     local n=orphans[id]
     if n then n.survivors[id]=nil;orphans[id]=nil end
 end
-local function removeMarker(root,n)
-    local icon=n.icon
-    n.icon=nil;GG.DoubleAgents[root]=nil
-    if icon then markers[icon]=nil;if alive(icon) then spDestroyUnit(icon,false,true) end end
+local function bindMarkers(root,n)
+    GG.DoubleAgents[root]=nil
+    for _,trigger in ipairs(n.triggers) do
+        if trigger.icon then
+            markers[trigger.icon]=root
+            GG.DoubleAgents[root]=GG.DoubleAgents[root] or trigger.icon
+        end
+    end
+end
+local function removeMarkers(root,n)
+    GG.DoubleAgents[root]=nil
+    for _,trigger in ipairs(n.triggers) do
+        local icon=trigger.icon
+        if icon then
+            markers[icon]=nil
+            if alive(icon) then spDestroyUnit(icon,false,true) end
+        end
+    end
+    n.triggers={}
 end
 local function removeNetwork(root)
     local n=networks[root]
-    if n then removeMarker(root,n);networks[root]=nil end
+    if n then removeMarkers(root,n);networks[root]=nil end
 end
 local function burnUnit(id)
     if not alive(id) then return end
@@ -301,16 +316,45 @@ local function resolve(target,job)
         message(job.team,"The accusation was unfounded. The opposition gains "..cfg.falseAccusationReward.." money.")
     else message(job.team,"Investigation complete. No subversion found.") end
 end
-function api.Register(root,beneficiary)
+function api.Register(root,handler,carry)
     if not alive(root) or secured[root] then return false end
     local def=spGetUnitDefID(root)
     local owner=spGetUnitTeam(root)
-    if (not hubs[def] and not operatives[def]) or beneficiary==nil or beneficiary==gaia
-        or owner==gaia or spAreTeamsAllied(owner,beneficiary) then return false end
-    local _,existing=compromise(root)
-    if existing then return true end
-    networks[root]={owner=owner,beneficiary=beneficiary,mass=hubs[def] or false}
+    if (not hubs[def] and not operatives[def]) or handler==nil or handler==gaia
+        or owner==gaia or spAreTeamsAllied(owner,handler) then return false end
+    -- Inherited suspicion from a builder must not discard the site's triggers.
+    if not carry then
+        local _,existing=compromise(root)
+        if existing then return true end
+    end
+    local triggers=carry and carry.triggers or {}
+    local known=false
+    for _,trigger in ipairs(triggers) do
+        if trigger.team==handler then known=true;break end
+    end
+    if not known then triggers[#triggers+1]={team=handler} end
+    networks[root]={owner=owner,triggers=triggers,beneficiary=carry and carry.beneficiary or handler,
+        mass=hubs[def] or false}
+    bindMarkers(root,networks[root])
     return true
+end
+-- The safehouse script calls these on either side of synchronous destruction.
+-- Move the live triggers, never a chain of dead unit IDs. Ordinary destruction
+-- still removes all icons. The old hub's surviving products become orphans.
+function api.BeginOverbuild(displaced)
+    local n=networks[displaced]
+    if not n or n.blocked or n.activated or n.owner~=spGetUnitTeam(displaced) then return end
+    local carry={beneficiary=n.beneficiary,triggers=n.triggers}
+    n.triggers={}
+    return carry
+end
+function api.EndOverbuild(displaced,handler,carry,replacement)
+    if alive(displaced) then
+        if carry then networks[displaced].triggers=carry.triggers end
+        return
+    end
+    if replacement and api.Register(replacement,handler,carry) then return end
+    if carry then removeMarkers(displaced,carry) end
 end
 function api.IsProductionDisabled(id) return burned[id]==true end
 function api.AdoptRecruit(id,builder)
@@ -355,7 +399,7 @@ function api.UnitReplaced(oldID,newID)
     if n then
         networks[oldID]=nil;networks[newID]=n
         GG.DoubleAgents[oldID]=nil
-        if n.icon then markers[n.icon]=newID;GG.DoubleAgents[newID]=n.icon end
+        bindMarkers(newID,n)
     end
     secured[newID]=secured[oldID];secured[oldID]=nil
     local wasBurned=burned[oldID];burned[oldID]=nil
@@ -372,11 +416,18 @@ function api.EndMorph(oldID,newID)
     if networks[newID] then networks[newID].mass=hubs[spGetUnitDefID(newID)] or false end
     if burned[newID] then burnUnit(newID) end
 end
-local function activate(root,n)
-    if n.activated then return end
+local function activate(root,n,handler)
+    if n.activated or n.activating then return end
+    n.activating=true
     if n.blocked then
         -- Consume the handler's signal normally; no secret-state warning is sent.
-        removeMarker(root,n);n.activated=true;return
+        removeMarkers(root,n);n.activated=true;return
+    end
+    local _,_,dead=spGetTeamInfo(n.beneficiary,false)
+    if n.owner==n.beneficiary or dead then
+        -- The original side already owns the site, or can no longer receive it.
+        removeNetwork(root)
+        return
     end
     local list=sorted(targets(root,n))
     -- Replace the hub last, after its production roster has migrated.
@@ -390,16 +441,19 @@ local function activate(root,n)
         end
     end
     if failed then
-        message(n.beneficiary,"Some sleepers could not change sides at the unit limit. Free capacity and signal again.")
-    else removeMarker(root,n);n.activated=true end
+        n.activating=nil
+        message(handler,"Some sleepers could not change sides at the unit limit. Signal again when capacity is available.")
+    else removeMarkers(root,n);n.activated=true end
 end
-local function refreshMarker(root,n)
-    if n.activated or not complete(root) then return end
-    local x,y,z=spGetUnitPosition(root)
-    if not alive(n.icon) then
-        local icon=spCreateUnit("doubleagent",x,y+cfg.markerHeight,z,0,n.beneficiary)
-        if not icon then return end -- keep the record; retry when capacity is available
-        n.icon=icon;markers[icon]=root;GG.DoubleAgents[root]=icon
+local function refreshTrigger(root,n,trigger,x,y,z,text,launcher)
+    local icon=trigger.icon
+    if not alive(icon) then
+        icon=spCreateUnit("doubleagent",x,y+cfg.markerHeight,z,0,trigger.team)
+        if not icon then return end -- retry just this handler at its unit cap
+        trigger.icon=icon
+        trigger.description=nil
+        markers[icon]=root
+        GG.DoubleAgents[root]=GG.DoubleAgents[root] or icon
         Spring.MoveCtrl.Enable(icon)
         spSetUnitCloak(icon,true)
         local cloak=spFindUnitCmdDesc(icon,CMD.CLOAK)
@@ -407,24 +461,33 @@ local function refreshMarker(root,n)
         spInsertUnitCmdDesc(icon,{id=ACTIVATE,type=CMDTYPE.ICON,name="Turn network",
             action="activatesleepernetwork",tooltip="Activate this hub's sleeper network, or turn this individual agent."})
     end
-    Spring.MoveCtrl.SetPosition(n.icon,x,y+cfg.markerHeight,z)
+    Spring.MoveCtrl.SetPosition(icon,x,y+cfg.markerHeight,z)
+    if launcher and GG.MaterialEconomy then
+        local observer=spGetUnitAllyTeam(icon)
+        if observer then GG.MaterialEconomy.RevealUnit(launcher,n.owner,observer) end
+    end
+    if text~=trigger.description then
+        trigger.description=text
+        local index=spFindUnitCmdDesc(icon,ACTIVATE)
+        if index then spEditUnitCmdDesc(icon,index,{name=n.mass and "Turn network" or "Turn agent",tooltip=text}) end
+    end
+end
+local function refreshMarker(root,n)
+    if n.activated or not complete(root) then return end
+    local x,y,z=spGetUnitPosition(root)
     local list=sorted(targets(root,n))
     local description={}
+    local launcher
     for _,id in ipairs(list) do
         if complete(id) then
             local def=UnitDefs[spGetUnitDefID(id)]
             description[#description+1]=(def.humanName or def.name).." #"..id
-            if def.name=="launcher" and GG.MaterialEconomy then
-                local observer=spGetUnitAllyTeam(n.icon)
-                if observer then GG.MaterialEconomy.RevealUnit(def.id,n.owner,observer) end
-            end
+            if def.name=="launcher" then launcher=def.id end
         end
     end
     local text="Turn "..#description.." surviving units:\n"..table.concat(description,"\n")
-    if text~=n.description then
-        n.description=text
-        local index=spFindUnitCmdDesc(n.icon,ACTIVATE)
-        if index then spEditUnitCmdDesc(n.icon,index,{name=n.mass and "Turn network" or "Turn agent",tooltip=text}) end
+    for _,trigger in ipairs(n.triggers) do
+        refreshTrigger(root,n,trigger,x,y,z,text,launcher)
     end
 end
 function gadget:UnitCreated(id,def,team,builder)
@@ -475,7 +538,12 @@ function gadget:UnitDestroyed(id)
     if markers[id] then
         local root=markers[id];markers[id]=nil
         local n=networks[root]
-        if n then n.icon=nil;GG.DoubleAgents[root]=nil end
+        if n then
+            for _,trigger in ipairs(n.triggers) do
+                if trigger.icon==id then trigger.icon=nil;break end
+            end
+            bindMarkers(root,n)
+        end
     end
     local n=networks[id]
     if n then
@@ -509,10 +577,12 @@ function gadget:AllowCommand(id,def,team,cmd,p,options)
         if target then spGiveOrderToUnit(id,INVESTIGATE,{target},options or {}) end
         return false -- construction is placed over a unit, never a blocking ground footprint
     end
-    if markers[id] then
-        if cmd==ACTIVATE then local root=markers[id];activate(root,networks[root]) end
+    if cmd==ACTIVATE then
+        local root=markers[id]
+        if root and networks[root] then activate(root,networks[root],team) end
         return false
     end
+    if markers[id] then return false end
     if cmd==INVESTIGATE then
         return not burned[id] and p and #p==1 and validTarget(id,p[1],team) and (not jobs[p[1]] or jobs[p[1]].actor==id)
     end

@@ -81,8 +81,61 @@ function M.New(S, G, defs, names, policy)
     end
     local function setCost(id,defID,team)
         local cost=api.MaterialCost(team,defID)
+        -- Repricing an upgrade only changes the price of its unfinished part.
+        local cp=defs[defID].customParams
+        if cp and cp.isupgrade then
+            local previous=S.GetUnitRulesParam(id,'material_cost')
+            if previous and previous~=cost then
+                local _,_,_,_,built=S.GetUnitHealth(id)
+                local adjustment=S.GetUnitRulesParam(id,'upgrade_material_adjustment') or 0
+                S.SetUnitRulesParam(id,'upgrade_material_adjustment',adjustment+(previous-cost)*(built or 0))
+            end
+        end
         S.SetUnitCosts(id,{energyCost=cost})
         S.SetUnitRulesParam(id,'material_cost',cost,{allied=true})
+    end
+
+    -- Store the cumulative purchase price on the building, not its reusable ID.
+    -- A finished assembly's unit definition need not match its upgrade price.
+    function api.Investment(id)
+        local money=S.GetUnitRulesParam(id,'safehouse_invested_money')
+        if money then return money,S.GetUnitRulesParam(id,'safehouse_invested_material') end
+        local _,metal,energy=S.GetUnitCosts(id)
+        return metal,energy+(S.GetUnitRulesParam(id,'upgrade_material_adjustment') or 0)
+    end
+    function api.SetInvestment(id,money,material)
+        S.SetUnitRulesParam(id,'safehouse_invested_money',money)
+        S.SetUnitRulesParam(id,'safehouse_invested_material',material)
+    end
+
+    -- Credit exact amounts without the team's income multiplier. Keep any
+    -- excess until there is storage space, including after a rules reload.
+    local pendingRefunds={}
+    local function credit(team,resource,amount)
+        if amount<=0 then return 0 end
+        local current,capacity=S.GetTeamResources(team,resource)
+        local paid=math.min(amount,math.max(0,capacity-current))
+        if paid>0 then S.SetTeamResource(team,resource,current+paid) end
+        return amount-paid
+    end
+    local function payRefund(team,money,material)
+        money=credit(team,'metal',money)
+        material=credit(team,'energy',material)
+        local pending=pendingRefunds[team]
+        if not pending or pending.money~=money or pending.material~=material then
+            S.SetTeamRulesParam(team,'overbuild_money_due',money)
+            S.SetTeamRulesParam(team,'overbuild_material_due',material)
+            if money>0 or material>0 then
+                pendingRefunds[team]={money=money,material=material}
+            else
+                pendingRefunds[team]=nil
+            end
+        end
+    end
+    function api.RefundOverbuild(team,money,material)
+        local pending=pendingRefunds[team]
+        if pending then money,material=money+pending.money,material+pending.material end
+        payRefund(team,money,material)
     end
     function api.Remove(id)
         local team = counted[id]
@@ -91,6 +144,10 @@ function M.New(S, G, defs, names, policy)
     end
     function api.Track(id,defID,team,builder)
         api.Remove(id)
+        local oldID=G.UnitReplacement and G.UnitReplacement.oldID
+        if oldID and S.GetUnitDefID(oldID)==defID and S.GetUnitRulesParam(oldID,'safehouse_invested_money') then
+            api.SetInvestment(id,api.Investment(oldID))
+        end
         local def = defs[defID]
         local base = tonumber((def.customParams or {}).mosaic_material_income) or 0
         if base>0 then producers[id]=base end
@@ -187,6 +244,9 @@ function M.New(S, G, defs, names, policy)
         end
         lastFactors,lastPrices,lastReasons=factors,prices,reasons
         if frame%30~=0 then return end
+        for team,pending in pairs(pendingRefunds) do
+            payRefund(team,pending.money,pending.material)
+        end
         -- Complete, owned servers count toward the network, including captures.
         for id in pairs(servers) do
             local hp,_,_,_,built=S.GetUnitHealth(id)
