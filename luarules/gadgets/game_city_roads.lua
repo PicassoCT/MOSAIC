@@ -84,13 +84,21 @@ local function finalize()
         if not seen[p.key] then seen[p.key]=true; plots[#plots+1]=p end
     end
     if not mapNetwork then
+        local connectRegions=VFS.Include('scripts/lib_regional_roads.lua')
         local function blocked(x,z)
-            if Spring.GetGroundHeight and spGetGroundHeight(x,z)<=0 then return true end
-            if Spring.GetGroundNormal then local _,_,_,slope=spGetGroundNormal(x,z);if slope and slope>0.2 then return true end end
-            return false
+            local height=spGetGroundHeight and spGetGroundHeight(x,z)
+            if height and height<=0 then return true end
+            local slope
+            if spGetGroundNormal then
+                local _,_,_,s=spGetGroundNormal(x,z)
+                slope=s
+            end
+            return (slope or 0)>0.2,slope,height
         end
+        -- Reserve the central 75% of a lot while leaving room for streets
+        -- between plots and diagonal approaches near their corners.
         network=roads.infer(plots,Game.mapSizeX,Game.mapSizeZ,blocked,config.game.culture,Game.mapName,
-            mathMax(config.city.buildings.sizeX,config.city.buildings.sizeZ)/2+16)
+            mathMax(config.city.buildings.sizeX,config.city.buildings.sizeZ)*3/8,connectRegions)
         publish()
     end
     local assigned=roads.assign(network,plots)

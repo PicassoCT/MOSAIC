@@ -107,6 +107,40 @@ function M.grid(sizeX, sizeZ, spacingX, spacingZ, width, culture, seed)
     end
     return M.normalize({schema=1,generation='game',roads=roads})
 end
+local function pairArms(e,pairUp)
+    local pairs={}
+    for i=1,#e do for j=i+1,#e do
+        local dot=e[i].dx*e[j].dx+e[i].dz*e[j].dz
+        if dot<-0.65 then pairs[#pairs+1]={a=i,b=j,d=dot} end
+    end end
+    table.sort(pairs,function(a,b) if a.d~=b.d then return a.d<b.d end;if a.a~=b.a then return a.a<b.a end;return a.b<b.b end)
+    local taken={}
+    for _,pair in ipairs(pairs) do
+        if not taken[pair.a] and not taken[pair.b] then
+            taken[pair.a]=true;taken[pair.b]=true
+            pairUp(e[pair.a],e[pair.b])
+        end
+    end
+end
+
+local function nameStreets(lines,culture,seed,root)
+    local used,assigned={},{}
+    for i,r in ipairs(lines) do
+        local component=root and root(i) or i
+        if not assigned[component] then
+            local salt,id,name=0,lines[component].id
+            repeat
+                name=M.name(salt==0 and id or id..':'..salt,culture,seed)
+                if r.suffix then name=name:gsub('%S+$',r.suffix) end
+                salt=salt+1
+            until not used[name] or salt>512
+            assigned[component]=name;used[name]=true
+        end
+        r.name=assigned[component]
+    end
+    return M.normalize({schema=1,generation='game',roads=lines})
+end
+
 -- Extract a centreline graph from a finite street/clearance mask. Zhang-Suen
 -- thinning preserves junctions and loops; stable raster traversal sets IDs.
 -- This is run once in synced Lua, never in the renderer or engine RNG.
@@ -189,53 +223,300 @@ function M.trace(mask, nx, nz, step, culture, seed)
     end
     local junctions={};for key in pairs(ends) do junctions[#junctions+1]=key end;table.sort(junctions)
     for _,key in ipairs(junctions) do
-        local e=ends[key];local pairs={}
-        for i=1,#e do for j=i+1,#e do
-            local dot=e[i].dx*e[j].dx+e[i].dz*e[j].dz
-            if dot<-0.65 then pairs[#pairs+1]={a=i,b=j,d=dot} end
-        end end
-        table.sort(pairs,function(a,b) if a.d~=b.d then return a.d<b.d end;if a.a~=b.a then return a.a<b.a end;return a.b<b.b end)
-        local taken={}
-        for _,pair in ipairs(pairs) do
-            if not taken[pair.a] and not taken[pair.b] then
-                taken[pair.a]=true;taken[pair.b]=true
-                local a,b=root(e[pair.a].i),root(e[pair.b].i);parent[math.max(a,b)]=math.min(a,b)
-            end
-        end
+        pairArms(ends[key],function(left,right)
+            local a,b=root(left.i),root(right.i)
+            parent[math.max(a,b)]=math.min(a,b)
+        end)
     end
-    local used,assigned={},{}
-    for i,r in ipairs(lines) do
-        local component=root(i)
-        if not assigned[component] then
-            local salt=0;local id=lines[component].id;local name=M.name(id,culture,seed)
-            while used[name] and salt<512 do salt=salt+1;name=M.name(id..':'..salt,culture,seed) end
-            assigned[component]=name;used[name]=true
-        end
-        r.name=assigned[component]
-    end
-    return M.normalize({schema=1,generation='game',roads=lines})
+    return nameStreets(lines,culture,seed,root)
 end
--- Infer only occupied neighbourhoods, not full-map grid lines. Raster clearance
--- follows irregular blocks and terrain; outer districts keep their large gaps.
-function M.infer(plots,sizeX,sizeZ,blocked,culture,seed,radius)
-    local step=64;local nx,nz=floor(sizeX/step),floor(sizeZ/step)
-    local mask,occupied={},{};radius=radius or 144
-    local sorted={};for _,p in ipairs(plots) do sorted[#sorted+1]=p end
-    table.sort(sorted,function(a,b) return M.key(a.x,a.z)<M.key(b.x,b.z) end)
-    for _,p in ipairs(sorted) do
-        local reach=radius+320
-        for z=math.max(1,floor((p.z-reach)/step)),math.min(nz,math.ceil((p.z+reach)/step)) do
-            for x=math.max(1,floor((p.x-reach)/step)),math.min(nx,math.ceil((p.x+reach)/step)) do
-                local dx,dz=math.abs((x-0.5)*step-p.x),math.abs((z-0.5)*step-p.z);local k=(z-1)*nx+x
-                if dx<=radius and dz<=radius then occupied[k]=true
-                elseif dx*dx+dz*dz<=reach*reach then mask[k]=true end
+
+local abs, min, max, ceil = math.abs, math.min, math.max, math.ceil
+local ipairs, sort = ipairs, table.sort
+
+-- Clip the perpendicular bisector of two lots to the part closer to them
+-- than to any third lot. These are local edges of a bounded Voronoi diagram.
+local function bisector(p,q,reach)
+    local dx,dz=q.x-p.x,q.z-p.z
+    local length=sqrt(dx*dx+dz*dz)
+    local ux,uz=-dz/length,dx/length
+    local mx,mz=(p.x+q.x)/2,(p.z+q.z)/2
+    local span=sqrt(max(0,reach*reach-length*length/4))
+    local lo,hi=-span,span
+    for _,other in ipairs(p.neighbours) do
+        if other~=q then
+            local x,z=other.x-p.x,other.z-p.z
+            local along=2*(x*ux+z*uz)
+            local bound=x*(x-dx)+z*(z-dz)
+            if along>1e-7 then hi=min(hi,bound/along)
+            elseif along< -1e-7 then lo=max(lo,bound/along)
+            elseif bound<0 then return end
+            if hi-lo<1e-6 then return end
+        end
+    end
+    -- Limit unsupported ends. Diagonally opposite lots at a missing corner
+    -- can otherwise grow a short, outward-facing spur past the last junction.
+    local outer=lo==-span or hi==span
+    if lo==-span then lo=max(lo,-length*0.4) end
+    if hi==span then hi=min(hi,length*0.4) end
+    if outer and length>reach and hi-lo<192 then return end
+    if hi-lo<1e-6 then return end
+    return {integer(mx+lo*ux),integer(mz+lo*uz)},{integer(mx+hi*ux),integer(mz+hi*uz)}
+end
+
+local function distance(a,b)
+    local x,z=b[1]-a[1],b[2]-a[2]
+    return sqrt(x*x+z*z)
+end
+
+-- Nearly rectangular blocks can produce two T junctions separated by a
+-- tiny diagonal. Coalesce each close pair once, without cascading merges.
+local function streetGraph(lots,reach)
+    local nodes,edges,byKey={},{},{}
+    local function node(pos)
+        local key=M.key(pos[1],pos[2])
+        local n=byKey[key]
+        if not n then
+            n={pos[1],pos[2],degree=0,arms={}}
+            nodes[#nodes+1]=n
+            byKey[key]=n
+        end
+        n.degree=n.degree+1
+        return n
+    end
+    for _,p in ipairs(lots) do
+        for _,q in ipairs(p.neighbours) do
+            if p.x<q.x or (p.x==q.x and p.z<q.z) then
+                local a,b=bisector(p,q,reach)
+                if a and (a[1]~=b[1] or a[2]~=b[2]) then
+                    edges[#edges+1]={a=node(a),b=node(b),length=distance(a,b),id=#edges+1}
+                end
             end
         end
     end
-    for k=1,nx*nz do
-        if mask[k] and (occupied[k] or (blocked and blocked(((k-1)%nx+0.5)*step,(floor((k-1)/nx)+0.5)*step))) then mask[k]=nil end
+    sort(edges,function(a,b)
+        if a.length==b.length then return a.id<b.id end
+        return a.length<b.length
+    end)
+    for _,edge in ipairs(edges) do
+        local a,b=edge.a,edge.b
+        if edge.length>112 then break end
+        if a.degree>=3 and b.degree>=3 and not a.merged and not b.merged then
+            a[1],a[2]=integer((a[1]+b[1])/2),integer((a[2]+b[2])/2)
+            a.merged,b.merged=a,a
+        end
     end
-    return M.trace(mask,nx,nz,step,culture,seed)
+    local function arm(a,b,len)
+        local e={from=a,to=b,dx=(b[1]-a[1])/len,dz=(b[2]-a[2])/len}
+        a.arms[#a.arms+1]=e
+        return e
+    end
+    for _,edge in ipairs(edges) do
+        local a,b=edge.a.merged or edge.a,edge.b.merged or edge.b
+        local len=distance(a,b)
+        if len>0 and (len>=96 or (a.degree>1 and b.degree>1)) then
+            local l,r=arm(a,b,len),arm(b,a,len)
+            l.reverse,r.reverse=r,l
+        end
+    end
+    return nodes
+end
+
+local function continueStreet(a,b)
+    a.reverse.next,b.reverse.next=b,a
+end
+
+local function avenues(nodes)
+    local routes={}
+    local function follow(arm)
+        local route={arm.from}
+        while arm and not arm.visited do
+            arm.visited,arm.reverse.visited=true,true
+            route[#route+1]=arm.to
+            arm=arm.next
+        end
+        routes[#routes+1]=route
+    end
+    for _,n in ipairs(nodes) do pairArms(n.arms,continueStreet) end
+    -- Walk from open ends first, then collect any closed circuits.
+    for pass=1,2 do
+        for _,n in ipairs(nodes) do
+            for _,e in ipairs(n.arms) do
+                if not e.visited and (pass==2 or not e.reverse.next) then follow(e) end
+            end
+        end
+    end
+    return routes
+end
+
+-- Douglas-Peucker split points describe the bends of an entire avenue.
+-- Interior junctions remain in the graph and move onto the fitted span.
+local function fitAvenues(nodes,routes)
+    local spans={}
+    local function split(route,first,last)
+        local a,b=route[first],route[last]
+        local length=distance(a,b)
+        local nx,nz=a[2]-b[2],b[1]-a[1]
+        local worst,pivot=28*length
+        for i=first+1,last-1 do
+            local p=route[i]
+            local deviation=abs(nx*(p[1]-a[1])+nz*(p[2]-a[2]))
+            if deviation>worst then worst,pivot=deviation,i end
+        end
+        if length==0 then
+            if last-first<2 then return end
+            pivot=floor((first+last)/2)
+        end
+        if pivot then
+            split(route,first,pivot)
+            split(route,pivot,last)
+        else
+            spans[#spans+1]={route=route,first=first,last=last,length=length,
+                nx=nx/length,nz=nz/length,index=#spans+1}
+        end
+    end
+    for _,route in ipairs(routes) do split(route,1,#route) end
+    -- Long streets establish the local axes. Align near-perpendicular side
+    -- streets to them only when the entire run stays within one road width.
+    sort(spans,function(a,b)
+        if a.length==b.length then return a.index<b.index end
+        return a.length>b.length
+    end)
+    for _,s in ipairs(spans) do
+        local route,x,z,axis=s.route,0,0
+        for i=s.first,s.last do
+            local p=route[i]
+            x,z=x+p[1],z+p[2]
+            local cross=p.axis
+            if cross and (not axis or cross.length>axis.length)
+                and abs(cross.nx*s.nx+cross.nz*s.nz)<0.14 then axis=cross end
+        end
+        local count=s.last-s.first+1
+        x,z=x/count,z/count
+        if axis then
+            local ok=true
+            for i=s.first,s.last do
+                local p=route[i]
+                if abs((p[1]-x)*axis.nz-(p[2]-z)*axis.nx)>24 then ok=false;break end
+            end
+            if ok then s.nx,s.nz=-axis.nz,axis.nx end
+        end
+        s.offset=s.nx*x+s.nz*z
+        for i=s.first,s.last do
+            local p=route[i]
+            if not p.axis then p.axis=s
+            elseif not p.cross and abs(p.axis.nx*s.nz-p.axis.nz*s.nx)>0.6 then p.cross=s end
+        end
+    end
+    -- Each junction is shared by every incident route. Solve its position
+    -- once so joining streets cannot end up with different endpoints.
+    for _,p in ipairs(nodes) do
+        local a,b=p.axis,p.cross
+        if a then
+            local x,z
+            if b then
+                local det=a.nx*b.nz-a.nz*b.nx
+                x,z=(a.offset*b.nz-b.offset*a.nz)/det,(a.nx*b.offset-b.nx*a.offset)/det
+            else
+                local shift=a.offset-a.nx*p[1]-a.nz*p[2]
+                x,z=p[1]+shift*a.nx,p[2]+shift*a.nz
+            end
+            if (x-p[1])^2+(z-p[2])^2<=32*32 then p[1],p[2]=integer(x),integer(z) end
+        end
+    end
+end
+
+-- Clip the fitted lines, not just their control points. Bucket house cores
+-- once so each sample only checks lots that overlap its own cell.
+local function clipRoutes(routes,lots,radius,sizeX,sizeZ,blocked)
+    local pitch=max(1,radius*2)
+    local stride=ceil(sizeX/pitch)+2
+    local cells={}
+    for _,p in ipairs(lots) do
+        for z=floor((p.z-radius)/pitch),floor((p.z+radius)/pitch) do
+            for x=floor((p.x-radius)/pitch),floor((p.x+radius)/pitch) do
+                local k=z*stride+x
+                local cell=cells[k] or {}
+                cell[#cell+1]=p
+                cells[k]=cell
+            end
+        end
+    end
+    local function clear(x,z)
+        if x<0 or x>sizeX or z<0 or z>sizeZ then return false end
+        local cell=cells[floor(z/pitch)*stride+floor(x/pitch)]
+        if cell then
+            for _,p in ipairs(cell) do
+                local dx,dz=abs(x-p.x),abs(z-p.z)
+                -- Bevel corners so diagonal lanes can graze a plot.
+                if dx<=radius and dz<=radius and dx+dz<=radius*1.75 then return false end
+            end
+        end
+        if not blocked then return true end
+        local forbidden,slope,height=blocked(x,z)
+        return not forbidden,slope,height
+    end
+    local lines={}
+    for _,route in ipairs(routes) do
+        local points,length={},0
+        local function finish()
+            if length>=128 then
+                lines[#lines+1]={id='lane/'..(#lines+1),width=24,points=points}
+            end
+            points,length={},0
+        end
+        local function append(x,z)
+            local p={x,z}
+            if #points>0 then length=length+distance(points[#points],p) end
+            points[#points+1]=p
+        end
+        for i=2,#route do
+            local a,b=route[i-1],route[i]
+            local steps=max(1,ceil(distance(a,b)/12))
+            local lastX,lastZ
+            for j=0,steps do
+                local x=integer(a[1]+(b[1]-a[1])*j/steps)
+                local z=integer(a[2]+(b[2]-a[2])*j/steps)
+                if clear(x,z) then
+                    if #points==0 then append(x,z) end
+                    lastX,lastZ=x,z
+                elseif lastX then
+                    append(lastX,lastZ)
+                    finish()
+                    lastX=nil
+                end
+            end
+            if lastX then append(lastX,lastZ) end
+        end
+        finish()
+    end
+    return lines,clear
+end
+
+function M.infer(plots,sizeX,sizeZ,blocked,culture,seed,radius,connectRegions)
+    radius=radius or 96
+    local reach=radius+256
+    local lots={}
+    for i,p in ipairs(plots) do lots[i]={x=p.x,z=p.z,neighbours={}} end
+    sort(lots,function(a,b) return a.x<b.x or (a.x==b.x and a.z<b.z) end)
+    -- Sweep in x order. No lot beyond twice the local reach can clip a lane.
+    for i,p in ipairs(lots) do
+        for j=i+1,#lots do
+            local q=lots[j]
+            local dx,dz=q.x-p.x,q.z-p.z
+            if dx>2*reach then break end
+            if dx*dx+dz*dz<4*reach*reach and (dx~=0 or dz~=0) then
+                p.neighbours[#p.neighbours+1]=q
+                q.neighbours[#q.neighbours+1]=p
+            end
+        end
+    end
+    local nodes=streetGraph(lots,reach)
+    local routes=avenues(nodes)
+    fitAvenues(nodes,routes)
+    local lines,clear=clipRoutes(routes,lots,radius,sizeX,sizeZ,blocked)
+    if connectRegions then connectRegions(lines,clear) end
+    return nameStreets(lines,culture,seed)
 end
 
 function M.nearest(network, x, z, street)
