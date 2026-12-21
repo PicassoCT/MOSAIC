@@ -11,6 +11,31 @@
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
+-- Recoil headless has no graphics API or window to close. Only the local
+-- match launcher opts into automatic shutdown and the stop file.
+if Platform and Platform.isHeadless then
+    if Spring.GetConfigInt("HeadlessMatch", 0) == 1 then
+        local elapsed = 0
+        function Update()
+            elapsed = elapsed + Spring.GetLastUpdateSeconds()
+            if elapsed < 0.5 then return end
+            elapsed = 0
+            if VFS.FileExists("stop-match", VFS.RAW) then
+                Spring.Echo("[Headless] Stop requested")
+                Spring.Quit()
+            end
+        end
+
+        function GameOver()
+            Spring.Echo("[Headless] Game over")
+            Spring.Quit()
+        end
+
+        Spring.Echo("[Headless] Match controller ready")
+    end
+    return
+end
+
 LUAUI_VERSION = "LuaUI v0.3"
 LUAUI_DIRNAME = 'LuaUI/'
 VFS.DEF_MODE = VFS.RAW_FIRST

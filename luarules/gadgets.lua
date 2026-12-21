@@ -208,7 +208,15 @@ function gadgetHandler:Initialize()
     local unsortedGadgets = {}
 
     -- get the gadget names
-    local gadgetFiles = VFS.DirList(GADGETS_DIR, "*.lua", VFSMODE)
+    -- Prometheus plans on its owning client. Headless Recoil needs that
+    -- unsynced strategy, but loading shader gadgets can abort all LuaRules.
+    -- Keep the complete synced simulation identical on every client.
+    local gadgetFiles
+    if not isSyncedCode and Platform and Platform.isHeadless then
+        gadgetFiles = { GADGETS_DIR .. "prometheus.lua" }
+    else
+        gadgetFiles = VFS.DirList(GADGETS_DIR, "*.lua", VFSMODE)
+    end
     -- table.sort(gadgetFiles)
 
     -- for k,gf in ipairs(gadgetFiles) do
