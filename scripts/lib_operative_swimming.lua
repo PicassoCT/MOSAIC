@@ -48,9 +48,11 @@ function M.New(id, turn, move, translationScale)
             local vx,_,vz = spGetUnitVelocity(id)
             local moving = vx and vx*vx+vz*vz > 0.01
             local stroke = mathSin(spGetGameFrame() * (moving and 0.12 or 0.065))
-            rotate("center", 1, moving and -70 or -35)
+            -- Positive pitch tips the head toward the unit's forward axis.
+            -- Counter-rotate the neck so the face stays above the surface.
+            rotate("center", 1, moving and 70 or 35)
             rotate("Torso", 1, 0)
-            rotate("Head", 1, 25)
+            rotate("Head", 1, -25)
             rotate("UpArm1", 1, -65 + stroke*65)
             rotate("UpArm2", 1, -65 - stroke*65)
             rotate("UpArm1", 3, -18)
