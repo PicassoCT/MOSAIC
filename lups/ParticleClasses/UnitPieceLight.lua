@@ -32,7 +32,7 @@ local glColor, glTexture, glTexRect = gl.Color, gl.Texture, gl.TexRect
 local glPushMatrix, glPopMatrix = gl.PushMatrix, gl.PopMatrix
 local glUnitMultMatrix, glUnitPieceMultMatrix = gl.UnitMultMatrix, gl.UnitPieceMultMatrix
 local glUnitPiece, glRenderToTexture = gl.UnitPiece, gl.RenderToTexture
-local glUniform, glUseShader = gl.Uniform, gl.UseShader
+local glUniform, glUniformInt, glUseShader = gl.Uniform, gl.UniformInt, gl.UseShader
 
 -- Match the projected scale of the civilian detail fade. Use the actual
 -- emitter, since the parent unit may be far away (e.g. a circling plane).
@@ -40,7 +40,7 @@ local fadeStart, fadeWidth = 0.00055, 0.00060
 local padding = 32 -- seven quarter-resolution taps plus filtering margin
 local queue, count = {}, 0
 local left, bottom, right, top
-local targets, maskShader, blurShader, texelStep
+local targets, maskShader, blurShader, texelStep, useArtwork
 local liveEffects, lastDraw = 0, 0
 
 local function releaseTargets()
@@ -65,13 +65,21 @@ local function ensureShaders()
     fragment = [[
       #version 150 compatibility
       uniform sampler2D sceneDepth;
+      uniform sampler2D artwork;
+      uniform bool useArtwork;
       void main() {
         ivec2 pixel = ivec2(gl_FragCoord.xy * 2.0);
         if (texelFetch(sceneDepth, pixel, 0).r < gl_FragCoord.z - 0.0005) discard;
-        gl_FragColor = vec4(gl_Color.rgb * gl_Color.a, 1.0);
+        vec3 glow = gl_Color.rgb * gl_Color.a;
+        if (useArtwork) {
+          // Bright ink emits its own colour. Keep dark print legible.
+          vec3 ink = texture(artwork, gl_TexCoord[0].st).rgb;
+          glow *= ink * ink;
+        }
+        gl_FragColor = vec4(glow, 1.0);
       }
     ]],
-    uniformInt = {sceneDepth = 0},
+    uniformInt = {sceneDepth = 0, artwork = 1},
   })
   if maskShader then
     blurShader = gl.CreateShader({
@@ -103,6 +111,7 @@ local function ensureShaders()
     shaderFailed = true
     return false
   end
+  useArtwork = gl.GetUniformLocation(maskShader, "useArtwork")
   texelStep = gl.GetUniformLocation(blurShader, "stepUV")
   return true
 end
@@ -143,14 +152,24 @@ local function drawMask(x, y)
   gl.LoadMatrix("projection")
   gl.MatrixMode(GL.MODELVIEW)
   gl.LoadMatrix("view")
+  local bound
   for i = 1, count do
     local fx = queue[i]
+    if fx.artwork ~= bound then
+      bound = fx.artwork
+      glTexture(1, bound or false)
+      glUniformInt(useArtwork, bound and 1 or 0)
+    end
     glColor(fx.r, fx.g, fx.b, fx.a * fx.fade)
     glPushMatrix()
     glUnitMultMatrix(fx.unit)
     glUnitPieceMultMatrix(fx.unit, fx.piecenum)
     glUnitPiece(fx.unit, fx.piecenum)
     glPopMatrix()
+  end
+  if bound then
+    glTexture(1, false)
+    glUniformInt(useArtwork, 0)
   end
 end
 

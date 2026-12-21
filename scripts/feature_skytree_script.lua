@@ -13,26 +13,23 @@ function script.Create()
     x,y,z = Spring.GetUnitPosition(unitID)
    -- echo("{name = \"innerCityDeco_inter5\", x = "..x..", z = "..z..", rot = 0 } ")
 
-    hideAll(unitId)
+    hideAll(unitID)
 
     Show(Tree)  
 
-    showOnePiece(TablesOfPiecesGroups["Add"])
+    -- LUPS draws raw geometry, so publish exactly the panels shown by this roll.
+    local panels = { (showOnePiece(TablesOfPiecesGroups["Add"])) }
     for i=1,10 do
         if randChance(99) then
-            if randChance(90) then
-                if TablesOfPiecesGroups["ForrestPlate"][i] then
-                    Show(TablesOfPiecesGroups["ForrestPlate"][i])
-                end
-            else 
-                if TablesOfPiecesGroups["ErrorPlate"][i] then     
-                    Show(TablesOfPiecesGroups["ErrorPlate"][i])
-                end
+            local group = randChance(90) and "ForrestPlate" or "ErrorPlate"
+            local panel = TablesOfPiecesGroups[group][i]
+            if panel then
+                Show(panel)
+                panels[#panels+1] = panel
             end
         end
     end
-     
-  
+    Spring.SetUnitRulesParam(unitID, "skytree_ad_panels", table.concat(panels, ","), {inlos=true})
     Spring.SetUnitAlwaysVisible(unitID, true)
 end
 

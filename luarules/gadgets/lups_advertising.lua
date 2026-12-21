@@ -1,0 +1,88 @@
+function gadget:GetInfo()
+    return {name="LUPS advertising panels", desc="Close-up glow on freestanding signs",
+        author="MOSAIC contributors", license="GPL3", layer=1001, enabled=true}
+end
+if gadgetHandler:IsSyncedCode() then return false end
+
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
+local spGetUnitDefID = Spring.GetUnitDefID
+local spValidUnitID = Spring.ValidUnitID
+
+local function polePanels(id)
+    local map = spGetUnitPieceMap(id)
+    if map then return {map.Add1, map.Add2} end
+end
+
+local function treePanels(id)
+    local selected = spGetUnitRulesParam(id, "skytree_ad_panels")
+    if not selected then return end
+    local panels = {}
+    for piece in selected:gmatch("%d+") do panels[#panels+1] = tonumber(piece) end
+    return panels
+end
+
+local profiles = {
+    [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.11},
+    [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.28},
+}
+local pending, effects = {}, {}
+local lups
+
+local function remove(id)
+    pending[id] = nil
+    if not effects[id] then return end
+    for _,fx in ipairs(effects[id]) do lups.RemoveParticles(fx) end
+    effects[id] = nil
+end
+
+local function register(id,defID)
+    if profiles[defID] and not effects[id] then pending[id] = defID end
+end
+
+function gadget:UnitCreated(id,defID) register(id,defID) end
+function gadget:UnitEnteredLos(id,team,ally,defID) register(id,defID or spGetUnitDefID(id)) end
+function gadget:UnitLeftLos(id) remove(id) end
+function gadget:UnitDestroyed(id) remove(id) end
+
+-- UnitCreated can precede script.Create and the Skytree's visibility roll.
+-- Once attached, LUPS handles projection, LOS, depth and the zoom fade.
+function gadget:Update()
+    if lups ~= GG.Lups then
+        self:Shutdown()
+        lups = GG.Lups
+        if lups and lups.HasParticleClass("UnitPieceLight") then
+            for _,team in ipairs(Spring.GetTeamList()) do
+                for defID in pairs(profiles) do
+                    for _,id in ipairs(spGetTeamUnitsByDefs(team,defID) or {}) do register(id,defID) end
+                end
+            end
+        end
+    end
+    if not next(pending) or not lups or not lups.HasParticleClass("UnitPieceLight") then return end
+    for id,defID in pairs(pending) do
+        if not spValidUnitID(id) then
+            pending[id] = nil
+        else
+            local profile = profiles[defID]
+            local panels = profile.panels(id)
+            if panels then
+                local handles = {}
+                local artwork = "%"..defID..":0"
+                for _,piece in pairs(panels) do
+                    local fx = lups.AddParticles("UnitPieceLight", {
+                        unit=id, piecenum=piece, artwork=artwork,
+                        colormap={{1,1,1,profile.strength}},
+                    })
+                    if fx and fx >= 0 then handles[#handles+1] = fx end
+                end
+                effects[id], pending[id] = handles, nil
+            end
+        end
+    end
+end
+
+function gadget:Shutdown()
+    for id in pairs(effects) do remove(id) end
+end
