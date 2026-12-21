@@ -3,6 +3,7 @@ local textures,shaders={},{}
 local allocations,copies,draws,frame,depth=0,0,0,1,0
 local distance,icon,los,valid,fov=5000,false,true,true,45
 local failAt
+local artwork,enabled,textured=false,0,0
 local function empty() return not next(textures) and not next(shaders) end
 gl=setmetatable({
   CreateTexture=function(w,h)
@@ -22,7 +23,20 @@ gl=setmetatable({
     copies=copies+1
   end,
   RenderToTexture=function(id,fn,...) assert(textures[id]);fn(...) end,
-  UnitPiece=function(id,piece) assert(id==555 and piece==65536);draws=draws+1 end,
+  GetUniformLocation=function(_,key) return key end,
+  Texture=function(unit,handle)
+    if unit==1 and handle~=nil then artwork=handle end
+  end,
+  UniformInt=function(key,value)
+    assert(key=="useArtwork")
+    enabled=value
+  end,
+  UnitPiece=function(id,piece)
+    assert(id==555 and piece==65536)
+    assert(enabled==(artwork and 1 or 0))
+    if artwork then assert(artwork=="%184:0");textured=textured+1 end
+    draws=draws+1
+  end,
 }, {__index=function() return noop end})
 GL={}
 local px,py=950,515
@@ -58,6 +72,11 @@ failAt=4;batch(a);assert(not next(textures) and copies==0)
 batch(a,b);assert(copies==1 and draws==2 and allocations==9)
 for i=1,100 do batch(a,b) end
 assert(allocations==9 and copies==101 and draws==202)
+b.artwork="%184:0"
+batch(b,a,b)
+assert(textured==2 and not artwork and enabled==0 and copies==102)
+batch(a)
+assert(textured==2 and not artwork and enabled==0)
 a:Update(60);assert(a.r==.5)
 px,py=1919,1030;batch(a)
 px,py=0,0;batch(b)
