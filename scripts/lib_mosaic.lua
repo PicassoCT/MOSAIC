@@ -2658,6 +2658,8 @@ end
                 local UnitDefNames = getUnitDefNames(UnitDefs)
                 return {
                     [UnitDefNames["innercitydeco_inter1"].id] = true,
+                    [UnitDefNames["advert_billboard"].id] = true,
+                    [UnitDefNames["advert_signpost"].id] = true,
                     [UnitDefNames["innercitydeco_inter2"].id] = true,
                     [UnitDefNames["innercitydeco_inter3"].id] = true,
                     --[UnitDefNames["innercitydeco_arab"].id] = true,

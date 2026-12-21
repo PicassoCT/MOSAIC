@@ -74,9 +74,10 @@ local function ensureShaders()
         if (useArtwork) {
           // Bright ink emits its own colour. Keep dark print legible.
           vec3 ink = texture(artwork, gl_TexCoord[0].st).rgb;
-          glow *= ink * ink;
+          glow *= ink;
         }
-        gl_FragColor = vec4(glow, 1.0);
+        // Retain coverage through both blur passes to protect printed details.
+        gl_FragColor = vec4(glow, useArtwork ? 0.78 : 0.0);
       }
     ]],
     uniformInt = {sceneDepth = 0, artwork = 1},
@@ -94,12 +95,13 @@ local function ensureShaders()
         void main() {
           vec2 uv = gl_TexCoord[0].xy;
           // Adjacent weights of the 15-tap kernel share a linear sample.
-          vec3 sum = texture(source, uv).rgb * 0.400
+          vec4 center = texture(source, uv);
+          vec3 sum = center.rgb * 0.400
                    + pairAt(uv, 1.44725) * 0.673
                    + pairAt(uv, 3.37830) * 0.341
                    + pairAt(uv, 5.43902) * 0.123
                    + pairAt(uv, 7.00000) * 0.013;
-          gl_FragColor = vec4(sum / 2.7, 1.0);
+          gl_FragColor = vec4(sum / 2.7, center.a);
         }
       ]],
       uniformInt = {source = 0},
@@ -205,7 +207,9 @@ local function drawBatch()
   blur(quarter, quarterTemp, w / 4, h / 4)
   glUseShader(0)
 
-  gl.Blending(GL.ONE, GL.ONE)
+  -- Keep the halo bright outside the artwork and the lettering legible inside.
+  -- Solid-colour effects have zero mask alpha and remain fully additive.
+  gl.Blending(GL.ONE_MINUS_SRC_ALPHA, GL.ONE)
   gl.MatrixMode(GL.PROJECTION)
   glPushMatrix()
   gl.LoadIdentity()

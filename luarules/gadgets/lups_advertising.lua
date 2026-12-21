@@ -23,9 +23,23 @@ local function treePanels(id)
     return panels
 end
 
+local function billboardPanels(id)
+    local map = spGetUnitPieceMap(id)
+    if map then return {map.Panel} end
+end
+
+local function signpostPanels(id)
+    local vertical = spGetUnitRulesParam(id, "advert_vertical")
+    if vertical == nil then return end
+    local map = spGetUnitPieceMap(id)
+    if map then return {map.Backboard, vertical == 1 and map.Vertical or map.Stack} end
+end
+
 local profiles = {
-    [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.11},
-    [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.28},
+    [UnitDefNames.advert_billboard.id] = {panels=billboardPanels, strength=0.48},
+    [UnitDefNames.advert_signpost.id] = {panels=signpostPanels, strength=0.48},
+    [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.41},
+    [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.40},
 }
 local pending, effects = {}, {}
 local lups
