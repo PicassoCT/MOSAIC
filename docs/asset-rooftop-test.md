@@ -12,9 +12,12 @@ orders (including inserted attacks) and automatic shots at buildings are rejecte
 
 ## Animation hook
 
-Implement `rooftopGrappleAnimation()` in `scripts/operativeassetscript.lua`.
-It runs in a unit-script thread, can Sleep, and is signalled off on landing or
-cancellation. There is deliberately no hook, cable, or grapple pose animation.
+`rooftopGrappleAnimation()` in `scripts/operativeassetscript.lua` shows the hook
+and extends/retracts the rope pieces. It runs in a unit-script thread, can Sleep,
+and is signalled off on landing or cancellation. Every rooftop-motion transition
+also hides the hook and rope and resets rope offsets immediately, because a
+cancelled thread cannot run its final cleanup. Death performs the same cleanup.
+A dedicated authored grapple body pose remains to be added.
 The gadget owns the unit's position; the hook should animate model pieces only.
 Walking uses the existing asset animation. Rooftop occupancy forces visibility.
 

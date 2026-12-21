@@ -179,6 +179,12 @@ function onRooftop()
     boolOnRoof = true
 end
 
+function retractGrapplingHook()
+    hideT(RopeTable)
+    Hide(GrapplingHook)
+    for i = 1, #RopeTable do Move(RopeTable[i], y_axis, 0, 0) end
+end
+
 function rooftopGrappleAnimation()
     Show(GrapplingHook)
     for i=1, #RopeTable do
@@ -189,8 +195,7 @@ function rooftopGrappleAnimation()
         Move(RopeTable[i], y_axis, 0, 1000 * translationScale)
     end
     for i = 1, #RopeTable do WaitForMove(RopeTable[i], y_axis) end
-    hideT(RopeTable)
-    Hide(GrapplingHook)
+    retractGrapplingHook()
     -- TODO: user-authored grappling-hook animation.
 end
 
@@ -218,6 +223,8 @@ end
 function setRooftopMotion(mode)
     if mode then releaseHumanShield() end
     Signal(SIG_ROOFTOP_ANIMATION)
+    -- Signal can interrupt WaitForMove before the animation's own cleanup.
+    retractGrapplingHook()
     rooftopMotion = mode
     boolOnRoof = mode ~= nil
     setViewRadius(unitID, boolOnRoof and FAR_SIGHTED or NEAR_SIGHTED)
@@ -749,6 +756,8 @@ function script.Killed(recentDamage, maxHealth)
     bodyDying = true
     boolInClosedCombat = false
     SetSignalMask(0)
+    Signal(SIG_ROOFTOP_ANIMATION)
+    retractGrapplingHook()
     Signal(SIG_ANIM + SIG_UP + SIG_LOW + SIG_STOP)
     -- Preserve the authored death as a variation alongside the procedural falls.
     if math.random(1,8) == 1 then
