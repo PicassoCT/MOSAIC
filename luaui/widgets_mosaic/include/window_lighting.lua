@@ -150,17 +150,24 @@ return function()
         end)
         gl.UseShader(0);gl.Color(1,1,1,1)
     end
-    -- Older Recoil ReadPixels chunks row-major memory into [width][height].
+    -- Recoil now returns [row][column]. Legacy builds either group the
+    -- same pixel stream into width chunks or index it as [column][row].
     -- Probe the actual return layout once; don't transpose/rotate courtyard masks.
-    local readChunked
+    local readSequential
     local function readPixels(w,h)
         local p=gl.ReadPixels(0,0,w,h,GL.RGBA);assert(type(p)=='table','pixel readback unavailable')
         local out={}
-        for y=0,h-1 do for x=0,w-1 do
-            if readChunked then
-                local i=y*w+x;out[i+1]=p[math.floor(i/h)+1][i%h+1]
-            else out[y*w+x+1]=p[x+1][y+1] end
-        end end
+        if readSequential then
+            -- Flatten in storage order for both row-major layouts, including
+            -- the 4:1 facade capture where #p differs between engine versions.
+            for row=1,#p do
+                local pixels=p[row]
+                for col=1,#pixels do out[#out+1]=pixels[col] end
+            end
+        else
+            for y=1,h do for x=1,w do out[(y-1)*w+x]=p[x][y] end end
+        end
+        assert(#out==w*h, 'incomplete pixel readback')
         return out
     end
     function self:Allocate()
@@ -196,7 +203,7 @@ return function()
             dataPass(2,2,function(x,y)return x,y,0,1 end)
             local p=gl.ReadPixels(0,0,2,2,GL.RGBA)
             assert(type(p)=='table' and p[1] and p[1][2],'pixel readback unavailable')
-            readChunked=p[1][2][1]>0.5
+            readSequential=p[1][2][1]>0.5
         end)
         dropTex(probe);self.allocated=true;self.terrainDirty=true
     end
