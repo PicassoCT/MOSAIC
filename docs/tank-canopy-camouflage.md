@@ -11,6 +11,13 @@ all seven movement meshes and all seven evening meshes publish only their
 currently visible pieces. Movement no longer resets to the same frame, evening
 meshes are passed as lists, and the initial model reset finishes before unfolding.
 
+Tanks and smuggler outposts share the projection. In `DrawGenesis`, the gadget
+temporarily clears the two shadow-pass bits for each visible unit with active
+camouflage. Recoil casts shadows per unit, so this also removes the shadow
+extending beyond the canopy or net. Other units and features still cast shadows.
+The gadget restores the bits in `DrawWorldPreUnit`, with cleanup on a skipped
+world pass or shutdown. Engines without draw masks retain the original shadows.
+
 `gfx_tank_camouflage.lua` copies the lit framebuffer in `DrawWorldPreUnit`, before
 the engine draws units or features, and redraws those panels in `DrawWorld` with
 depth testing. Sampling uses camera screen coordinates, so an oblique view shows
@@ -20,9 +27,9 @@ The shader uses six-pixel cells, 48 colour levels, mild fixed calibration error,
 roughly 2% temporary neighbour-sampling faults and a few darker cells. Faults
 refresh seven times per second. There is no additive glow at night.
 
-One RGB8 texture is shared by all visible equipped tanks (about 6 MiB at 1080p,
+One RGB8 texture is shared by all visible projectors (about 6 MiB at 1080p,
 24 MiB at 4K). There is one framebuffer copy per rendered view containing an
-eligible tank, no extra scene render and no CPU readback. Icons, incomplete units,
+eligible tank or outpost, no extra scene render and no CPU readback. Icons, incomplete units,
 engine-cloaked units, dead/hidden units and units outside local LOS are excluded
 before capture. Full-view spectators are supported. Resize/shutdown delete the
 texture; shader/allocation failure leaves the ordinary engine panels visible.
@@ -37,10 +44,11 @@ texture; shader/allocation failure leaves the ordinary engine panels visible.
    animation frames must not accumulate or appear as floating panels.
 4. Move behind a building and outside LOS. The projection must remain occluded.
    Also check icon zoom, construction, destruction, resizing and LuaRules reload.
+5. With shadows enabled, place an equipped tank and a smuggler outpost beside
+   an ordinary tank. Only the ordinary tank should cast a shadow on the ground.
 
-The capture includes terrain lighting, existing terrain shadows and tracks. It
-does not erase the tank's physical shadow or tracks, and it does not reproduce
-water, units, features or effects drawn after the pre-unit pass. Those remain
+The capture includes terrain lighting, surrounding shadows and tracks. It
+excludes water, units, features or effects drawn after the pre-unit pass. Those remain
 limitations of a terrain-only camouflage projection. Reflections use the normal
 engine material. Final appearance still needs an in-game Recoil check.
 

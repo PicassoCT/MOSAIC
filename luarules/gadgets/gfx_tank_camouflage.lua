@@ -52,6 +52,10 @@ local spGetGameFrame = Spring.GetGameFrame
 local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitEngineDrawMask = Spring.GetUnitEngineDrawMask
+local spSetUnitEngineDrawMask = Spring.SetUnitEngineDrawMask
+local bitAnd, bitOr = math.bit_and, math.bit_or
+local shadowPasses = 16 + 32 -- Recoil SO_SHOPAQ_FLAG and SO_SHTRAN_FLAG
 local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local spGetUnitIsDead = Spring.GetUnitIsDead
@@ -101,7 +105,20 @@ function gadget:ViewResize()
     releaseTexture()
 end
 
-function gadget:DrawWorldPreUnit()
+-- Shadows are baked into the terrain before DrawWorldPreUnit. Exclude only
+-- active projectors from shadow casting, then return the bits we removed.
+local function restoreShadows()
+    for _, entry in ipairs(candidates) do
+        if entry.shadowBits then
+            local mask = spGetUnitEngineDrawMask(entry.id)
+            if mask then spSetUnitEngineDrawMask(entry.id, bitOr(mask, entry.shadowBits)) end
+            entry.shadowBits = nil
+        end
+    end
+end
+
+function gadget:DrawGenesis()
+    restoreShadows() -- the last world pass may have been skipped
     captured = false
     candidates = {}
     if not shader then return end
@@ -121,12 +138,25 @@ function gadget:DrawWorldPreUnit()
                     pieces[i] = id
                 end
                 if #pieces == count then
-                    candidates[#candidates + 1] = {id = unitID, pieces = pieces}
+                    local entry = {id = unitID, pieces = pieces}
+                    candidates[#candidates + 1] = entry
+                    if spGetUnitEngineDrawMask and spSetUnitEngineDrawMask then
+                        local mask = spGetUnitEngineDrawMask(unitID)
+                        local bits = mask and bitAnd(mask, shadowPasses)
+                        if bits and bits ~= 0 then
+                            entry.shadowBits = bits
+                            spSetUnitEngineDrawMask(unitID, mask - bits)
+                        end
+                    end
                 end
             end
         end
     end
-    if #candidates == 0 then return end
+end
+
+function gadget:DrawWorldPreUnit()
+    restoreShadows()
+    if not shader or #candidates == 0 then return end
 
     local sx, sy, ox, oy = spGetViewGeometry()
     if sx <= 0 or sy <= 0 then return end
@@ -145,7 +175,7 @@ function gadget:DrawWorldPreUnit()
         end
     end
     -- Recoil draws lit terrain before DrawWorldPreUnit, units/features after it.
-    -- One shared copy, only when an equipped tank is visible; no second world
+    -- One shared copy for visible tanks and outposts; no second world
     -- render, per-unit textures, GPU readback, or dependency on deferred buffers.
     glCopyToTexture(terrainTexture, 0, 0, originX, originY, width, height)
     captured = true
@@ -188,6 +218,8 @@ function gadget:DrawWorld()
 end
 
 function gadget:Shutdown()
+    restoreShadows()
+    candidates = {}
     releaseTexture()
     if shader then glDeleteShader(shader); shader = nil end
     candidates = {}
