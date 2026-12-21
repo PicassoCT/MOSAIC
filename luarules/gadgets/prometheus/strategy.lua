@@ -16,6 +16,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         gadget.expansionTerrain=VFS.Include("luarules/gadgets/prometheus/expansion_terrain.lua")(expansionPolicy)
     end
     local terrain=gadget.expansionTerrain
+    local coast=VFS.Include("luarules/gadgets/prometheus/operative_coast.lua")(terrain)
     local expansion=VFS.Include("luarules/gadgets/prometheus/expansion.lua")(teamID,gaia,terrain,expansionPolicy)
     local spGetUnitCommands=Spring.GetUnitCommands
     local spGetUnitPosition=Spring.GetUnitPosition
@@ -133,7 +134,27 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local instantaneous=cmd==CMD.CLOAK or cmd==CMD.FIRE_STATE or cmd==CMD.MOVE_STATE
         local last=instantaneous and settings[id] and settings[id][cmd] or (not instantaneous and orders[id])
         if not force and last and last.signature==signature and (busy(id) or frame-last.frame<300) then return true end
-        local ok=GiveOrderToUnit(id,cmd,params or {},{})
+        -- Plan only after duplicate suppression. Keep the final destination
+        -- as the job signature so revisiting tactics does not clear the queue.
+        local options={}
+        if cmd==CMD.MOVE and params and params[3] then
+            local def=definition(id)
+            if def and zapPolicy.operatives[def.id] then
+                local via,waiting=coast.Plan(id,def,position(id),{x=params[1],z=params[3]},frame)
+                if waiting then return false end
+                if via then
+                    for _,point in ipairs(via) do
+                        if not GiveOrderToUnit(id,CMD.MOVE,point,options) then
+                            diagnostics.rejected=diagnostics.rejected+1
+                            return false
+                        end
+                        diagnostics.queued=diagnostics.queued+1
+                        options={"shift"}
+                    end
+                end
+            end
+        end
+        local ok=GiveOrderToUnit(id,cmd,params or {},options)
         if ok then
             diagnostics.queued=diagnostics.queued+1
             local record={signature=signature,frame=frame,job=job}
@@ -885,7 +906,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if eligible and (assignments[t.id] or 0)<(role and 1 or (3+math.floor(adaptation.tier/2))) then
                 local danger=risk(t.pos,650)
                 if danger<=math.max(group*2,role and (attacker.metalCost or 500)/500*1.5 or 0) then
-                    local s=t.value/(1+distance(p,t.pos)/1000000+danger)
+                    local d2=distance(p,t.pos)
+                    if role then d2=coast.Cost(attacker,p,t.pos,d2) end
+                    local s=t.value/(1+d2/1000000+danger)
                     if not score or s>score then best,score=t,s end
                 end
             end

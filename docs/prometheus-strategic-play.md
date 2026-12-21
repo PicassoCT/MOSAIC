@@ -70,6 +70,22 @@ missed. Construction retries still handle actual local access failures.
 The expansion log reports the selected house, district, entrance count/width
 and existing investment. Tuning lives in `configs/prometheus/expansion.lua`.
 
+## Operative routes near water
+
+When scoring raid and assassination targets on separate land components,
+Prometheus adds the distance the operative could walk during a minute of
+lost cloak. For a new move order it samples the direct approach for water.
+Swimming costs about 3.33 times the walking time for that portion, plus
+60 seconds for the post-swim cloak cooldown. Shallow wading gets a smaller
+five-second planning penalty.
+
+The planner follows the existing terrain distance field toward the goal
+and checks shortcuts for dry ground. It can also probe both sides of an
+inlet while the survey is warming up. It sends at most eight intermediate
+moves before the original destination. If a land route is unavailable or
+too expensive, the operative can still swim. Narrow channels, moving targets
+and engine path adjustments can change where the unit actually walks.
+
 ## Optional electronic warfare
 
 Every strategy pass checks the existing establishment thresholds of 5,400

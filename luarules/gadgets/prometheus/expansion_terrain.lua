@@ -191,6 +191,26 @@ return function(policy)
         local cell=T.Cell(p)
         return routes and cell and routes[cell]
     end
+    -- Walk downhill through the existing, incrementally computed distance
+    -- field. No second path search or queries about unit occupancy.
+    function T.LandRoute(from,to)
+        local cell,goal=T.Cell(from),T.Cell(to)
+        if not cell or not goal or not T.Connected(from,to) then return end
+        local costs=T.Routes(to)
+        if not costs then return nil,true end
+        local path={}
+        while cell~=goal and #path<512 do
+            local best=cell
+            for _,other in ipairs(neighbors(cell)) do
+                if other and costs[other] and costs[other]<costs[best] then best=other end
+            end
+            if best==cell then return end
+            cell=best
+            local x,z=coordinates(cell)
+            path[#path+1]={x=x,z=z}
+        end
+        if cell==goal then return path end
+    end
     function T.Update()
         local work=not T.ready and survey or jobs[1]
         if not work then return end
