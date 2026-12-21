@@ -28,6 +28,7 @@ local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spValidUnitID = Spring.ValidUnitID
 local ceil, floor, min, max = math.ceil, math.floor, math.min, math.max
 local sqrt, tan, rad, abs = math.sqrt, math.tan, math.rad, math.abs
+local glCulling, glScissor = gl.Culling, gl.Scissor
 local glColor, glTexture, glTexRect = gl.Color, gl.Texture, gl.TexRect
 local glPushMatrix, glPopMatrix = gl.PushMatrix, gl.PopMatrix
 local glUnitMultMatrix, glUnitPieceMultMatrix = gl.UnitMultMatrix, gl.UnitPieceMultMatrix
@@ -77,7 +78,7 @@ local function ensureShaders()
           glow *= ink;
         }
         // Retain coverage through both blur passes to protect printed details.
-        gl_FragColor = vec4(glow, useArtwork ? 0.78 : 0.0);
+        gl_FragColor = vec4(glow, useArtwork ? 0.85 : 0.0);
       }
     ]],
     uniformInt = {sceneDepth = 0, artwork = 1},
@@ -190,6 +191,10 @@ local function drawBatch()
   if not ensureShaders() or not ensureTargets(w, h) then return end
   lastDraw = spGetGameFrame()
   local depth, half, halfTemp, quarter, quarterTemp = unpack(targets)
+  -- Other particle layers can leave face culling or a scissor test enabled.
+  -- Both faces of a panel and the full blur quads must reach the mask.
+  glCulling(false)
+  glScissor(false)
   gl.DepthTest(false)
   gl.DepthMask(false)
   gl.AlphaTest(false)
@@ -234,6 +239,8 @@ function UnitPieceLight.BeginDraw()
 end
 
 function UnitPieceLight:Draw()
+  -- The renderer can switch to a strategic icon after the visibility pass.
+  if spIsUnitIcon(self.unit) then return end
   local x, y = spWorldToScreenCoords(self.x, self.y, self.z)
   -- Perspective magnifies the side of the sphere nearest the camera.
   local offset = max(abs(x - vsx/2), abs(y - vsy/2))

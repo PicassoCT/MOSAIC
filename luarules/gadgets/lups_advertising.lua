@@ -9,6 +9,7 @@ local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local spGetUnitDefID = Spring.GetUnitDefID
 local spValidUnitID = Spring.ValidUnitID
+local spGetSpectatingState = Spring.GetSpectatingState
 
 local function polePanels(id)
     local map = spGetUnitPieceMap(id)
@@ -36,13 +37,13 @@ local function signpostPanels(id)
 end
 
 local profiles = {
-    [UnitDefNames.advert_billboard.id] = {panels=billboardPanels, strength=0.48},
-    [UnitDefNames.advert_signpost.id] = {panels=signpostPanels, strength=0.48},
-    [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.41},
-    [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.40},
+    [UnitDefNames.advert_billboard.id] = {panels=billboardPanels, strength=0.65},
+    [UnitDefNames.advert_signpost.id] = {panels=signpostPanels, strength=0.65},
+    [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.54},
+    [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.52},
 }
 local pending, effects = {}, {}
-local lups
+local lups, fullView
 
 local function remove(id)
     pending[id] = nil
@@ -57,13 +58,22 @@ end
 
 function gadget:UnitCreated(id,defID) register(id,defID) end
 function gadget:UnitEnteredLos(id,team,ally,defID) register(id,defID or spGetUnitDefID(id)) end
-function gadget:UnitLeftLos(id) remove(id) end
+function gadget:UnitLeftLos(id)
+    if not (effects[id] or pending[id]) then return end
+    -- A full-view spectator receives LOS events from both AIs. One team
+    -- losing sight of a panel must not detach the spectator's light.
+    if fullView then return end
+    remove(id)
+end
 function gadget:UnitDestroyed(id) remove(id) end
 
 -- UnitCreated can precede script.Create and the Skytree's visibility roll.
 -- Once attached, LUPS handles projection, LOS, depth and the zoom fade.
 function gadget:Update()
-    if lups ~= GG.Lups then
+    local _, currentView
+    if spGetSpectatingState then _, currentView = spGetSpectatingState() end
+    if lups ~= GG.Lups or currentView ~= fullView then
+        fullView = currentView
         self:Shutdown()
         lups = GG.Lups
         if lups and lups.HasParticleClass("UnitPieceLight") then
