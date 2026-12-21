@@ -531,6 +531,19 @@ function getGameConfig()
 
         -- Dispatch and pursuit timers are simulation frames, including durationFrames.
         police = {
+            waterSearch = {
+                unitName = "house_spinner",
+                maxSearches = 2,
+                hoverFrames = 60 * 30,
+                approachFrames = 90 * 30,
+                retryFrames = 3 * 30,
+                reportLifetimeFrames = 60 * 30,
+                height = 542,
+                arrivalRadius = 64,
+                mergeRadius = 240,
+                interruptRadius = 1200,
+                interruptKinds = {violence=true, bomber=true, hostage_death=true},
+            },
             carChase = {
                 intervalDays = 12,
                 chancePercent = 50,

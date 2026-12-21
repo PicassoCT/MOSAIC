@@ -81,6 +81,8 @@ local searchlightVertexIncrement = (math.pi * 2) / searchlightVertexCount
 local searchlightBuildingAngle = 0
 
 local lightList = {}
+local spinnerSearchTypes = {}
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 
 local vsx, vsy
 
@@ -269,6 +271,43 @@ local function DrawSearchlights(hours, minutes)
   end  
 end
 
+-- Reuse the legacy night beam and surface-pool geometry for airborne searches,
+-- including when the newer ground-vehicle headlight renderer is active.
+local function DrawSpinnerSearchlights(fade)
+  if fade <= 0 or searchlightVertexCount < 2 then return end
+  local cx,cy,cz = GetCameraPosition()
+  for _,id in ipairs(GetVisibleUnits(-1,30,false) or {}) do
+    if spinnerSearchTypes[GetUnitDefID(id)]
+      and spGetUnitRulesParam(id,'police_water_searchlight') == 1
+      and not GetUnitIsCloaked(id) and not GetUnitTransporter(id) then
+      local x = spGetUnitRulesParam(id,'police_water_search_x')
+      local z = spGetUnitRulesParam(id,'police_water_search_z')
+      local px,py,pz = GetUnitPosition(id)
+      if x and z and px then
+        local radius = math.max(25,math.min(120,GetUnitRadius(id)*2))
+        local strength = math.min(2,searchlightStrength/0.6)*fade
+        glBlending(GL_DST_COLOR,GL_ONE)
+        glColor(currColorInverse[1]*fade,currColorInverse[2]*fade,currColorInverse[3]*fade,1)
+        if baseType == 2 then
+          glDepthTest(true)
+          glBeginEnd(GL_TRIANGLE_FAN,ConeVertices,x,z,radius,0,0,cx,cy,cz)
+        elseif baseType == 1 then
+          glDepthTest(false)
+          glBeginEnd(GL_POLYGON,BaseVertices,x,z,radius,0,0)
+        end
+        glBlending(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
+        if drawBeam then
+          glColor(searchlightBeamColor[1],searchlightBeamColor[2],searchlightBeamColor[3],searchlightBeamColor[4]*strength)
+          glDepthTest(true)
+          glBeginEnd(GL_TRIANGLE_FAN,BeamVertices,x,z,radius,0,0,px,py,pz)
+        end
+        glColor(1,1,1,1)
+        glDepthTest(false)
+      end
+    end
+  end
+end
+
 local function TogglePreUnit()
   preUnit = not preUnit
   if (preUnit) then
@@ -323,6 +362,7 @@ function widget:Initialize()
   vsx, vsy = widgetHandler:GetViewSizes()
   
   for unitDefID, unitDef in pairs(UnitDefs) do
+    if unitDef.name == "house_spinner" then spinnerSearchTypes[unitDefID] = true end
     if (string.find(unitDef.name, "truck")) and not string.find(unitDef.name, "payload")then
       lightList[unitDefID] = true
     end
@@ -373,6 +413,11 @@ end
 
 function widget:DrawWorld()
   if searchlightStrength <= 0 then return end
+  local _, _, _, searchPercent = getDayTime()
+  local searchHour = searchPercent*24
+  local searchFade = searchHour < 7 and math.min(1,7-searchHour) or
+      (searchHour > 17 and math.min(1,searchHour-17) or 0)
+  if forceHeadlights then searchFade=1 end
   if headlights then
     local _, _, _, percent = getDayTime()
     -- Match the extended neon lighting window, with full headlights at night.
@@ -384,5 +429,6 @@ function widget:DrawWorld()
   elseif hours < 7 or hours > 18 then
     DrawSearchlights(hours, minutes)
   end
+  DrawSpinnerSearchlights(searchFade)
 end
 

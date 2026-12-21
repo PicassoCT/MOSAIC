@@ -6,6 +6,12 @@ include "lib_debug.lua"
 local TablesOfPiecesGroups = {}
 function script.HitByWeapon(x, z, weaponDefID, damage) end
 Aimspot = piece("Aimspot")
+local lifetime = include("lib_police_spinner_lifetime.lua")(unitID)
+local SIG_LIFETIME = 1
+local function serviceLife()
+    SetSignalMask(SIG_LIFETIME)
+    lifetime.Run()
+end
 
 function script.Create()
     Hide(Aimspot)
@@ -13,21 +19,7 @@ function script.Create()
     Spring.SetUnitNeutral(unitID, false)
     -- generatepiecesTableAndArrayCode(unitID)
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
-    StartThread(lifeTime, unitID,  math.random(1,2)* 60 * 1000, true, false,
-                  function()
-                    Spring.MoveCtrl.Enable(unitID, true)
-                    for i=1, 200 do
-                        x,y,z = Spring.GetUnitPosition(unitID)
-                        h = Spring.GetGroundHeight(x,z)
-                        y = y -3 
-                        if h + 10 > y then
-                            break
-                        end
-                        Spring.MoveCtrl.SetPosition(unitID, x,y,z)
-                        Sleep(30)
-                    end
-                    Spring.MoveCtrl.Enable(unitID, false)
-                  end)
+    StartThread(serviceLife)
 
     -- Spring.MoveCtrl.Enable(unitID,true)
     -- x,y,z =Spring.GetUnitPosition(unitID)
@@ -36,6 +28,8 @@ function script.Create()
 end
 
 function script.Killed(recentDamage, _)
+    Signal(SIG_LIFETIME)
+    lifetime.Shutdown()
 
     -- createCorpseCUnitGeneric(recentDamage)
     return 1
@@ -62,6 +56,14 @@ function script.AimFromWeapon1() return Aimspot end
 
 function script.QueryWeapon1() return Aimspot end
 
-function script.AimWeapon1(Heading, pitch) return true end
+function script.AimWeapon1(Heading, pitch)
+    return Spring.GetUnitRulesParam(unitID,"police_water_search") ~= 1
+        and Spring.GetUnitRulesParam(unitID,"police_spinner_retiring") ~= 1
+end
+
+function script.BlockShot1()
+    return Spring.GetUnitRulesParam(unitID,"police_water_search") == 1
+        or Spring.GetUnitRulesParam(unitID,"police_spinner_retiring") == 1
+end
 
 function script.FireWeapon1() return true end

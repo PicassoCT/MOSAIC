@@ -24,11 +24,12 @@ if (gadgetHandler:IsSyncedCode()) then
     end
 
     function gadget:AllowUnitCloak(id)
-        return not GG.RaidersActive[id] and not (swimmingDefs[Spring.GetUnitDefID(id)] and swimmingPolicy.InWater(id))
+        return not GG.RaidersActive[id] and not (swimmingDefs[Spring.GetUnitDefID(id)] and swimmingPolicy.CloakBlocked(id))
     end
 
     function gadget:AllowCommand(id, defID, teamID, command, params)
-        return not (GG.RaidersActive[id] and command == CMD.CLOAK and params[1] ~= 0)
+        return not (command == CMD.CLOAK and params[1] ~= 0 and
+            (GG.RaidersActive[id] or (swimmingDefs[defID] and swimmingPolicy.CloakBlocked(id))))
     end
 
     if not GG.AerosolAffectedCivilians then GG.AerosolAffectedCivilians = {} end

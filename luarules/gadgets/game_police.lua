@@ -22,7 +22,7 @@ local houses = getCultureUnitModelTypes(config.game.culture,"house",UnitDefs)
 local scraps = getScrapheapTypeTable(UnitDefs)
 local incidents, officers = {}, {}
 local revealedSafehouses = {}
-local bribery, hostages, patrols, nearMisses, carChase
+local bribery, hostages, patrols, nearMisses, carChase, waterSearch
 local damageToPolice = 0
 local reportDelay = cfg.dispatch.reportDelayFrames or 240
 local escapeTime = cfg.pursuit.escapeFrames or 900
@@ -50,12 +50,14 @@ local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetUnitLosState = Spring.GetUnitLosState
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitRadius = Spring.GetUnitRadius
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitStates = Spring.GetUnitStates
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spSetUnitCloak = Spring.SetUnitCloak
 local spSetUnitNeutral = Spring.SetUnitNeutral
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spTestMoveOrder = Spring.TestMoveOrder
 local spValidUnitID = Spring.ValidUnitID
 local tableSort = table.sort
@@ -145,10 +147,12 @@ end
 hostages = VFS.Include("luarules/gadgets/include/police_hostages.lua").New(config, officers, position, move, spawnLocation, scanner.Report)
 
 local function dispatch(incident,frame)
-    local officer, count = nil,0
+    local preferred = waterSearch and waterSearch.ReleaseForIncident(incident.location,incident.kind)
+    local officer, count = preferred,0
     for id,state in pairs(officers) do
         if not state.patrol then count=count+1 end
-        if not state.patrol and not state.chase and not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
+        if not preferred and not state.patrol and not state.chase and not state.waterSearch
+            and not state.returningToPad and not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
             (not officer or id<officer) then officer=id end
     end
     if not officer and count < cfg.population.maxOfficers then
@@ -210,13 +214,18 @@ function gadget:AllowCommand(id,defID,team,command,params)
     return bribery.Command(id,defID,team,command,params)
 end
 function gadget:AllowWeaponTarget(id,target,weaponNum,weaponDef,priority)
-    return not hostages.IsHoldingFire(id) and bribery.AllowWeaponTarget(id,target),priority
+    return not (officers[id] and (officers[id].waterSearch or officers[id].returningToPad))
+        and not hostages.IsHoldingFire(id) and bribery.AllowWeaponTarget(id,target),priority
 end
 function gadget:AllowUnitCloak(id)
     local exposure = revealedSafehouses[id]
     return not exposure or spGetGameFrame() >= exposure.untilFrame
 end
 function gadget:UnitTaken(id,defID)
+    if waterSearch then waterSearch.Removed(id) end
+    if UnitDefNames.house_spinner and defID==UnitDefNames.house_spinner.id then
+        spSetUnitRulesParam(id,"police_spinner_retiring",0,{inlos=true})
+    end
     if carChase then carChase.Removed(id) end
     hostages.Destroyed(id)
     bribery.Destroyed(id)
@@ -231,7 +240,15 @@ function gadget:UnitCreated(id,defID,team,builder)
     local routine = GG.PoliceRoutineSpawn or (GG.PoliceRoutinePatrol and GG.PoliceRoutinePatrol[id])
     bribery.Created(id,defID,builder)
     if policeTypes[defID] and spGetUnitTeam(id)==gaia then
-        officers[id]={expires=spGetGameFrame()+cfg.dispatch.durationFrames,patrol=routine}
+        officers[id]={expires=spGetGameFrame()+cfg.dispatch.durationFrames,patrol=routine,
+            waterSearch=GG.PoliceWaterSearchSpawn}
+        if UnitDefNames.house_spinner and defID==UnitDefNames.house_spinner.id then
+            officers[id].expires=math.huge -- The unit script owns its normal service lifetime and pad landing.
+            officers[id].returningToPad=spGetUnitRulesParam(id,"police_spinner_retiring")==1
+        end
+        if GG.PoliceWaterSearchSpawn then
+            spSetUnitRulesParam(id,"police_water_search",1,{inlos=true})
+        end
         spSetUnitNeutral(id,false)
     end
     -- Cybercrime reports only after completion, at its building, with a slow response.
@@ -242,6 +259,7 @@ function gadget:UnitCreated(id,defID,team,builder)
     end
 end
 function gadget:UnitDestroyed(id,defID)
+    if waterSearch then waterSearch.Removed(id,true) end
     if carChase then carChase.Removed(id,true) end
     hostages.Destroyed(id)
     bribery.Destroyed(id)
@@ -279,6 +297,10 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
     end
 end
 function gadget:Initialize()
+    if cfg.waterSearch then
+        waterSearch=VFS.Include("luarules/gadgets/include/police_water_search.lua").New(config,officers,position,spawnLocation)
+        GG.PoliceSpinners=waterSearch
+    end
     nearMisses = VFS.Include("luarules/gadgets/include/police_near_misses.lua").New(config, position, move)
     patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move, trucks)
     if cfg.carChase then
@@ -287,6 +309,17 @@ function gadget:Initialize()
     GG.ReportBomberCharge = function(id)
         report(id,id,"bomber")
         scanner.Flush()
+    end
+    GG.ReportSwimming = function(id)
+        local p = position(id)
+        if not p then return false end
+        -- This is a public sighting, not a crime or a pursuit. Preserve any
+        -- queued incident before publishing this fixed water-entry location.
+        scanner.Flush()
+        scanner.Report("swimming", p)
+        scanner.Flush()
+        if waterSearch then waterSearch.Report(p,spGetGameFrame()) end
+        return true
     end
     GG.PoliceHostages = hostages
     GG.ReportCyberCrime = reportCyberCrime
@@ -316,13 +349,16 @@ function gadget:GameFrame(frame)
         end
     end
     if carChase then carChase.Update(frame) end
+    if waterSearch then waterSearch.Update(frame) end
     for id,state in pairs(officers) do
         local incident=state.incident
         if incident and incident.kind=="hostage_death" and
             (not alive(incident.attacker) or frame>=state.expires) then
             releaseOfficer(id,frame);incident=nil
         end
-        if state.patrol then
+        if state.waterSearch or state.returningToPad then
+            -- The airborne search owns a fixed report location and its lifetime.
+        elseif state.patrol then
             -- Routine visits have their own route and lifetime, independent of dispatch.
         elseif state.chase then
             -- The chase controller follows civilian traffic without attacking.
@@ -368,7 +404,7 @@ function gadget:GameFrame(frame)
                 state.nextOrder=frame+150
                 state.wasVisible=false
             end
-        elseif frame>=state.expires then
+        elseif frame>=state.expires and not (UnitDefNames.house_spinner and spGetUnitDefID(id)==UnitDefNames.house_spinner.id) then
             spDestroyUnit(id,false,true)
         end
     end
@@ -385,7 +421,10 @@ function gadget:GameFrame(frame)
 end
 
 function gadget:Shutdown()
+    if waterSearch then waterSearch.Shutdown() end
+    if GG.PoliceSpinners==waterSearch then GG.PoliceSpinners=nil end
     GG.ReportBomberCharge = nil
+    GG.ReportSwimming = nil
     if carChase then carChase.Shutdown() end
     if patrols then patrols.Shutdown() end
     hostages.Shutdown()

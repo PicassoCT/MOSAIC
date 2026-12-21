@@ -102,7 +102,7 @@ function M.New(config, officers, position, move, spawnLocation, report)
                         for _,candidate in ipairs(sorted(officers)) do
                             count=count+1
                             local state=officers[candidate]
-                            if not id and not state.patrol and not state.chase and not state.incident and not state.cordon and not GG.PoliceBribes[candidate]
+                            if not id and not state.patrol and not state.chase and not state.waterSearch and not state.returningToPad and not state.incident and not state.cordon and not GG.PoliceBribes[candidate]
                                 and position(candidate) and Spring.GetUnitDefID(candidate)==carDef then id=candidate end
                         end
                         if not id and count<config.police.population.maxOfficers then

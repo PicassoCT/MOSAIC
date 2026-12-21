@@ -5,8 +5,12 @@ local spGetUnitTransporter = Spring.GetUnitTransporter
 local spGetGameFrame = Spring.GetGameFrame
 local spSetUnitCloak = Spring.SetUnitCloak
 local spGetUnitVelocity = Spring.GetUnitVelocity
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local mathSin, mathRad = math.sin, math.rad
 local M = {names = {operativeasset=true, operativepropagator=true, operativeinvestigator=true}}
+local cloakCooldownFrames = 60 * ((Game and Game.gameSpeed) or 30)
+local allied = {allied=true}
 
 function M.InWater(id, depth)
     if spGetUnitTransporter(id) then return false end
@@ -14,10 +18,30 @@ function M.InWater(id, depth)
     return x ~= nil and y <= 2 and spGetGroundHeight(x,z) < -(depth or 1)
 end
 
+-- Unit rules share the wet/drying state between unit scripts and the engine's
+-- cloak gate. Only water-entry/exit transitions write; no per-tick timer spam.
+function M.CloakBlocked(id)
+    local wet = spGetUnitRulesParam(id, 'swim_cloak_pending') == 1
+    if M.InWater(id) then
+        if not wet and M.InWater(id, 8) then
+            spSetUnitRulesParam(id, 'swim_cloak_pending', 1, allied)
+        end
+        return true
+    end
+    local frame = spGetGameFrame()
+    if wet then
+        spSetUnitRulesParam(id, 'swim_cloak_pending', 0, allied)
+        spSetUnitRulesParam(id, 'swim_cloak_until', frame + cloakCooldownFrames, allied)
+        return true
+    end
+    return frame < (spGetUnitRulesParam(id, 'swim_cloak_until') or 0)
+end
+
 function M.New(id, turn, move, translationScale)
     local scale = translationScale or 1
     local pieces = Spring.GetUnitPieceMap(id)
     local active = false
+    local reportedSwimming = false
     local bodyNames = {"center", "Torso", "Head", "UpArm1", "UpArm2", "LowArm1", "LowArm2",
         "UpLeg1", "UpLeg2", "LowLeg1", "LowLeg2"}
     local function rotate(name, axis, degrees)
@@ -31,9 +55,12 @@ function M.New(id, turn, move, translationScale)
     end
     return {
         InWater = function() return M.InWater(id) end,
+        CloakBlocked = function() return M.CloakBlocked(id) end,
         Active = function() return active end,
         Update = function(suspended)
-            if M.InWater(id) then spSetUnitCloak(id, false) end
+            local inWater = M.InWater(id)
+            if M.CloakBlocked(id) then spSetUnitCloak(id, false) end
+            if not inWater then reportedSwimming = false end
             if suspended then active=false; return end
             local swimming = M.InWater(id, 8)
             if not swimming then
@@ -43,6 +70,11 @@ function M.New(id, turn, move, translationScale)
             end
             if not active then reset() end
             active = true
+            -- One fixed-location radio report per swim, even if another body
+            -- animation temporarily suspends the strokes or we reach shallows.
+            if not reportedSwimming and GG and GG.ReportSwimming then
+                reportedSwimming = GG.ReportSwimming(id) == true
+            end
             -- Prone crawl with alternating arm pulls and flutter kicks. Idle
             -- swimmers paddle more gently; simulation frames keep it deterministic.
             local vx,_,vz = spGetUnitVelocity(id)

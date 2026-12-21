@@ -361,6 +361,7 @@ function vtolLoop(unitID, plane, restTimeMs, timeBetweenFlightsMs, factor)
     -- includes the roof's procedural placement, model scale and building heading.
     local function padPosition(pad)
         if not pad or not doesUnitExistAlive(pad.unitID) then return end
+        if (GG.VTOLPadReservations or {})[pad.unitID..":"..pad.plane] then return end
         local x,y,z = Spring.GetUnitPiecePosDir(pad.unitID, pad.plane)
         if x then return {x=x, y=y, z=z} end
     end

@@ -1123,7 +1123,7 @@ end
 function spawnDecoyCivilian()
     -- spawnDecoyCivilian
     Sleep(10)
-    if swimming and swimming.InWater() then return end
+    if swimming and swimming.CloakBlocked() then return end
     if hasHumanShield() then return end
     if ownsCivilianDisguise(unitID, civilianID) then
         return
@@ -1168,7 +1168,7 @@ end
 
 
 function setWantCloak(boolWantCloak)
-    if swimming and swimming.InWater() then boolWantCloak = false end
+    if swimming and swimming.CloakBlocked() then boolWantCloak = false end
     if GG.RaidersActive and GG.RaidersActive[unitID] then boolWantCloak = false end
     if hasHumanShield() then boolWantCloak = false end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then boolWantCloak = false end
@@ -1180,7 +1180,7 @@ function setWantCloak(boolWantCloak)
 end
 
 function transitionToCloaked()
-    if swimming and swimming.InWater() then return transitionToUncloaked() end
+    if swimming and swimming.CloakBlocked() then return transitionToUncloaked() end
     if GG.RaidersActive and GG.RaidersActive[unitID] then return transitionToUncloaked() end
     if GG.HumanShield and GG.HumanShield.IsHostage(unitID) then return "cloaked" end
     if hasHumanShield() then return transitionToUncloaked() end
@@ -1328,7 +1328,7 @@ function cloakLoop()
     end
 
     while true do
-        if swimming.InWater() then
+        if swimming.CloakBlocked() then
             if currentCloakState == "cloaked" then currentCloakState = transitionToUncloaked() end
             setWantCloak(false)
         else
