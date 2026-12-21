@@ -123,10 +123,7 @@ local ignoredUnitDefs = {
 [UnitDefNames["civilianloot"].id]= true,
 [UnitDefNames["gcscrapheap"].id]= true,
 [UnitDefNames["destroyedobjectiveicon"].id]= true,
-[UnitDefNames["house_arab0"].id]= true,
 [UnitDefNames["air_parachut"].id]= true,
-[UnitDefNames["house_western0"].id]= true,
-[UnitDefNames["house_asian0"].id]= true,
 [UnitDefNames["closecombatarena"].id]= true,
 [UnitDefNames["raidiconbaseplate"].id]= true,
 [UnitDefNames["teargascloud"].id]= true,
@@ -148,9 +145,13 @@ local ignoredUnitDefs = {
 if UnitDefNames["caesareagle"] then ignoredUnitDefs[UnitDefNames["caesareagle"].id]= true end
 if UnitDefNames["decobuilding"] then ignoredUnitDefs[UnitDefNames["decobuilding"].id]= true end
 if UnitDefNames["decoboat"] then ignoredUnitDefs[UnitDefNames["decoboat"].id]= true end
+-- Include standalone houses and split models in the same one-time filter.
+local config = VFS.Include('scripts/lib_mosaic.lua',
+    setmetatable({MOSAIC_CONFIG_ONLY=true}, {__index=getfenv and getfenv(1) or _ENV}))
+local houses = config.getCivilianHouseTypeTable(UnitDefs)
 for id, def in pairs(UnitDefs) do
   local params = def.customParams or {}
-  if params.house_asian_base or params.civilian_service_payload or params.civilian_parade_payload or params.parade_hologram then
+  if houses[id] or params.civilian_service_payload or params.civilian_parade_payload or params.parade_hologram then
     ignoredUnitDefs[id] = true
   end
 end
