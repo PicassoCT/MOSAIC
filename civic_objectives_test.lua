@@ -223,4 +223,27 @@ step(frame+(30-frame%30))
 assert(e.GG.DeadObjectives[nextID] and e.GG.DeadObjectives[nextID].restorationPaid==100,'external marker removal must preserve paid work, not restore for free')
 assert(e.GG.DeadObjectives[nextID].boolProProtagon==prior.boolProProtagon)
 
-print('Civic objectives: definitions, radiance, Gaia lifecycle, rewards and restoration PASS')
+-- The palace unit script runs before the objective gadget, including for spectators.
+local palaceID = nextID + 1
+local palaceDef = def('objective_presidentialpalace')
+units[palaceID]={def=palaceDef,team=0,x=3125,y=10,z=4235,facing=0}
+local function noop() end
+local palace=setmetatable({
+    unitID=palaceID, script={}, include=noop, piece=noop, hideAll=noop, StartThread=noop,
+    Spring={SetUnitAlwaysVisible=noop,SetUnitBlocking=noop,SetUnitTooltip=e.Spring.SetUnitTooltip},
+    getPieceTableByNameGroups=function() return {} end,
+    getDetermenisticMapHash=function() return 1 end,
+    getDeterministicStationaryUnitHash=function() return 2 end,
+    getCountryByCulture=function() return "Testland" end,
+    getDeterministicCultureNames=function() return "El", "Presidente" end,
+},{__index=e})
+loadIn('scripts/objective_presidentialpalacescript.lua', palace)
+palace.buildShowUnit=noop
+palace.script.Create()
+local title=units[palaceID].tooltip
+assert(title:find("Testlands Supreme Sovereign") and title:find("El Presidente"))
+e.gadget:UnitCreated(palaceID,palaceDef,0)
+local tooltip=units[palaceID].tooltip
+assert(tooltip:find(title,1,true) and tooltip:find('<Objective>') and tooltip:find('must defend') and tooltip:find('must destroy'),
+    'Palace must retain both its generated title and objective orders')
+print('Civic objectives: definitions, radiance, Gaia lifecycle, rewards, restoration and palace title PASS')

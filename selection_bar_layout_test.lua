@@ -113,7 +113,28 @@ spring.GetSelectedUnitsCount=function() return 1 end
 spring.GetSpectatingState=disabled
 spring.SetDrawSelectionInfo=noop
 spring.SendCommands=noop
-spring.GetCurrentTooltip=function() return 'selection' end
+local hover='selection'
+spring.GetCurrentTooltip=function() return hover end
+local printedSize
+gl.LoadFont=function(_,size)
+    return {
+        Begin=noop,End=noop,lineheight=1.2,
+        WrapText=function(_,text,limit)
+            local columns=math.floor(limit/(size*.5))
+            local lines={}
+            for line in (text..'\n'):gmatch('(.-)\n') do
+                for i=1,#line,columns do lines[#lines+1]=line:sub(i,i+columns-1) end
+            end
+            return table.concat(lines,'\n'),#lines
+        end,
+        Print=function(self,text,x,y,px)
+            local _,breaks=text:gsub('\n','')
+            assert(y-breaks*self.lineheight*px-px*.2>=0,'Long tooltip clipped by bottom of screen')
+            assert(text:gsub('\n',''):find(hover:gsub('\n',''),1,true),'Tooltip text lost')
+            printedSize=px
+        end,
+    }
+end
 gl.DeleteList=function(id) if id then assert(lists[id]);lists[id]=nil end end
 local infoPath='luaui/widgets_mosaic/gui_info.lua'
 if setfenv then chunk=assert(loadfile(infoPath));setfenv(chunk,infoEnv)
@@ -134,5 +155,13 @@ end
 infoEnv.WG.ordermenu=nil
 info:Update(.01)
 assert(info:MousePress(orderX+1,20,1))
+info:Update(.1);info:DrawScreen()
+local normalSize=assert(printedSize)
+hover='Presidential palace of '..string.rep('Grand Marshal of Testland, ',8)..'El Presidente\n<Objective> Protagon must defend / Antagon must destroy\nHealth 15000/15000\nExperience 0.00 Cost 5 Range 0\nGaia'
+info:Update(.1);info:DrawScreen()
+assert(printedSize>0 and printedSize<normalSize)
+hover='selection'
+info:Update(.1);info:DrawScreen()
+assert(printedSize==normalSize)
 info:Shutdown()
 print('PASS: info panel releases first command column on late menu load and scale changes')
