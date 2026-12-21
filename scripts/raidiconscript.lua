@@ -347,7 +347,8 @@ end
 
 -- Keep arena decoration and crowd clearance separate from the round timer.
 local arenaProtectedTypes = {}
-for _, types in ipairs({getSafeHouseUpgradeTypeTable(UnitDefs, unitDefID),
+-- The raid icon's unitDefID cannot identify the defending safehouse's faction.
+for _, types in ipairs({getAllSafeHouseUpgradeTypeTable(UnitDefs),
     getSafeHouseTypeTable(UnitDefs), getRaidIconTypeTable(UnitDefs),
     getOperativeTypeTable(UnitDefs), getHouseTypeTable(UnitDefs, GameConfig.game.culture),
     ecmIconTypes}) do
