@@ -3,19 +3,32 @@ local groups = {}
 for _, name in ipairs({'Whirl','Ring','Blue','Red','Step','Wall','OutPost','DoorPost','Door','Corner','RaidUploadInProgress','RaidUploadRotor'}) do
  groups[name]={}; for i=1,10 do groups[name][i]=name..i end
 end
-local started, commands = {}, {}
-local env=setmetatable({script={},unitID=1,unitDefID=1,UnitDefs={},x_axis=1,y_axis=3,z_axis=2,
+-- The arena belongs to an icon, not to either faction's safehouse. Exercise
+-- the real upgrade sets with both factions' buildings in the clearance radius.
+local policy=setmetatable({GG={InstanceCulture='western'},UnitDefs={},UnitDefNames={},
+ Spring={Echo=error}},{__index=_G})
+local nearby={2,3,4}
+for id,name in ipairs({'icon_raid','civilian','disguise','operative','warheadfactory',
+ 'launcher','antagonassembly','protagonassembly','aicore','nimrod','propagandaserver',
+ 'hivemind','blacksite','armybase','helion','protagonsafehouse','antagonsafehouse'}) do
+ local def={id=id,name=name,buildOptions={}}
+ policy.UnitDefs[id],policy.UnitDefNames[name]=def,def
+ if id>=5 then nearby[#nearby+1]=id end
+end
+assert(loadfile('scripts/lib_mosaic.lua','t',policy))()
+local started, commands, impulses = {}, {}, {}
+local env=setmetatable({script={},unitID=1,unitDefID=1,UnitDefs=policy.UnitDefs,x_axis=1,y_axis=3,z_axis=2,
  GG={HouseRaidIconMap={},DisguiseCivilianFor={[3]=4}}, include=noop,piece=function(n)return n end,
  getGameConfig=function()return {game={culture='western'},espionage={raids={maxRoundDurationMs=1000},sniping={aggressorStartPoints=3,defenderStartPoints=3}}}end,
  getRaidStates=function()return {OnGoing='ongoing'}end,getRaidResultStates=function()return {}end,
  getPieceTableByNameGroups=function()return groups end,
- getAllNearUnit=function()return {2,3,4}end, distanceUnitToUnit=function()return 10 end,
+ getAllNearUnit=function()return nearby end, distanceUnitToUnit=function()return 10 end,
  Command=function(id)commands[id]=true end, randSign=function()return 1 end,
  StartThread=function(fn,...)assert(type(fn)=='function','missing raid thread');started[fn]={...}end,
  Sleep=function(ms)coroutine.yield(ms)end,
  Spring={GetUnitTeam=function()return 1 end,SetUnitAlwaysVisible=noop,SetUnitStealth=noop,SetUnitNeutral=noop,SetUnitNoSelect=noop,
  MoveCtrl={Enable=noop},GetUnitPosition=function()return 0,0,0 end,
- GetUnitDefID=function(id)return id==4 and 99 or 2 end,AddUnitImpulse=noop,
+ GetUnitDefID=function(id)return id end,AddUnitImpulse=function(id)impulses[id]=true end,
  GetUnitPiecePosition=function(_,p)local i=tonumber(p:match('%d+'));return i%2==0 and 10 or -10,0,i<5 and -10 or 10 end},
 },{__index=_G})
 -- Geometry is exercised against the real DAE in raid_rooms_test.lua. This
@@ -27,8 +40,11 @@ env.include=function(path)
    Raise=noop,ClearShot=function()return true end}
  end}
 end
-for _,n in ipairs({'getECMIconTypes','getSatteliteTypes','getSafeHouseUpgradeTypeTable','getSafeHouseTypeTable','getRaidIconTypeTable','getHouseTypeTable'}) do env[n]=function()return {}end end
-env.getOperativeTypeTable=function()return {[99]=true}end
+for _,n in ipairs({'getECMIconTypes','getSatteliteTypes','getRaidIconTypeTable','getHouseTypeTable'}) do env[n]=function()return {}end end
+env.getSafeHouseUpgradeTypeTable=policy.getSafeHouseUpgradeTypeTable
+env.getAllSafeHouseUpgradeTypeTable=policy.getAllSafeHouseUpgradeTypeTable
+env.getSafeHouseTypeTable=policy.getSafeHouseTypeTable
+env.getOperativeTypeTable=function()return {[4]=true}end
 for _,n in ipairs({'showAll','Hide','Show','Spin','Move','Turn','WMove','hideT','showT','resetAll','resetT'})do env[n]=noop end
 env.foreach=function(t,fn,nextFn)for _,id in ipairs(t)do local result=fn(id);if result and nextFn then nextFn(result)end end end
 local f=assert(loadfile('scripts/raidiconscript.lua','t',env));f()
@@ -46,7 +62,12 @@ env.setRoundProgressBar(0)
 assert(coroutine.resume(co)); assert(env.getRoundProgressBar()<100,'next round failed to reset')
 local clear=coroutine.create(env.shoveAllNonCombatantsOut)
 assert(coroutine.resume(clear));assert(coroutine.resume(clear))
-assert(commands[2] and not commands[3] and not commands[4], 'clear civilians without pushing operative/disguise out of their raid')
+assert(commands[2] and impulses[2], 'clear nearby civilians')
+for _,id in ipairs(nearby) do
+ if id~=2 then
+  assert(not commands[id] and not impulses[id], 'raid pushed '..policy.UnitDefs[id].name)
+ end
+end
 print('PASS: complete icon Create, all restored thread targets, timer completion/reset, crowd clearance and operative disguises')
 
 -- Feed the real script timer into the real minigame through its engine boundary.
