@@ -1263,7 +1263,7 @@ function widget:DrawScreen()
 
     if propagationView and propagation then
         local mode = propagation.sweep and "Radiance sweep" or "Radiance propagation"
-        local distanceLabel = propagation.sweep and "5% at" or "range"
+        local distanceLabel = propagation.sweep and "30% at" or "range"
         gl.Text(string.format("%s | height %.0f–%.0f | buildings %d | emission %.2f | %s %.0f elmos | preview %.0f elmos, exposure %.2fx | unit %s piece %s", mode,
             propagation.heightMin or 0, propagation.heightMax or 128, occlusionBuildingCount,
             neonLightPercent, distanceLabel, (propagation.baseInterval or 0)*85,

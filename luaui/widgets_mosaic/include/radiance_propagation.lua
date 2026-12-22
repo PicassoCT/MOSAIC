@@ -260,7 +260,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
             local ok, reason = pcall(drawSweep, emission, occupancy, intensity, sceneOnly)
             if ok then
                 swept = true
-                if first then Spring.Echo("Radiance sweeping active (global, 32 directions)") end
+                if first then Spring.Echo("Radiance sweeping active (global, 32 angular channels)") end
             else
                 glUseShader(0)
                 glTexture(2, false)

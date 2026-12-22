@@ -28,6 +28,14 @@ ivec2 cellAt(int column, int row, int octant)
     return octant < 4 ? cell : cell.yx;
 }
 
+// Each angular transfer is subtracted from one channel and added to
+// its neighbour. Rates are tuned for small lamps over the 85-cell range.
+vec4 spread(vec4 v)
+{
+    vec3 flux = vec3(0.035, 0.053, 0.04) * (v.yzw - v.xyz);
+    return v + vec4(flux, 0.0) - vec4(0.0, flux);
+}
+
 void main()
 {
     int lane = int(gl_LocalInvocationID.x);
@@ -51,24 +59,39 @@ void main()
     rows[0][lane] = initial;
     barrier();
 
-    // Uniform angles in world space. On rectangular maps a texture diagonal
-    // splits the quadrant into two unequal angles with different weights.
+    // Two interior directions and two at the angular boundaries. Exact
+    // slopes 0 and 1 keep the latter on the axis and diagonal even on
+    // rectangular maps. The octant's world-space arc sets its weight.
     vec2 span = octant < 4 ? mapSize : mapSize.yx;
     float arc = atan(span.y, span.x);
-    vec4 angle = arc * vec4(0.125, 0.375, 0.625, 0.875);
-    vec4 slope = tan(angle) * (span.x / span.y);
-    // Soften the cutoff. The cascade range is 85 cells on the shorter axis.
+    vec4 angle = arc * vec4(0.0, 0.245, 0.74, 1.0);
+    vec4 slope = vec4(0.0, tan(angle.yz) * (span.x / span.y), 1.0);
+    // The resolve handles the immediate halo. Keep 30% transmission at
+    // the cascade reference distance (85 cells on the shorter map axis).
     float stepLength = span.x / min(span.x, span.y);
-    vec4 transmission = exp(log(0.05) * stepLength / (85.0 * cos(angle)));
-    vec4 weight = vec4(arc / (4.0 * tau));
+    vec4 transmission = exp(log(0.30) * stepLength / (85.0 * cos(angle)));
+    vec4 weight = vec4(arc / (2.0 * tau));
+    // Bias a small fraction of the second sample toward the diagonal.
+    // Total injection is two, cancelling the half weight above.
+    const vec4 injection = vec4(0.0, 1.0, 0.945, 0.055);
+    ivec2 upstream = cellAt(0, 0, octant) / (size - 1);
 
     for (int i = 0; i < blockSize; ++i) {
         int previous = i & 1;
         Rays outgoing = Rays(vec4(0), vec4(0), vec4(0));
         if (row >= 0 && lane > i) {
             ivec2 cell = cellAt(columnStart + i, row, octant);
+            // Gather at the corner facing the previous column and row.
+            // Reflect the footprint into a common orientation: y is here,
+            // x and z are the cells straddling the diagonal path.
+            vec4 mask = textureGather(occupancyTex, vec2(cell + upstream) / float(size));
+            if (upstream.x != 0) mask = mask.yxwz;
+            if (upstream.y != 0) mask = mask.wzyx;
             Rays straight = rows[previous][lane];
             Rays diagonal = rows[previous][lane - 1];
+            if (min(mask.x, mask.z) > 0.5) {
+                diagonal = Rays(vec4(0), vec4(0), vec4(0));
+            }
             Rays incoming = Rays(
                 mix(straight.r, diagonal.r, slope) * transmission,
                 mix(straight.g, diagonal.g, slope) * transmission,
@@ -81,9 +104,10 @@ void main()
             // Emissive walls can send light out but never pass incident light on.
             vec3 emitter = textureLod(emissionTex, (vec2(cell) + 0.5) / float(size), 0.0).rgb;
             if (max(emitter.r, max(emitter.g, emitter.b)) > 0.001) {
-                outgoing = Rays(vec4(emitter.r), vec4(emitter.g), vec4(emitter.b));
-            } else if (texelFetch(occupancyTex, cell, 0).r <= 0.5) {
-                outgoing = incoming;
+                outgoing = Rays(injection * emitter.r, injection * emitter.g,
+                                injection * emitter.b);
+            } else if (mask.y <= 0.5) {
+                outgoing = Rays(spread(incoming.r), spread(incoming.g), spread(incoming.b));
             }
         }
         rows[1 - previous][lane] = outgoing;
