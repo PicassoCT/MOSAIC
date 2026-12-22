@@ -839,10 +839,16 @@ return function(context)
                 end
             end
         end
-        if frame%90==0 then
-            for _,id in ipairs(sorted(people)) do
+        if frame%90==0 and normal() then
+            -- Only due callers need live unit checks. Keep synced call order.
+            local duePhones={}
+            for id,p in pairs(people) do
+                if frame>=p.nextPhone then duePhones[#duePhones+1]=id end
+            end
+            table.sort(duePhones)
+            for _,id in ipairs(duePhones) do
                 local p=people[id]
-                if ambient(id) and normal() and not p.fear and not p.board and not sessions[id] and frame>=p.nextPhone then
+                if p and frame>=p.nextPhone and not p.fear and not p.board and not sessions[id] and ambient(id) then
                     p.nextPhone=frame+draw(p,config.phoneMin,config.phoneMax)
                     if not busy(id) and not p.group then
                         S.GiveOrderToUnit(id,CMD.STOP,{},{})

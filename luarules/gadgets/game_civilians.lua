@@ -1177,6 +1177,11 @@ function snychronizedSocialEvents(evtID, frame, persPack, startFrame, myID)
     if GG.SocialEngineeredPeople and GG.SocialEngineeredPeople[myID] and GG.SocialEngineers[GG.SocialEngineeredPeople[myID]] then
         Command(myID, "stop")
         persPack.stranded = nil
+        -- A stunned civilian cannot start protesting. Retry without dispatching
+        -- the same blocked behaviour and STOP order every simulation frame.
+        if civilianIntercepts.IsStunned(Spring, myID) then
+            return true, frame + 5, persPack
+        end
         startInternalBehaviourOfState(myID, "startPeacefullProtest", GG.SocialEngineeredPeople[myID])
         return true, frame + 1, persPack
     end
