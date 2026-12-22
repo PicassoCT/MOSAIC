@@ -12,8 +12,15 @@ local GameConfig = getGameConfig()
 local transit = include('lib_civilian_crisis.lua')(unitID)
 local withdrawing = false
 local holoID
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local inLos = {inlos = true}
+local function unlinkDisplay()
+    if holoID then spSetUnitRulesParam(unitID, "blimp_display", -1, inLos) end
+end
+
 local function removeHologram()
     local id = holoID
+    unlinkDisplay()
     holoID = nil
     if id and doesUnitExistAlive(id) then Spring.DestroyUnit(id, false, true) end
 end
@@ -182,10 +189,13 @@ function attachHologram()
     -- Creation can fail, and withdrawal can remove the display during Sleep.
     local display = holoID
     if not display then return end
+    -- MoveCtrl follows the carrier without creating a transport relationship.
+    if not withdrawing then spSetUnitRulesParam(unitID, "blimp_display", display, inLos) end
     while true do
         Sleep(45)
         if holoID ~= display then return end
         if not doesUnitExistAlive(display) then
+            unlinkDisplay()
             holoID = nil
             return
         end
@@ -262,6 +272,7 @@ function flyTowardsPerson()
     local exitX,exitY,exitZ
     while true do  
         if withdrawing or not transit.Safe() then
+            if not withdrawing then unlinkDisplay() end
             withdrawing = true
             local x,y,z = Spring.GetUnitPosition(unitID)
             if not x then return end

@@ -81,7 +81,7 @@ local searchlightVertexIncrement = (math.pi * 2) / searchlightVertexCount
 local searchlightBuildingAngle = 0
 
 local lightList = {}
-local spinnerSearchTypes = {}
+local airborneSearchTargets = {}
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
 
 local vsx, vsy
@@ -93,6 +93,10 @@ local vsx, vsy
 local GetMapDrawMode = Spring.GetMapDrawMode
 local GetVisibleUnits = Spring.GetVisibleUnits
 local GetUnitPosition = Spring.GetUnitPosition
+local GetUnitViewPosition = Spring.GetUnitViewPosition or GetUnitPosition
+local GetUnitIsDead = Spring.GetUnitIsDead
+local GetUnitNoDraw = Spring.GetUnitNoDraw
+local IsUnitInLos = Spring.IsUnitInLos
 local GetUnitHeight = Spring.GetUnitHeight
 local GetGroundHeight = Spring.GetGroundHeight
 local GetUnitHeading = Spring.GetUnitHeading
@@ -271,19 +275,44 @@ local function DrawSearchlights(hours, minutes)
   end  
 end
 
+local function SpinnerSearchTarget(id)
+  if spGetUnitRulesParam(id,'police_water_searchlight') == 1 then
+    return spGetUnitRulesParam(id,'police_water_search_x'), spGetUnitRulesParam(id,'police_water_search_z')
+  end
+end
+
+local function JoySearchTarget(id)
+  local display = spGetUnitRulesParam(id,'blimp_display')
+  if not display or display < 0 then return end
+  local target = spGetUnitRulesParam(display,'joy_search_target')
+  if not target or target < 0 then return end
+  if GetUnitIsDead(display) ~= false or GetUnitIsCloaked(display)
+    or spGetUnitRulesParam(display,'city_parade_hide_commercial') == 1 then return end
+  if GetUnitIsDead(target) ~= false or not IsUnitInLos(target)
+    or GetUnitTransporter(target) or GetUnitIsCloaked(target) or GetUnitNoDraw(target) then return end
+  local since = spGetUnitRulesParam(target,'joy_subject_since')
+  if not since or since ~= spGetUnitRulesParam(display,'joy_subject_since') then return end
+
+  -- Follow the person Joy selected, without repeating her neighbourhood search.
+  local x,_,z = GetUnitViewPosition(target)
+  local hx,_,hz = GetUnitPosition(display)
+  if x and hx and (x-hx)^2 + (z-hz)^2 <= 1024^2 then return x,z end
+end
+
 -- Reuse the legacy night beam and surface-pool geometry for airborne searches,
 -- including when the newer ground-vehicle headlight renderer is active.
-local function DrawSpinnerSearchlights(fade)
+local function DrawAirborneSearchlights(fade)
   if fade <= 0 or searchlightVertexCount < 2 then return end
   local cx,cy,cz = GetCameraPosition()
   for _,id in ipairs(GetVisibleUnits(-1,30,false) or {}) do
-    if spinnerSearchTypes[GetUnitDefID(id)]
-      and spGetUnitRulesParam(id,'police_water_searchlight') == 1
-      and not GetUnitIsCloaked(id) and not GetUnitTransporter(id) then
-      local x = spGetUnitRulesParam(id,'police_water_search_x')
-      local z = spGetUnitRulesParam(id,'police_water_search_z')
-      local px,py,pz = GetUnitPosition(id)
-      if x and z and px then
+    local getTarget = airborneSearchTargets[GetUnitDefID(id)]
+    if getTarget then
+      local x,z = getTarget(id)
+      local px,py,pz
+      if x and z and not GetUnitIsCloaked(id) and not GetUnitTransporter(id) then
+        px,py,pz = GetUnitPosition(id)
+      end
+      if px then
         local radius = math.max(25,math.min(120,GetUnitRadius(id)*2))
         local strength = math.min(2,searchlightStrength/0.6)*fade
         glBlending(GL_DST_COLOR,GL_ONE)
@@ -361,8 +390,9 @@ function widget:Initialize()
   UpdateColors()
   vsx, vsy = widgetHandler:GetViewSizes()
   
+  local searchByName = {house_spinner = SpinnerSearchTarget, advertising_blimp = JoySearchTarget}
   for unitDefID, unitDef in pairs(UnitDefs) do
-    if unitDef.name == "house_spinner" then spinnerSearchTypes[unitDefID] = true end
+    airborneSearchTargets[unitDefID] = searchByName[unitDef.name]
     if (string.find(unitDef.name, "truck")) and not string.find(unitDef.name, "payload")then
       lightList[unitDefID] = true
     end
@@ -429,6 +459,6 @@ function widget:DrawWorld()
   elseif hours < 7 or hours > 18 then
     DrawSearchlights(hours, minutes)
   end
-  DrawSpinnerSearchlights(searchFade)
+  DrawAirborneSearchlights(searchFade)
 end
 

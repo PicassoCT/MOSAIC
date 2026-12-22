@@ -475,22 +475,49 @@ end
 
 local GameConfig = getGameConfig()
 local civilianWalkingTypeTable = getCultureUnitModelTypes(  GameConfig.game.culture, "civilian", UnitDefs)
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spIsUnitInLos = Spring.IsUnitInLos
+local allyTeams = Spring.GetAllyTeamList()
+local inLos = {inlos = true}
 
 function joyToTheWorld()
-    lowest = math.huge
-    lowestID = nil
-    mx,my,mz = Spring.GetUnitPosition(unitID)
+    local lowest, lowestID = math.huge, nil
+    local mx,my,mz = spGetUnitPosition(unitID)
+    if not mx or not Joy then return end
     foreach(getAllOfTypeNearUnit(unitID, civilianWalkingTypeTable, 1024),
         function(id)
-            candidateDistance = distancePosToUnit(mx,my,mz, id)
-            if candidateDistance < lowest then
-                lowest = candidateDistance
+            local x,y,z = spGetUnitPosition(id)
+            if not x then return end
+            local distanceSq = (mx-x)^2 + (my-y)^2 + (mz-z)^2
+            if distanceSq < lowest and doesUnitExistAlive(id)
+                and not spGetUnitTransporter(id) and not spGetUnitIsCloaked(id) then
+                lowest = distanceSq
                 lowestID = id
             end
         end)
-    if lowestID then 
-        turnUnitPieceToUnit(unitID, Joy, lowestID, 15)
+    if not lowestID then return end
+    turnUnitPieceToUnit(unitID, Joy, lowestID, 15)
+
+    -- The display is always visible. Only share a pedestrian ID that every
+    -- ally team can already see, as is normally the case for city walkers.
+    for i = 1, #allyTeams do
+        if not spIsUnitInLos(lowestID, allyTeams[i]) then return end
     end
+
+    -- Bind the gesture to this pedestrian's lifetime, even if a unit ID is
+    -- recycled mid-gesture. Two displays can point at the same person.
+    local since = spGetUnitRulesParam(lowestID, "joy_subject_since")
+    if not since then
+        since = spGetGameFrame()
+        spSetUnitRulesParam(lowestID, "joy_subject_since", since, inLos)
+    end
+    spSetUnitRulesParam(unitID, "joy_subject_since", since, inLos)
+    spSetUnitRulesParam(unitID, "joy_search_target", lowestID, inLos)
+    return lowestID
 end
 
 function JoyAnimation()
@@ -513,7 +540,7 @@ function JoyAnimation()
                 ShowReg(JoyAlt) 
                 end
             end
-            joyToTheWorld()
+            local target = joyToTheWorld()
             Spin(JoySpinOrigin, z_axis, math.rad(17*3), 0)
             ShowReg(JoySpinOrigin)
             Sleep(2000)
@@ -531,6 +558,7 @@ function JoyAnimation()
                 WaitForMoves(TablesOfPiecesGroups["JoySpin"][i])
             end
             WaitForMoves(JoySpinOrigin)
+            if target then spSetUnitRulesParam(unitID, "joy_search_target", -1, inLos) end
         end
 
         hideTReg(TablesOfPiecesGroups["JoySpin"])

@@ -24,6 +24,13 @@ Both integrations are optional and cleaned up on widget shutdown.
   through `truck_western3`, driving and turning, near and far.
 - Use `/headlights test on` for daytime positioning checks; restore with
   `/headlights test off`.
+- Watch an `advertising_blimp` showing Joy. During her pointing gesture, the
+  police VTOL's cone and ground pool should follow the same pedestrian she
+  picked, even if another walker comes closer. Only pedestrians visible to
+  all teams at selection can be lit. Check that the beam stops when the
+  gesture ends, the ad is hidden, or the pedestrian boards a vehicle.
+- Check that other blimp ads stay dark and a `house_spinner` can still light
+  its own water search point at the same time.
 - Confirm two lamp glows at the front, smooth road pools ahead, no old cone,
   and no lights on transported, unfinished or cloaked vehicles.
 - Park facing a completed voxel-registered building. Its occupied height band
