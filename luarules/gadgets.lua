@@ -62,8 +62,9 @@ pairs = function(t, ...)
     end
 
     if SendToUnsynced then
-        local n, s, i = origPairs(t, ...)
-        return mynext, s, i
+        -- Synced pairs always supplies the table and nil. Asking for its
+        -- iterator creates a C closure that our checked iterator would discard.
+        return mynext, t, nil
     else
         local n, s, i = origPairs(t, ...)
         return next, s, i

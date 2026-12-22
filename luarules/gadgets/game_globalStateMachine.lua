@@ -78,6 +78,7 @@ local spDestroyUnit = Spring.DestroyUnit
 local spEcho = Spring.Echo
 local spGetGameFrame = Spring.GetGameFrame
 local spGetTeamUnitsSorted = Spring.GetTeamUnitsSorted
+local spGetTeamUnitsCounts = Spring.GetTeamUnitsCounts or spGetTeamUnitsSorted
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitIsStunned = Spring.GetUnitIsStunned
 local spPlaySoundFile = Spring.PlaySoundFile
@@ -400,8 +401,9 @@ local victoryStillPossibleTypeTables = getVictoryStillPossibleTypeSets(UnitDefs)
 function TeamHasMinimumNecessaryToWin(teamID)
     if nil == teamHadAtLeastOneUnit[teamID] then      teamHadAtLeastOneUnit[teamID] = false end
 
-   teamDefIDsUnitTable = spGetTeamUnitsSorted(teamID)
-   for defID, unitCount in pairs(teamDefIDsUnitTable) do
+    -- Only presence by definition matters. Avoid materializing every unit ID.
+    local teamUnitCounts = spGetTeamUnitsCounts(teamID)
+    for defID, unitCount in pairs(teamUnitCounts) do
         if unitCount ~= 0  then
             teamHadAtLeastOneUnit[teamID] = true
             for i=1, #victoryStillPossibleTypeTables do

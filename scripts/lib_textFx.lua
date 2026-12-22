@@ -25,14 +25,20 @@ end
 
 -- Select complete phrases when possible, retaining the full source pool as fallback.
 function selectHologramMessage(messages, groups)
-    local eligible = {}
-    for _, message in ipairs(messages) do
-        local used, fits = {}, true
+    -- Reuse the two glyph maps across candidates. Each invocation owns its
+    -- scratch space, so another sign or a nested selection cannot clobber it.
+    local eligible, used, lastMessage = {}, {}, {}
+    for index, message in ipairs(messages) do
+        local fits = true
         for glyph in message:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
             local ch = glyph:upper()
             if not ch:match("%s") then
-                used[ch] = (used[ch] or 0) + 1
-                if not groups[ch] or not groups[ch][used[ch]] then fits = false end
+                local count = lastMessage[ch] == index and used[ch] + 1 or 1
+                used[ch], lastMessage[ch] = count, index
+                if not groups[ch] or not groups[ch][count] then
+                    fits = false
+                    break
+                end
             end
         end
         if fits then eligible[#eligible + 1] = message end
