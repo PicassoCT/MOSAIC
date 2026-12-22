@@ -48,7 +48,7 @@ end
 for _,path in ipairs({'scripts/civilianscript.lua','scripts/civilianagentscript.lua'}) do
     local source=read(path)
     local env={unitID=1,IdlePoses=idle,idleCalibration={45,45},bodyConfig={},
-        Turn=turn,bagAlignment={owns=function()return false end,poseCommand=function()end},
+        Turn=turn,bagAlignment=dofile('scripts/lib_bag_alignment.lua'),
         carriesShoppingBag=function()return false end,Sleep=function()end,
         lowerBodyPieces={},showHideProps=function()end}
     for k,v in pairs(pieces) do env[k]=v end

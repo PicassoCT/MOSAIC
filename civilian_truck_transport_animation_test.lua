@@ -235,11 +235,12 @@ do
     end
 
     -- Per-piece filtering also protects against any unsignalled old clip.
-    env.animCmd={turn=env.Turn,move=env.Move}; env.axisSign={1,1,1}
+    env.animCmd={turn=env.Turn,move=env.Move}
     env.ConversationAnimations=dofile("scripts/animations_civilian_conversation.lua")
     env.previousConversationClip={}
     env.upperBodyPieces={[p.UpArm1]=true}; env.isPrayerGestureActive=function() return false end
-    env.bagAlignment={owns=function() return false end,poseCommand=function() end}
+    env.bagAlignment=dofile('scripts/lib_bag_alignment.lua')
+    env.playback=dofile('scripts/lib_civilian_playback.lua')
     env.addBagsSwingImpulse=function() end
     env.Animations={probe={{time=0,commands={
         {c='turn',p=p.UpLeg1,a=1,t=0.9,s=1},{c='turn',p=p.UpArm1,a=1,t=0.9,s=1}}}}}
