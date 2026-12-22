@@ -12,12 +12,13 @@ function M.ChooseDomain(x,z,distance,previousSpan)
         x=math.max(0,math.min(Game.mapSizeX-span,math.floor((x-span*0.5)/step)*step)),
         z=math.max(0,math.min(Game.mapSizeZ-span,math.floor((z-span*0.5)/step)*step))}
 end
-function M.New()
-    local self={ready=false,enabled=true}
+function M.New(drawUpdates)
+    local self={ready=false,enabled=true,occupancySize=512}
     function self:Shutdown()
         self.ready=false
         self.texture,self.sourceTexture,self.domain=nil,nil,nil
         self.occupancyDomain,self.occupancyLayer,self.occupancyRevision=nil,nil,nil
+        self.occupancyUpdates=nil
         if self.solver then self.solver:Shutdown();self.solver=nil end
         if self.captureFBO then gl.DeleteFBO(self.captureFBO);self.captureFBO=nil end
         for _,key in ipairs({"emission","occupancy","anchors"}) do
@@ -64,7 +65,7 @@ function M.New()
                 opts.fbo=true
             end
             opts.format=GL.RGBA8 or 0x8058
-            self.occupancy=gl.CreateTexture(512,512,opts)
+            self.occupancy=gl.CreateTexture(self.occupancySize,self.occupancySize,opts)
         end
         if not self.solver or not self.emission or not self.occupancy then
             self:Shutdown();self.failed=true
@@ -90,7 +91,10 @@ function M.New()
             or self.occupancyLayer~=layer or self.occupancyRevision~=buildingRevision then
             gl.RenderToTexture(self.occupancy,captureOccupancy,layer-1,domain)
             self.occupancyDomain,self.occupancyLayer,self.occupancyRevision=domain,layer,buildingRevision
+        elseif self.occupancyUpdates then
+            drawUpdates(self.occupancyUpdates,self.occupancy,gl.RenderToTexture,captureOccupancy,layer,domain)
         end
+        self.occupancyUpdates=nil
         self.solver:Draw(self.emission,self.occupancy,1,(layer-1)*128,layer*128,
             false,domain,coarseEmission,coarseOccupancy,self.anchors)
         if self.solver.ready==false then self.domain=nil;return end

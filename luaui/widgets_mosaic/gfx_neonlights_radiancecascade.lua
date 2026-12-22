@@ -39,7 +39,12 @@ local occlusionTex = {}
 local occlusionBuildings = {}
 local pendingBuildingColumns = {}
 local occlusionDirty = true
-local occlusionRevision = 0
+local Occupancy = VFS.Include("luaui/widgets_mosaic/include/radiance_occupancy.lua")
+local function newOccupancy()
+    return Occupancy.New(Game.mapSizeX, Game.mapSizeZ, OCCLUSION_ATLAS_SIZE,
+        OCCLUSION_LAYER_COUNT, OCCLUSION_WORLD_HEIGHT)
+end
+local occupancy = newOccupancy()
 local occlusionBuildingCount = 0
 local directLightTex
 local unoccludedTex, firstHitTex
@@ -102,6 +107,35 @@ local function refreshLocalDetail(...)
     end
 end
 
+-- Collapse consecutive occupied floors to prisms without allocating geometry.
+local function forEachColumnRun(building, emit, arg1, arg2)
+    local c, half, height = building.columns, building.cellSize * 0.5, building.levelHeight
+    for i = 1, #c, 4 do
+        local x, z, base, mask = c[i], c[i + 1], c[i + 2], c[i + 3]
+        local level = 0
+        while mask > 0 do
+            if mask % 2 == 0 then
+                mask, level = math.floor(mask / 2), level + 1
+            else
+                local first = level
+                repeat
+                    mask, level = math.floor(mask / 2), level + 1
+                until mask % 2 == 0
+                emit(building, x - half, base + first * height, z - half,
+                    x + half, base + level * height, z + half, arg1, arg2)
+            end
+        end
+    end
+end
+
+local function replaceBuilding(unitID, building)
+    if not building and not occlusionBuildings[unitID] then return end
+    if not occlusionBuildings[unitID] then occlusionBuildingCount = occlusionBuildingCount + 1
+    elseif not building then occlusionBuildingCount = occlusionBuildingCount - 1 end
+    occlusionBuildings[unitID] = building
+    if occupancy:Replace(unitID, building, forEachColumnRun, localDetail) then occlusionDirty = true end
+end
+
 -- Flat x/z/base/mask values: four numbers per occupied column.
 local function receiveBuildingShadowBegin(unitID, unitDefID, cellSize, levelHeight)
     pendingBuildingColumns[unitID] = {
@@ -122,13 +156,12 @@ local function receiveBuildingShadowEnd(unitID)
     local building = pendingBuildingColumns[unitID]
     pendingBuildingColumns[unitID] = nil
     if not building then return end
-    local previous = occlusionBuildings[unitID]
-    occlusionBuildings[unitID] = nil
-    if previous then occlusionDirty = true end
-    if #building.columns == 0 or not Spring.ValidUnitID(unitID) or Spring.GetUnitIsDead(unitID) then return end
+    if #building.columns == 0 or not Spring.ValidUnitID(unitID) or Spring.GetUnitIsDead(unitID) then
+        return replaceBuilding(unitID, nil)
+    end
     local ux, uy, uz = Spring.GetUnitBasePosition(unitID)
     local front, up, right = Spring.GetUnitVectors(unitID)
-    if not ux or not front or not up or not right then return end
+    if not ux or not front or not up or not right then return replaceBuilding(unitID, nil) end
     building.ux, building.uy, building.uz = ux, uy, uz
     building.front, building.up, building.right = front, up, right
     building.columnCount = #building.columns / 4
@@ -142,8 +175,7 @@ local function receiveBuildingShadowEnd(unitID)
             +(math.abs(right[2])+math.abs(front[2]))*building.cellSize*.5)
     end
     building.roofHeight=roof
-    occlusionBuildings[unitID] = building
-    occlusionDirty = true
+    replaceBuilding(unitID, building)
 end
 
 local function getParadeRoofHeight(x,z,radius)
@@ -161,32 +193,10 @@ local function receiveBuildingShadowRemove(unitID)
     -- The gadget reports every destroyed unit, including civilians and icons.
     -- Only an existing blocker changes the atlas; no-op removals otherwise keep
     -- restarting the incremental window bake before it can finish.
-    if occlusionBuildings[unitID] then occlusionDirty = true end
-    occlusionBuildings[unitID] = nil
+    replaceBuilding(unitID, nil)
     if debugVoxelUnit == unitID then
         debugVoxelUnit = nil
         debugVoxelSummary = ""
-    end
-end
-
--- Collapse consecutive occupied floors to prisms without allocating geometry.
-local function forEachColumnRun(building, emit, bottom, top)
-    local c, half, height = building.columns, building.cellSize * 0.5, building.levelHeight
-    for i = 1, #c, 4 do
-        local x, z, base, mask = c[i], c[i + 1], c[i + 2], c[i + 3]
-        local level = 0
-        while mask > 0 do
-            if mask % 2 == 0 then
-                mask, level = math.floor(mask / 2), level + 1
-            else
-                local first = level
-                repeat
-                    mask, level = math.floor(mask / 2), level + 1
-                until mask % 2 == 0
-                emit(building, x - half, base + first * height, z - half,
-                    x + half, base + level * height, z + half, bottom, top)
-            end
-        end
     end
 end
 
@@ -253,28 +263,28 @@ local function projectedVertex(building, x, y, z)
         building.uz - r[3] * x + u[3] * y + f[3] * z, 0)
 end
 
-local function emitOcclusionRun(building, x0, y0, z0, x1, y1, z1, bottom, top)
-    local r, u, f = building.right, building.up, building.front
-    local midY = building.uy - r[2] * (x0 + x1) * 0.5 +
-        u[2] * (y0 + y1) * 0.5 + f[2] * (z0 + z1) * 0.5
-    local extentY = (math.abs(r[2]) * (x1 - x0) + math.abs(u[2]) * (y1 - y0) +
-        math.abs(f[2]) * (z1 - z0)) * 0.5
-    if midY + extentY < bottom or midY - extentY > top then return end
-    -- Full prism projection is exact for upright houses and conservative for tilt.
-    emitBoxFaces(projectedVertex, building, x0, y0, z0, x1, y1, z1)
-end
-
-local function emitOcclusionColumns(bottom, top)
-    for _, building in pairs(occlusionBuildings) do
-        forEachColumnRun(building, emitOcclusionRun, bottom, top)
+local function emitOcclusionColumns(layerIndex, region)
+    for _, band in pairs(occupancy.layers[layerIndex+1].buildings) do
+        if not region or Occupancy.Overlaps(band, region) then
+            for i = 1, #band, 6 do
+                emitBoxFaces(projectedVertex, band.building, band[i], band[i+1], band[i+2],
+                    band[i+3], band[i+4], band[i+5])
+            end
+        end
     end
 end
 
-local function drawOcclusionLayer(layerIndex, domain)
-    local layerHeight = OCCLUSION_WORLD_HEIGHT / OCCLUSION_LAYER_COUNT
-    local layerBottom = layerIndex * layerHeight
-    local layerTop = layerBottom + layerHeight
-
+local function drawOcclusionLayer(layerIndex, domain, rect)
+    local region
+    if rect then
+        -- Recoil adds the screen view offset even for a texture-bound FBO.
+        local _, _, vx, vy = Spring.GetViewGeometry()
+        gl.PushAttrib(GL.SCISSOR_BIT or 0x00080000)
+        gl.Scissor(rect.x0 - (vx or 0), rect.z0 - (vy or 0), rect.x1-rect.x0, rect.z1-rect.z0)
+        region = rect.world
+    elseif domain then
+        region = {x0=domain.x, z0=domain.z, x1=domain.x+domain.span, z1=domain.z+domain.span}
+    end
     gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
     gl.DepthTest(false)
     gl.DepthMask(false)
@@ -293,31 +303,22 @@ local function drawOcclusionLayer(layerIndex, domain)
     gl.PushMatrix()
     gl.LoadIdentity()
 
-    -- One BeginEnd callback per layer, not one allocation per voxel.
-    gl.BeginEnd(GL.QUADS, emitOcclusionColumns, layerBottom, layerTop)
+    gl.BeginEnd(GL.QUADS, emitOcclusionColumns, layerIndex, region)
 
     gl.PopMatrix()
     gl.MatrixMode(GL.PROJECTION)
     gl.PopMatrix()
     gl.MatrixMode(GL.MODELVIEW)
     gl.Color(1, 1, 1, 1)
+    if rect then gl.PopAttrib() end
 end
 
 local function rebuildOcclusionAtlas()
-    occlusionBuildingCount = 0
-    for _ in pairs(occlusionBuildings) do
-        occlusionBuildingCount = occlusionBuildingCount + 1
+    for i, layer in ipairs(occupancy.layers) do
+        if layer.full or #layer.patches > 0 then
+            Occupancy.Draw(layer, occlusionTex[i], gl.RenderToTexture, drawOcclusionLayer, i)
+        end
     end
-
-    for layerIndex = 0, OCCLUSION_LAYER_COUNT - 1 do
-        gl.RenderToTexture(occlusionTex[layerIndex + 1], function()
-            drawOcclusionLayer(layerIndex)
-        end)
-    end
-
-    -- Local lighting may be disabled or zoomed out during this rebuild.
-    -- Keep its invalidation until the next local capture.
-    occlusionRevision = occlusionRevision + 1
     occlusionDirty = false
 end
 
@@ -750,7 +751,7 @@ function widget:Initialize()
             if windowLighting and windowLighting.RebuildHouses then windowLighting:RebuildHouses() end
         else Spring.Echo("Direct window prototype unavailable: "..tostring(windowFactory)) end
         local detailOK, detailModule=pcall(VFS.Include,"luaui/widgets_mosaic/include/radiance_local.lua")
-        if detailOK and type(detailModule)=="table" then localDetail=detailModule.New()
+        if detailOK and type(detailModule)=="table" then localDetail=detailModule.New(Occupancy.Draw)
         else Spring.Echo("Neon local detail module unavailable: "..tostring(detailModule)) end
         local ok, factory = pcall(VFS.Include,"luaui/widgets_mosaic/include/radiance_scene.lua")
         if ok and type(factory)=="function" then
@@ -1025,7 +1026,7 @@ function widget:DrawWorldPreUnit()
             (sceneLayer-1)*bandHeight,sceneLayer*bandHeight,true)
         sceneRadiance = propagation.sceneTexture
         if localDetail then
-            refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer,occlusionRevision)
+            refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer)
         end
     end
     gl.RenderToTexture(topDownTex, drawNeonPieces, propagationLayer)
@@ -1036,7 +1037,7 @@ function widget:DrawWorldPreUnit()
             if sceneLayer == propagationLayer then
                 sceneRadiance = propagation.unitTexture
                 if localDetail then
-                    refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer,occlusionRevision)
+                    refreshLocalDetail(sceneLayer,topDownTex,occlusionTex[sceneLayer],drawNeonPieces,drawOcclusionLayer)
                 end
             end
             sceneReady = true
@@ -1314,5 +1315,7 @@ function widget:Shutdown()
     end
     occlusionTex = {}
     occlusionBuildings = {}
+    occupancy = newOccupancy()
+    occlusionDirty, occlusionBuildingCount = true, 0
     pendingBuildingColumns = {}
 end
