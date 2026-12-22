@@ -811,12 +811,10 @@ end
 
 function noTPoses(range, speed)
     if boolDying then return end
-    IdlePoses.apply(idlePieces, unitID, speed, function(p, axis, target, rate)
-        if not bagAlignment.owns(p) then
-            bagAlignment.poseCommand(p, axis, target, rate, "turn")
-            Turn(p, axis, target, rate)
-        end
-    end, idleCalibration, bodyConfig.boolLoaded or bodyConfig.boolHandbag or carriesShoppingBag())
+    local bags = bagAlignment.beginPose()
+    IdlePoses.apply(idlePieces, unitID, speed, bags and bagAlignment.turn or Turn,
+        idleCalibration, bodyConfig.boolLoaded or bodyConfig.boolHandbag or carriesShoppingBag())
+    if bags then bagAlignment.finishPose() end
 end
 
 function peacefullProtest()
@@ -1292,12 +1290,11 @@ end
 
 local animCmd = {['turn'] = Turn, ['move'] = Move};
 
-local axisSign = {[x_axis] = 1, [y_axis] = 1, [z_axis] = 1}
+local playback = include("lib_civilian_playback.lua")
 
 function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
     if boolDying then return 0 end
     local speedFactor = speed or 1.0
-    if not piecesToFilterOutTable then piecesToFilterOutTable = {} end
 
     local startTimeFrame = spGetGameFrame()
 
@@ -1308,50 +1305,28 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
     if not anim then
         echo("animation named:"..animname .." does not exist")
         if requestedName:sub(1,7) == "UPBODY_" and not isPrayerGestureActive()
-            and not piecesToFilterOutTable[UpArm1] and not piecesToFilterOutTable[UpArm2] then
+            and not (piecesToFilterOutTable and (piecesToFilterOutTable[UpArm1] or piecesToFilterOutTable[UpArm2])) then
             noTPoses(15, 3)
         end
         return 0
     end
-    local randoffset
-    for i = 1, #anim do
+    local frames, filter = playback.selectFrames(anim, piecesToFilterOutTable, upperBodyPieces, lowerBodyPieces)
+    local sleep, scale = Sleep, math.abs(1 / speedFactor)
+    local dispatch = playback.dispatch
+    for i = 1, #frames do
         if boolDying then return 0 end
         if onFrame then onFrame(i) end
-        local commands = anim[i].commands;
-        for j = 1, #commands do
-            local cmd = commands[j];
-            if cmd then 
-                randoffset = 0.0
-                if cmd.r then
-                    randVal = cmd.r * 100
-                    randoffset = math.random(-randVal, randVal) / 100
-                end
-
-                if cmd.ru or cmd.rl then
-                    randUpVal = (cmd.ru or 0.01) * 100
-                    randLowVal = (cmd.rl or 0) * 100
-                    randoffset = math.random(randLowVal, randUpVal) / 100
-                end
-
-                if not bagAlignment.owns(cmd.p) and not piecesToFilterOutTable[cmd.p] and
-                   not (gatheringParticipation and gatheringParticipation:OwnsUpperBody() and upperBodyPieces[cmd.p] and
-                        requestedName ~= gatheringParticipation.animation) and
-                   not (isPrayerGestureActive() and upperBodyPieces[cmd.p] and
-                        animname ~= prayerAnimationName) then
-                    bagAlignment.poseCommand(cmd.p, cmd.a, axisSign[cmd.a] * (cmd.t + randoffset), cmd.s * speedFactor, cmd.c)
-                    animCmd[cmd.c](cmd.p, cmd.a,
-                                   axisSign[cmd.a] * (cmd.t + randoffset),
-                                   cmd.s * speedFactor)
-
-                end
-            end
+        local frame = frames[i]
+        if #frame.commands > 0 then
+            local protectUpper = (gatheringParticipation and gatheringParticipation:OwnsUpperBody()
+                and requestedName ~= gatheringParticipation.animation)
+                or (isPrayerGestureActive() and animname ~= prayerAnimationName)
+            dispatch(frame.commands, speedFactor, animCmd, bagAlignment, filter,
+                protectUpper and upperBodyPieces)
         end
-        if (i < #anim) then
-            local t = anim[i + 1]['time'] - anim[i]['time'];
-            Sleep(t * 33 * math.abs(1 / speedFactor)); -- sleep works on milliseconds
-        end
+        -- Empty frames still carry callbacks and interruption points.
+        if i < #frames then sleep((frames[i+1].time - frame.time) * 33 * scale) end
     end
-    --has handbag
     addBagsSwingImpulse()
     return spGetGameFrame() - startTimeFrame
 end
@@ -1632,16 +1607,16 @@ function setAnimationState(AnimationstateUpperOverride,
 
     while AnimationstateLowerOverride and boolLowerAnimationEnded == false or
         AnimationstateUpperOverride and boolUpperAnimationEnded == false do
-        Sleep(30)
-        if AnimationstateUpperOverride == true then
-            boolUpperStateWaitForEnd = true
+        -- Poll at the original two-tick interval. Only a literal boolean
+        -- override needs the intermediate tick to reassert its wait flag.
+        if AnimationstateUpperOverride == true or AnimationstateLowerOverride == true then
+            Sleep(30)
+            if AnimationstateUpperOverride == true then boolUpperStateWaitForEnd = true end
+            if AnimationstateLowerOverride == true then boolLowerStateWaitForEnd = true end
+            Sleep(30)
+        else
+            Sleep(66)
         end
-
-        if AnimationstateLowerOverride == true then
-            boolLowerStateWaitForEnd = true
-        end
-
-        Sleep(30)
     end
 
     if AnimationstateUpperOverride then

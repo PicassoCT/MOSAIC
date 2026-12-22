@@ -1,7 +1,6 @@
 -- Civilian rigs are Z-up beneath their baked root transform. Native Y lowers
 -- shoulders; native Z swings them forward. The script header swaps Y/Z names.
 local M = {}
-local names = {'Head1','UpBody','UpArm1','UpArm2','LowArm1','LowArm2'}
 local armPieces = {'UpArm1','UpArm2','LowArm1','LowArm2','Hand1','Hand2'}
 local profiles = {
     {name='relaxed', drop=78, shoulder=0, forward=3, elbow=-12, fold=0},
@@ -106,43 +105,37 @@ function M.conversationRest(calibration)
     return {UpArm1={0,0,-(78-calibration[1])},UpArm2={0,0,78-calibration[2]}}
 end
 
+local rad, sin, walkSpeed = math.rad, math.sin, math.pi*2
+local function pose(pieces, signs, turn, speed, name, x, y, z)
+    local piece = pieces[name]
+    if not piece then return end
+    local axes = signs and signs[name]
+    -- Native Turn axes, independent of the unit-script header aliases.
+    turn(piece, 1, rad(x)*(axes and axes[1] or 1), speed)
+    turn(piece, 2, rad(y)*(axes and axes[2] or 1), speed)
+    turn(piece, 3, rad(z)*(axes and axes[3] or 1), speed)
+end
+
 function M.apply(pieces, unitID, speed, turn, calibration, carrying)
-    local profile = carrying and profiles[1] or profiles[(unitID % #profiles)+1]
-    local values = {Head1={0,0,0},UpBody={0,0,0}}
-    for side=1,2 do
-        local sign = side==1 and -1 or 1
-        local arm = profile.oneHip and side==2 and profiles[3] or profile
-        values['UpArm'..side]={arm.shoulder,sign*(arm.drop-calibration[side]),-sign*arm.forward}
-        values['LowArm'..side]={arm.elbow+(arm.stagger and sign*8 or 0),sign*arm.fold,0}
-    end
-    local axes = {1,2,3} -- native Turn axes, independent of header aliases
-    for _, name in ipairs(names) do
-        if pieces[name] then
-            for axis, degrees in ipairs(values[name]) do
-                local signs = calibration.axisSigns and calibration.axisSigns[name]
-                turn(pieces[name], axes[axis], math.rad(degrees)*(signs and signs[axis] or 1), speed or 3)
-            end
-        end
-    end
-    return profile.name
+    local left = carrying and profiles[1] or profiles[(unitID % #profiles)+1]
+    local right = left.oneHip and profiles[3] or left
+    local signs = calibration.axisSigns
+    speed = speed or 3
+    pose(pieces, signs, turn, speed, 'Head1', 0, 0, 0)
+    pose(pieces, signs, turn, speed, 'UpBody', 0, 0, 0)
+    pose(pieces, signs, turn, speed, 'UpArm1', left.shoulder, -(left.drop-calibration[1]), left.forward)
+    pose(pieces, signs, turn, speed, 'UpArm2', right.shoulder, right.drop-calibration[2], -right.forward)
+    pose(pieces, signs, turn, speed, 'LowArm1', left.elbow-(left.stagger and 8 or 0), -left.fold, 0)
+    pose(pieces, signs, turn, speed, 'LowArm2', right.elbow+(right.stagger and 8 or 0), right.fold, 0)
+    return left.name
 end
 
 function M.walk(pieces, unitID, frame, turn, calibration)
-    local swing = 16*math.sin(unitID+frame/15)
-    for side=1,2 do
-        local sign = side==1 and -1 or 1
-        local values = {
-            ['UpArm'..side]={-sign*swing,sign*(78-calibration[side]),-sign*3},
-            ['LowArm'..side]={-12,0,0},
-        }
-        for _,name in ipairs({'UpArm'..side,'LowArm'..side}) do
-            if pieces[name] then
-                local signs = calibration.axisSigns and calibration.axisSigns[name]
-                for axis,degrees in ipairs(values[name]) do
-                    turn(pieces[name],axis,math.rad(degrees)*(signs and signs[axis] or 1),math.pi*2)
-                end
-            end
-        end
-    end
+    local swing = 16*sin(unitID+frame/15)
+    local signs = calibration.axisSigns
+    pose(pieces, signs, turn, walkSpeed, 'UpArm1', swing, -(78-calibration[1]), 3)
+    pose(pieces, signs, turn, walkSpeed, 'LowArm1', -12, 0, 0)
+    pose(pieces, signs, turn, walkSpeed, 'UpArm2', -swing, 78-calibration[2], -3)
+    pose(pieces, signs, turn, walkSpeed, 'LowArm2', -12, 0, 0)
 end
 return M
