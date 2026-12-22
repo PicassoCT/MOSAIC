@@ -17,6 +17,9 @@ A driver that silently produces bad pixels may still need a manual switch back.
 
 ## Compare the two solvers
 
+See the [midnight benchmark and visual diagnostics](radiance-sweeping-results.md)
+for measured timings, diagonal light leaks and directional artefacts.
+
 1. Use the same nighttime replay and camera at strategic zoom. Choose a lit
    street with a solid wall, a narrow gap and a small bright source. Check
    the initial image, enable sweeping and switch back. At close zoom the
