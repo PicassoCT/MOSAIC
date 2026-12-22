@@ -215,3 +215,83 @@ assert np.allclose(headlight(), baseline), "destroyed body left a headlight shad
 assert np.allclose(radiance(), upper_radiance), "destroyed body left a cascade shadow"
 print("PASS: actual Lua 5.1 selected geometry -> gadget -> occupancy -> headlight/cascade pixels; rotation, imported offset, height bands, camera capture, raid toggle and destruction")
 print("Behind-body cascade radiance ratio:", ratio, "| Renderer:", ctx.info["GL_RENDERER"])
+
+# Compare every texel after partial repairs with a fresh draw, including the
+# second, camera-relative occupancy target. Mimic Recoil's viewport offset.
+gl.glScissor.argtypes = [C.c_int] * 4
+gl.glPushAttrib.argtypes = [C.c_uint]
+gl.glEnable.argtypes = [C.c_uint]
+gl.glIsEnabled.argtypes = [C.c_uint]
+gl.glIsEnabled.restype = C.c_ubyte
+targets = [ctx.texture((512, 512), 4, dtype='f1') for _ in range(17)]
+buffers = [ctx.framebuffer([t]) for t in targets]
+reference = ctx.framebuffer([ctx.texture((512, 512), 4, dtype='f1')])
+calls = []
+clips = []
+
+
+def scissor(x, y, w, h):
+    gl.glEnable(0x0C11)
+    gl.glScissor(x + 37, y + 11, w, h)
+    clips.append((w, h))
+
+
+def render(target, draw, *args):
+    calls.append(target)
+    buffers[target-1].use()
+    gl.glUseProgram(0)
+    draw(*args)
+    assert not gl.glIsEnabled(0x0C11), "leaked GL_SCISSOR_TEST"
+
+
+fixture['setGL'](lua.table_from({
+    'Vertex': gl.glVertex3f, 'BeginEnd': begin_end, 'Clear': clear,
+    'DepthTest': lambda _: gl.glDisable(0x0B71), 'DepthMask': gl.glDepthMask,
+    'Blending': lambda _: gl.glDisable(0x0BE2), 'Culling': lambda _: gl.glDisable(0x0B44),
+    'Texture': unbind_texture, 'Color': gl.glColor4f,
+    'MatrixMode': gl.glMatrixMode, 'PushMatrix': gl.glPushMatrix,
+    'PopMatrix': gl.glPopMatrix, 'LoadIdentity': gl.glLoadIdentity, 'Ortho': gl.glOrtho,
+    'RenderToTexture': render, 'Scissor': scissor, 'PushAttrib': gl.glPushAttrib,
+    'PopAttrib': gl.glPopAttrib,
+}))
+domain = lua.table_from(dict(x=16, z=32, span=256))
+set_block = fixture['setBlock']
+
+
+def verify(expected=None, initial=False):
+    calls.clear()
+    clips.clear()
+    fixture['flushAtlas'](domain if initial else None)
+    if expected is not None:
+        assert sorted(calls) == sorted(expected), (calls, expected)
+    if not initial:
+        assert len(clips) == len(calls) and all(0 < w < 512 and 0 < h < 512 for w, h in clips)
+    for i, t in enumerate(targets):
+        reference.use()
+        fixture['layer'](i if i < 16 else 0, None if i < 16 else domain)
+        assert reference.color_attachments[0].read() == t.read(), ('stale or lost pixels', i)
+        assert ctx.error == 'GL_NO_ERROR'
+
+
+set_block(10, 112, 90, 15)
+set_block(11, 130, 102, 1)
+set_block(12, 432, 423, 1)
+verify(range(1, 18), True)
+set_block(10, 112, 90, 15)
+verify([])  # Identical report
+set_block(10, 112, 90, 1)
+verify([2, 3])  # Lower footprint and local layer are unchanged
+set_block(10)
+verify([1, 17])  # Overlapping neighbor must be restored in the cleared area
+set_block(12, 469, 475, 1)
+verify([1, 1])  # Distant change leaves local occupancy untouched
+set_block(12, 0, 40, 1)
+verify([1, 1, 17])  # Disjoint move, clipped at the map and local patch edges
+set_block(11, 140, 110, 5, 0.11)
+set_block(11, 143, 111, 5, -0.22)
+verify([1, 2, 17])  # Tilt, vertical gap, repeated reports before one refresh
+set_block(11)
+set_block(12)
+verify([1, 1, 2, 17, 17])
+assert not any(targets[0].read())
+print('PASS: all 16 global bands and local mask match full redraws after regional changes')

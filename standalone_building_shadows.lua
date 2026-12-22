@@ -121,7 +121,19 @@ local uiEnv=environment({widget={},gl=gl,Spring=spring,
 local ui=run(read('luaui/widgets_mosaic/gfx_neonlights_radiancecascade.lua')..[[
 return {begin=receiveBuildingShadowBegin,add=receiveBuildingShadowColumn,
     finish=receiveBuildingShadowEnd,remove=receiveBuildingShadowRemove,
-    buildings=occlusionBuildings,layer=drawOcclusionLayer}
+    buildings=occlusionBuildings,layer=drawOcclusionLayer,
+    flush=function(domain)
+        for i=1,16 do occlusionTex[i]=i end
+        rebuildOcclusionAtlas()
+        if domain then
+            localDetail={occupancySize=512,occupancyLayer=1,occupancyDomain=domain}
+            gl.RenderToTexture(17,drawOcclusionLayer,0,domain)
+        elseif localDetail.occupancyUpdates then
+            Occupancy.Draw(localDetail.occupancyUpdates,17,gl.RenderToTexture,drawOcclusionLayer,
+                1,localDetail.occupancyDomain)
+            localDetail.occupancyUpdates=nil
+        end
+    end}
 ]],uiEnv)
 local luaUI=setmetatable({ReceiveBuildingShadowColumnsBegin=ui.begin,
     ReceiveBuildingShadowColumn=ui.add,ReceiveBuildingShadowColumnsEnd=ui.finish,
@@ -239,7 +251,19 @@ print('PASS: actual standalone definitions and selection, imported bounds, bound
 
 return {
     setGL=function(api) uiEnv.gl=api end,
-    layer=ui.layer,pose=pose,
+    layer=ui.layer,pose=pose,flushAtlas=ui.flush,
+    setBlock=function(id,x,z,mask,tilt)
+        spring.GetViewGeometry=function() return 900,600,37,11 end
+        if not x then units[id]=nil;ui.remove(id);return end
+        units[id]={x=x,y=0,z=z,front={0,0,1},right={-1,0,0}}
+        spring.GetUnitVectors=function()
+            local co,si=math.cos(tilt or 0),math.sin(tilt or 0)
+            return {0,0,1},{si,co,0},{-co,si,0}
+        end
+        ui.begin(id,1,40,64)
+        ui.add(id,0,0,0,mask)
+        ui.finish(id)
+    end,
     hide=function() primary.hideHouse();flush() end,
     show=function() primary.showHouse();flush() end,
     destroy=function() primary.script.Killed(1,1);flush();synced.gadget:UnitDestroyed(42) end,
