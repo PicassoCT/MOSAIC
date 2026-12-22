@@ -10,6 +10,9 @@ gain was about half a frame per second in both views. The 32-direction
 sweep produced visible spokes around small lights and leaked more light
 through diagonal walls. It also left the camera-local cascades in place.
 
+The [camera-local lighting investigation](#follow-up-investigation-into-camera-local-lighting)
+shows how reusing wall visibility could speed up cascades.
+
 ## What the player sees
 
 The live match continued during the comparison. The fixed comparison held
@@ -156,3 +159,135 @@ They cannot establish that the lighting model is physically accurate.
   `gui_buildmenu.lua` at line 937. Results describe one GPU, map and match.
   A moving camera, different weather or a different light distribution can
   change both cost and image quality.
+
+## Follow-up investigation into camera-local lighting
+
+**The most promising experiment keeps cascades.** The current renderer
+remembers where the walls are. The prototype also remembers which paths
+between fixed lighting samples those walls block. A car can drive along
+the street with its headlights on. The amount of light at each sample
+changes, but an unchanged wall still blocks the same path between two
+fixed samples. The renderer can look up that answer while recomputing
+the light and the shadows of moving objects.
+
+A second match used the same build, settings, map and camera targets with
+cascades enabled throughout. Additional GPU timestamps separated the
+passes inside the broad interval measured above. The simulation paused
+at tick 14,402 with 566 units. The close camera covered a 1,024-unit patch
+and the wide one covered a 2,048-unit patch.
+
+### Where the time went
+
+Each timing column gives the median GPU time in milliseconds per
+refresh. C3 is the farthest cascade. C0 is the nearest. Solve covers C3
+through resolve, and local also includes capturing the light sources and
+maintaining the local building mask.
+
+| View | Frames | Updates | Capture | C3 | C2 | C1 | C0 | Resolve | Solve | Local |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed close | 207 | 89 | 10.32 | 2.94 | 14.41 | 6.66 | 2.23 | 1.87 | 28.45 | 38.92 |
+| Fixed wide | 105 | 89 | 10.36 | 3.08 | 14.95 | 4.67 | 2.22 | 1.99 | 27.17 | 37.71 |
+| Live close | 343 | 170 | 9.69 | 2.96 | 13.90 | 6.37 | 1.97 | 1.86 | 27.56 | 37.43 |
+| Live wide | 114 | 83 | 9.42 | 2.94 | 15.35 | 4.55 | 1.83 | 1.91 | 27.02 | 36.22 |
+
+The [local renderer](../luaui/widgets_mosaic/include/radiance_local.lua)
+already caches its building mask across updates with the same snapped patch,
+layer and unchanged building geometry. The renderer reused the mask on
+all 431 timed refreshes across 769 retained frame intervals. The camera
+settled before timing began, so these counts exclude patch transitions.
+Light capture and propagation continued every update. C2 was the most
+expensive cascade in all four views.
+
+A schedule that runs half an update on the next displayed frame has a
+limited budget. In the fixed close view 86 of 87 gaps between updates
+spanned at least two frames. In the wide view 71 of 87 gaps were single
+frames. With 5 Hz lighting at about 6 FPS, dividing each update into two
+successive frames would require overlapping work, adding latency or
+accepting a lower lighting rate. No frame scheduling changes were tested
+in the game.
+
+### What can safely be reused?
+
+Separate windows recorded coarse and local emission and occupancy,
+emitter anchors, four cascade levels, resolved light, and the paired
+source records used for mobile shadows. Each zoom had two runs of 24
+consecutive refreshes during live play. This gives 46 adjacent pairs per
+zoom. Reading these textures back affected the cadence, so the timing
+table excludes all snapshot windows.
+
+Both occupancy inputs stayed identical within each run. Local light
+inputs changed in every pair. Small input changes can reach distant
+receivers. A dirty rectangle around a lamp would miss some of its light.
+
+| Median change between successive captures | Close | Wide |
+| --- | ---: | ---: |
+| Simulation ticks between snapshots | 7 | 8 |
+| Local emission texels with any change | 0.41% | 0.86% |
+| Resolved pixels with a channel change above 0.001 | 51.79% | 18.74% |
+| 16 × 16 output tiles containing such a pixel | 76.27% | 30.81% |
+| Relative RGB error from reusing the entire previous light field | 11.39% | 8.32% |
+| Relative RGB error from reusing only C3 and recomputing lower levels | 3.85% | 5.36% |
+
+For the last two rows the error per pair is the sum of absolute RGB
+differences divided by the sum of the current RGB. The replay used the
+previous capture from the same camera patch. Even reusing only the
+farthest cascade can leave stale lighting. This is a measurement of
+changes in the light field before scene shading.
+
+### Reuse visibility through walls
+
+For each local cascade that reads a parent, the
+[propagation shader](../luaui/widgets_mosaic/shaders/radiancecascade/propagate.frag)
+tests the path from the child probe to the entry point of each contributing
+parent ray. The [resolve shader](../luaui/widgets_mosaic/shaders/radiancecascade/resolve.frag)
+tests short paths from a receiver to neighbouring probes. These tests read
+geometry and grid positions. Light colours, emitter choices and mobile
+shadow casters do not decide whether a path crosses a building.
+
+An offline GPU prototype stored 16 visibility flags per texel for C0–C2
+in three 256² RGBA8 textures, and four per receiver in one 512² R8 texture.
+That takes 1 MiB. It recomputed lighting and both source records on each
+update. Only the paths through the static geometry came from the cache.
+
+The unchanged shader replay first reproduced every captured level. Then
+the prototype built the visibility cache once at the start of each of the
+four sequences and reused it for the next 23 snapshots. Across all **96
+captures**, every texel in the four intermediate light textures, four
+source textures and both resolved textures matched the recorded data
+byte for byte. This covers two fixed patches and the sampled lighting
+states. Moving cameras and changing building geometry still need tests.
+
+#### GPU replay cost
+
+Median milliseconds on the same GTX 1050 Ti. Each view used six distinct
+snapshots with six timed repetitions each, alternating method order after
+warm-up. Timings cover propagation and resolve with textures already on
+the GPU. They exclude capture, uploads, validation readbacks, simulation
+and the rest of the scene. The cold column times creation of the masks
+and their use together, with textures already allocated.
+
+| View | Original | Cache parent paths only | Cache resolve paths only | Cache both, warm | Build masks only | Cache both, cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Close | 31.16 | 13.76 | 30.19 | 12.53 | 24.10 | 36.26 |
+| Wide | 28.29 | 13.26 | 27.32 | 12.10 | 17.32 | 29.63 |
+
+A warm cache saved **18.63 ms close (59.8%)** and **16.19 ms wide (57.2%)**
+per local solve in this replay. The parent paths accounted for most of
+the improvement. A cold update cost more than an ordinary solve. With
+these medians the first subsequent use recovered that extra cost. A
+camera that changes patches every update could lose performance. The
+prototype ran outside Recoil. Its effect on live FPS remains unmeasured.
+
+### Next in-engine test
+
+- Keep the existing path during rapid camera motion. Test building the
+  cache once the camera settles on a snapped patch. Measure the first
+  frame after a pan, zoom, destruction or layer change as well as steady use.
+- Invalidate on a change of patch origin or span, layer, grid parameters,
+  or **either** occupancy input. A ray can leave the patch and sample the
+  whole-map mask. Regional mask repairs also count, even when the
+  total building count stays the same.
+- Preserve direct lights, moving shadows, emitter anchors and both source
+  records. Keep ordinary cascades available on unsupported hardware or if
+  texture allocation fails. Test long pans, dense traffic, day transitions
+  and building damage before drawing conclusions about live FPS.
