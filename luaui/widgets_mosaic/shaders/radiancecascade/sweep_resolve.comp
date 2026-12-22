@@ -1,0 +1,23 @@
+#version 430 core
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f, binding = 0) writeonly uniform image2D resolved;
+uniform sampler2D emissionTex;
+uniform sampler2D occupancyTex;
+uniform sampler2D sweepTex;
+uniform float intensity;
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(resolved);
+    vec3 light = vec3(0.0);
+    if (texelFetch(occupancyTex, cell, 0).r <= 0.5) {
+        for (int i = 0; i < 8; ++i) {
+            ivec2 tile = ivec2(i % 4, i / 4) * size;
+            light += texelFetch(sweepTex, tile + cell, 0).rgb;
+        }
+    }
+    // Match the existing resolve's source, gain and alpha conventions.
+    vec3 emitter = textureLod(emissionTex, (vec2(cell) + 0.5) / vec2(size), 0.0).rgb;
+    imageStore(resolved, cell, vec4(max(light, emitter) * intensity, 1.0));
+}

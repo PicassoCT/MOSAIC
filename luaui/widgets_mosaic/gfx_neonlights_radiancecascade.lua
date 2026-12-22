@@ -396,7 +396,31 @@ local function focusPreview(unitID, pieceID)
     return true
 end
 
+local sweepCommands = {
+    ["radiancelight sweep on"] = true,
+    ["radiancelight sweep off"] = false,
+}
+
 function widget:TextCommand(command)
+    local sweep = sweepCommands[command]
+    if sweep ~= nil or command == "radiancelight sweep" then
+        if not propagation then
+            Spring.Echo("Radiance propagation unavailable")
+        elseif sweep ~= nil then
+            -- Defer GL allocation and release to the next atlas refresh.
+            propagation.sweepRequested = sweep
+            refreshAccumulator = ATLAS_REFRESH_SECONDS
+            if not sweep then Spring.Echo("Radiance cascades selected") end
+        else
+            local mode = propagation.sweep and "sweep" or "cascades"
+            if propagation.sweepRequested and not propagation.sweep then mode = "sweep pending" end
+            local version = gl.GetString and gl.GetString(GL.VERSION or 0x1F02)
+            Spring.Echo(string.format("Global radiance %s | GL %s | BindImageTexture %s | DispatchCompute %s | MemoryBarrier %s",
+                mode, version or (Platform and Platform.glVersionNum) or "unknown",
+                type(gl.BindImageTexture), type(gl.DispatchCompute), type(gl.MemoryBarrier)))
+        end
+        return true
+    end
     if command == "radiancelight shadows on" or command == "radiancelight shadows off" then
         if mobileShadows then
             mobileShadows.enabled=command == "radiancelight shadows on"
@@ -1238,9 +1262,11 @@ function widget:DrawScreen()
     end
 
     if propagationView and propagation then
-        gl.Text(string.format("Radiance propagation | height %.0f–%.0f | buildings %d | emission %.2f | range %.0f elmos | preview %.0f elmos, exposure %.2fx | unit %s piece %s",
+        local mode = propagation.sweep and "Radiance sweep" or "Radiance propagation"
+        local distanceLabel = propagation.sweep and "5% at" or "range"
+        gl.Text(string.format("%s | height %.0f–%.0f | buildings %d | emission %.2f | %s %.0f elmos | preview %.0f elmos, exposure %.2fx | unit %s piece %s", mode,
             propagation.heightMin or 0, propagation.heightMax or 128, occlusionBuildingCount,
-            neonLightPercent, (propagation.baseInterval or 0)*85,
+            neonLightPercent, distanceLabel, (propagation.baseInterval or 0)*85,
             previewSpan,previewExposure,tostring(lockedUnit),tostring(lockedPiece)),16,size+44,13,"o")
     else
         gl.Text(string.format(

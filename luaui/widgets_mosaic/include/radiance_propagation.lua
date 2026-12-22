@@ -26,7 +26,15 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     end
     local self = {textures = {}, sourceTextures = {}, fbos = {}, ready = false,
         sourceReady = false, heightAware = heightAware}
+    local function stopSweep()
+        if self.sweep then
+            self.sweep:Shutdown()
+            self.sweep = nil
+        end
+        self.sweepRequested = false
+    end
     function self:Shutdown()
+        stopSweep()
         self.ready, self.sourceReady = false, false
         -- FBO attachments must be released before their textures.
         for i = 1, #self.fbos do gl.DeleteFBO(self.fbos[i]) end
@@ -206,6 +214,18 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
             if self.texture and self.texture ~= self.unitTexture then pass(self.texture,resolvePass,intensity) end
         end
     end
+    local function drawSweep(emission, occupancy, intensity, sceneOnly)
+        if not self.sweep then
+            local Sweep = VFS.Include("luaui/widgets_mosaic/include/radiance_sweep.lua")
+            self.sweep = Sweep.New()
+            self.sweep:Initialize()
+        end
+        if sceneOnly then
+            self.sweep:Draw(emission, occupancy, self.sceneTexture)
+        else
+            self.sweep:Draw(emission, occupancy, self.unitTexture, self.texture, intensity)
+        end
+    end
     function self:Draw(emission, occupancy, intensity, heightMin, heightMax, sceneOnly, localDomain, coarseEmission, coarseOccupancy, anchorTexture)
         self.sourceReady=false
         if heightAware and (sceneOnly or not localDomain) then self.ready=false; return false end
@@ -232,12 +252,32 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         gl.AlphaTest(false) -- cascade alpha is transmittance, never coverage
         gl.DepthTest(false); gl.DepthMask(false); gl.Blending(false); gl.Culling(false)
         gl.Color(1,1,1,1)
-        glTexture(0,emission); glTexture(1,occupancy)
-        glTexture(3,coarseEmission or emission);glTexture(4,coarseOccupancy or occupancy)
-        if pipeline then
-            pipeline:Run(self.textures[COUNT], solve, emission, occupancy, intensity, sceneOnly)
-        else
-            solve(glRenderToTexture, emission, occupancy, intensity, sceneOnly)
+        -- Only the global solver can opt in. Local cascades still carry the
+        -- source positions used for height-aware mobile visibility.
+        local swept = false
+        if self.sweepRequested and not singleOutput and not domain then
+            local first = not self.sweep
+            local ok, reason = pcall(drawSweep, emission, occupancy, intensity, sceneOnly)
+            if ok then
+                swept = true
+                if first then Spring.Echo("Radiance sweeping active (global, 32 directions)") end
+            else
+                glUseShader(0)
+                glTexture(2, false)
+                stopSweep()
+                Spring.Echo("Radiance sweeping failed, using cascades: " .. tostring(reason))
+            end
+        elseif self.sweep then
+            stopSweep()
+        end
+        if not swept then
+            glTexture(0,emission); glTexture(1,occupancy)
+            glTexture(3,coarseEmission or emission);glTexture(4,coarseOccupancy or occupancy)
+            if pipeline then
+                pipeline:Run(self.textures[COUNT], solve, emission, occupancy, intensity, sceneOnly)
+            else
+                solve(glRenderToTexture, emission, occupancy, intensity, sceneOnly)
+            end
         end
         glUseShader(0)
         for unit=0,(heightAware and 6 or 4) do glTexture(unit,false) end
