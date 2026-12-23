@@ -77,4 +77,10 @@ model = {
 	},
 	]]
 }
+-- Align the projector pivot with the carrier and face each sign along +Z.
+model.pieces = {Rotor = {offset = {0, 0, 0}}}
+for i = 1, 28 do
+    local name = i == 1 and "Add01" or string.format("Add%03d", i)
+    model.pieces[name] = {offset = {0, 0, 0}, rotatey = -90}
+end
 return model

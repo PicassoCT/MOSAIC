@@ -1,10 +1,15 @@
+include "lib_OS.lua"
 include "lib_Animation.lua"
 include "lib_UnitScript.lua"
 include "lib_mosaic.lua"
 
-local TablesOfPiecesGroups = {}
-
 local rotor = piece("Rotor")
+local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitDirection = Spring.GetUnitDirection
+local spGetUnitHeading = Spring.GetUnitHeading
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGetUnitTransporter = Spring.GetUnitTransporter
 
 local GameConfig = getGameConfig()
 local civilianWalkingTypeTable = getCultureUnitModelTypes(
@@ -28,17 +33,13 @@ local RANDOM_HOLOGRAM_HEIGHT = 220
 -- Projection movement.
 local PROJECTOR_SPEED = 150
 local PROJECTION_REFRESH_MS = 3750
-
--- If your model's projection axis is reversed, set this to -1.
-local PROJECTOR_FORWARD_SIGN = 1
-
--- If your Rotor piece is authored with an offset direction, adjust these.
-local PROJECTOR_YAW_OFFSET = 0
-local PROJECTOR_PITCH_OFFSET = 0
+-- MOSAIC's unit_script_header swaps Y and Z for its usual Z-up models.
+-- These two projectors are Y-up, with travel along Recoil's +Z.
+local PITCH_AXIS, YAW_AXIS, TRAVEL_AXIS = x_axis, z_axis, y_axis
 
 -- Clamp so the projector does not aim upward or fold through the zeppelin.
-local MIN_PITCH = math.rad(-88)
-local MAX_PITCH = math.rad(-5)
+local MIN_PITCH = math.rad(5)
+local MAX_PITCH = math.rad(88)
 
 local TAU = math.pi * 2
 local atan2 = math.atan2 or function(y, x)
@@ -101,14 +102,14 @@ local function getRandomUnitID(t)
 end
 
 local function getUnitWorldYaw(id)
-    local dx, _, dz = Spring.GetUnitDirection(id)
+    local dx, _, dz = spGetUnitDirection(id)
 
     if dx and dz and (dx * dx + dz * dz) > 0.0001 then
         return atan2(dx, dz)
     end
 
     -- Fallback. Usually not needed, but useful if GetUnitDirection fails.
-    local heading = Spring.GetUnitHeading(id) or 0
+    local heading = spGetUnitHeading(id) or 0
     return heading * TAU / 65536
 end
 
@@ -128,7 +129,7 @@ local function getCivilianProjectionTarget(scanCenterID)
         return nil
     end
 
-    local x, y, z = Spring.GetUnitPosition(civID)
+    local x, y, z = spGetUnitPosition(civID)
     if not x then
         return nil
     end
@@ -137,7 +138,7 @@ local function getCivilianProjectionTarget(scanCenterID)
 end
 
 local function getRandomProjectionTarget(sourceID)
-    local sx, sy, sz = Spring.GetUnitPosition(sourceID)
+    local sx, sy, sz = spGetUnitPosition(sourceID)
     if not sx then
         return nil
     end
@@ -147,13 +148,13 @@ local function getRandomProjectionTarget(sourceID)
 
     local x = sx + math.sin(angle) * radius
     local z = sz + math.cos(angle) * radius
-    local groundY = Spring.GetGroundHeight(x, z) or sy
+    local groundY = spGetGroundHeight(x, z) or sy
 
     return x, groundY + RANDOM_HOLOGRAM_HEIGHT, z, nil
 end
 
 local function aimRotorAtWorldPoint(sourceID, tx, ty, tz)
-    local sx, sy, sz = Spring.GetUnitPosition(sourceID)
+    local sx, sy, sz = spGetUnitPosition(sourceID)
     if not sx then
         return nil
     end
@@ -170,83 +171,62 @@ local function aimRotorAtWorldPoint(sourceID, tx, ty, tz)
     local worldYaw = atan2(dx, dz)
     local sourceYaw = getUnitWorldYaw(sourceID)
 
-    -- This is the important part:
-    -- world target yaw minus current zeppelin/projection-unit yaw.
-    -- Therefore the hologram stays aimed in world space even if the unit rotates.
-    local localYaw = normalizeAngle(worldYaw - sourceYaw + PROJECTOR_YAW_OFFSET)
-
-    -- Negative pitch means "aim down" for the usual Spring piece convention.
-    local pitch = atan2(dy, horizontalDistance) + PROJECTOR_PITCH_OFFSET
+    local localYaw = normalizeAngle(worldYaw - sourceYaw)
+    -- Both model sidecars align the travel axis to +Z. Positive X rotation
+    -- tips it downward in Recoil's piece transform.
+    local pitch = atan2(-dy, horizontalDistance)
     pitch = clamp(pitch, MIN_PITCH, MAX_PITCH)
 
-    Turn(rotor, y_axis, localYaw, math.rad(180))
-    Turn(rotor, x_axis, pitch, math.rad(180))
+    Turn(rotor, YAW_AXIS, localYaw, math.rad(180))
+    Turn(rotor, PITCH_AXIS, pitch, math.rad(180))
 
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
     return distance
 end
 
-local function waitForTransporter()
-    local transporterID = Spring.GetUnitTransporter(unitID)
-
-    while not transporterID do
-        Sleep(1000)
-        transporterID = Spring.GetUnitTransporter(unitID)
-    end
-
-    return transporterID
-end
-
-function script.Create()
-    TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
-
-    hideAll(unitID)
-
-    StartThread(rotatedTowardsProjection)
-end
-
-function rotatedTowardsProjection()
-    local transporterID = waitForTransporter()
+local function rotatedTowardsProjection(ads)
+    -- MoveCtrl places the display after Create returns. There is normally
+    -- no transport link, so use the display itself as the search center.
+    Sleep(33)
+    -- Move uses the parent piece's local units, including the DAE import scale.
+    local x, y, z = spGetUnitPieceMatrix(unitID, rotor)
+    local unitsPerElmo = 1 / math.sqrt(x*x + y*y + z*z)
+    local previous
+    local visiblePieces = {}
 
     while true do
-        transporterID = Spring.GetUnitTransporter(unitID) or transporterID
-
-        -- Use the transporter as the scan center if available.
-        -- Use this unit as the aiming frame, because its pieces belong to this script.
-        local scanCenterID = transporterID or unitID
-        local sourceID = unitID
-
-        local tx, ty, tz, civID = getCivilianProjectionTarget(scanCenterID)
+        local scanCenterID = spGetUnitTransporter(unitID) or unitID
+        local tx, ty, tz = getCivilianProjectionTarget(scanCenterID)
 
         if not tx then
             tx, ty, tz = getRandomProjectionTarget(scanCenterID)
         end
 
-        hideAll(unitID)
-        resetT(TablesOfPiecesGroups)
+        if tx then
+            if previous then Hide(previous) end
+            local selectedPiece = showOnePiece(ads)
+            previous = selectedPiece
+            Move(selectedPiece, TRAVEL_AXIS, 0, 0)
 
-        local selectedPiece = nil
-        if TablesOfPiecesGroups["adds"] then
-            selectedPiece = showOnePiece(TablesOfPiecesGroups["adds"])
-        end
-
-        if selectedPiece and tx then
-            Move(selectedPiece, z_axis, 0, 0)
-
-            local distance = aimRotorAtWorldPoint(sourceID, tx, ty, tz)
+            -- The neon renderer suppresses the engine model and tracks
+            -- changes by table identity. Publish the piece before WMove yields.
+            if GG.VisibleUnitPieces then
+                visiblePieces[selectedPiece] = visiblePieces[selectedPiece] or {selectedPiece}
+                GG.VisibleUnitPieces[unitID] = visiblePieces[selectedPiece]
+            end
+            local distance = aimRotorAtWorldPoint(unitID, tx, ty, tz)
 
             if distance then
-                -- The hologram travels along the projector axis and stops
-                -- at the calculated world-space target point above the citizen.
-                WMove(
-                    selectedPiece,
-                    z_axis,
-                    distance * PROJECTOR_FORWARD_SIGN,
-                    PROJECTOR_SPEED
-                )
+                WMove(selectedPiece, TRAVEL_AXIS, distance * unitsPerElmo, PROJECTOR_SPEED * unitsPerElmo)
             end
         end
 
         Sleep(PROJECTION_REFRESH_MS)
     end
+end
+
+function script.Create()
+    local ads = getPieceTableByNameGroups(false, true).Add
+    hideAll(unitID)
+    if ads and next(ads) then StartThread(rotatedTowardsProjection, ads) end
 end

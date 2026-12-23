@@ -315,17 +315,20 @@ function joyStart()
     StartThread(JoyAnimation)
 end
 
-function showLogo()
-    Sleep(100)
-    for i=1, math.random(3, 9) do            
-        logo = buisnessLogo[math.random(1, #buisnessLogo)]
-        val =math.random(5,22)*randSign()
-        Spin(logo,y_axis, math.rad(val),0)
-        ShowReg(logo)
-        Sleep(1000)
-    end
-    Sleep(5000)
-    hideTReg(buisnessLogo)
+function showLogo(solo)
+    repeat
+        Sleep(100)
+        for i = 1, math.random(3, 9) do
+            local logo = buisnessLogo[math.random(1, #buisnessLogo)]
+            local speed = math.random(5, 22) * randSign()
+            Spin(logo, y_axis, math.rad(speed), 0)
+            ShowReg(logo)
+            Sleep(1000)
+        end
+        Sleep(5000)
+        hideTReg(buisnessLogo)
+        -- With no second act, ending here leaves the display blank forever.
+    until not solo
 end
 
 function chipsDropping(chips, boolReverse)   
@@ -398,9 +401,9 @@ variousFunctions = {
         StartThread(flickerScript, brothelFlickerGroup, 5, 250, 4, true)
         StartThread(theSlammer)
     end,
-    [2] = function ()
+    [2] = function (solo)
     --  echo("showLogo function")
-        StartThread(showLogo)
+        StartThread(showLogo, solo)
     end,    
     [3] = function () 
     --    echo("joyStart function")
@@ -452,7 +455,7 @@ function HoloGrams()
     px,py,pz = Spring.GetUnitPosition(unitID)
     if maRa() then
        -- echo("Start blimp Holograms advertisement")
-        variousFunctions[math.random(1,#variousFunctions)]()
+        variousFunctions[math.random(1,#variousFunctions)](true)
     else
        indexA = math.random(1,#variousFunctions)
        variousFunctions[indexA]()

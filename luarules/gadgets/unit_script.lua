@@ -168,6 +168,9 @@ Format: {
 (inner tables are in order the calls to Sleep were made)
 --]]
 local sleepers = {}
+-- One spare per queue kind. A resumed coroutine can immediately wait again,
+-- so only offer a detached queue for reuse after the last callback returns.
+local spareSleepQueue, spareAnimQueue
 local section = 'unit_script.lua'
 
 --------------------------------------------------------------------------------
@@ -183,6 +186,7 @@ local function RemoveTableElement(tab, item)
     for i = 1, n do
         if (tab[i] == item) then
             table_remove(tab, i)
+            item.container = nil -- The queue can be reused by an unrelated unit.
             return
         end
     end
@@ -234,7 +238,7 @@ local function AnimFinished(waitingForAnim, piece, axis)
     local wthread = nil
 
     if wthreads then
-        waitingForAnim[index] = {}
+        waitingForAnim[index] = nil
 
         while (#wthreads > 0) do
             wthread = wthreads[#wthreads]
@@ -242,6 +246,7 @@ local function AnimFinished(waitingForAnim, piece, axis)
 
             WakeUp(wthread)
         end
+        spareAnimQueue = wthreads
     end
 end
 
@@ -284,7 +289,7 @@ local function WaitForAnim(threads, waitingForAnim, piece, axis)
     local index = piece * 3 + axis
     local wthreads = waitingForAnim[index]
     if (not wthreads) then
-        wthreads = {}
+        wthreads, spareAnimQueue = spareAnimQueue or {}, nil
         waitingForAnim[index] = wthreads
     end
     local thread = threads[co_running() or error("not in a thread", 2)]
@@ -347,7 +352,7 @@ function Spring.UnitScript.Sleep(milliseconds)
     n = n + sp_GetGameFrame()
     local zzz = sleepers[n]
     if (not zzz) then
-        zzz = {}
+        zzz, spareSleepQueue = spareSleepQueue or {}, nil
         sleepers[n] = zzz
     end
 
@@ -925,6 +930,7 @@ function gadget:GameFrame()
             sp_CallAsUnit(unitID, WakeUp, sleeper)
             PopActiveUnitID()
         end
+        spareSleepQueue = zzz
     end
     if bool_GadgetDebug then
         --memory_tracker:track("GG", GG)

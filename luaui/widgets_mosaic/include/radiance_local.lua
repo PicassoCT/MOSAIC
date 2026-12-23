@@ -13,12 +13,12 @@ function M.ChooseDomain(x,z,distance,previousSpan)
         z=math.max(0,math.min(Game.mapSizeZ-span,math.floor((z-span*0.5)/step)*step))}
 end
 function M.New(drawUpdates)
-    local self={ready=false,enabled=true,occupancySize=512}
+    local self={ready=false,enabled=true,occupancySize=512,cacheEnabled=true}
     function self:Shutdown()
         self.ready=false
         self.texture,self.sourceTexture,self.domain=nil,nil,nil
         self.occupancyDomain,self.occupancyLayer,self.occupancyRevision=nil,nil,nil
-        self.occupancyUpdates=nil
+        self.occupancyUpdates,self.visibilityDirty=nil,nil
         if self.solver then self.solver:Shutdown();self.solver=nil end
         if self.captureFBO then gl.DeleteFBO(self.captureFBO);self.captureFBO=nil end
         for _,key in ipairs({"emission","occupancy","anchors"}) do
@@ -87,16 +87,24 @@ function M.New(drawUpdates)
         -- The building mask is static within a snapped camera patch. Emission
         -- and the lighting solve still run every refresh for moving lights.
         local cached=self.occupancyDomain
-        if not cached or cached.x~=domain.x or cached.z~=domain.z or cached.span~=domain.span
-            or self.occupancyLayer~=layer or self.occupancyRevision~=buildingRevision then
+        local moved=cached and (cached.x~=domain.x or cached.z~=domain.z or cached.span~=domain.span)
+        local rebuild=not cached or moved or self.occupancyLayer~=layer or self.occupancyRevision~=buildingRevision
+        if rebuild then
             gl.RenderToTexture(self.occupancy,captureOccupancy,layer-1,domain)
             self.occupancyDomain,self.occupancyLayer,self.occupancyRevision=domain,layer,buildingRevision
         elseif self.occupancyUpdates then
             drawUpdates(self.occupancyUpdates,self.occupancy,gl.RenderToTexture,captureOccupancy,layer,domain)
         end
-        self.occupancyUpdates=nil
+        -- During continuous panning use the ordinary paired solver. A stable
+        -- patch fills its path flags inline on first use, then reuses them.
+        local cacheMode
+        if self.cacheEnabled and not moved then
+            local dirty=rebuild or self.visibilityDirty or self.occupancyUpdates or not self.domain
+            cacheMode=dirty and "reset" or "reuse"
+        end
+        self.occupancyUpdates,self.visibilityDirty=nil,nil
         self.solver:Draw(self.emission,self.occupancy,1,(layer-1)*128,layer*128,
-            false,domain,coarseEmission,coarseOccupancy,self.anchors)
+            false,domain,coarseEmission,coarseOccupancy,self.anchors,cacheMode)
         if self.solver.ready==false then self.domain=nil;return end
         self.domain=domain;self.texture=self.solver.unitTexture;self.ready=true
         if self.solver.sourceReady then self.sourceTexture=self.solver.unitSourceTexture end

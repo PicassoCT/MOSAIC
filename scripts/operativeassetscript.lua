@@ -71,6 +71,7 @@ local GameConfig = getGameConfig()
 
 local GrapplingHook = piece("GrapplinHook")
 local RopeTable = {}
+local grappleDeployed = false
 local civilianWalkingTypeTable = getCultureUnitModelTypes(
                                      GameConfig.game.culture, "civilian",
                                      UnitDefs)
@@ -180,12 +181,14 @@ function onRooftop()
 end
 
 function retractGrapplingHook()
+    grappleDeployed = false
     hideT(RopeTable)
     Hide(GrapplingHook)
     for i = 1, #RopeTable do Move(RopeTable[i], y_axis, 0, 0) end
 end
 
 function rooftopGrappleAnimation()
+    grappleDeployed = true
     Show(GrapplingHook)
     for i=1, #RopeTable do
         WMove(RopeTable[i], y_axis, (i - 1) * -1000 * translationScale, 0)
@@ -1133,9 +1136,7 @@ function spawnDecoyCivilian()
     civilianID = Spring.CreateUnit(disguiseDefID, x + randSign() * 5, y,
                                    z + randSign() * 5, 1, Spring.GetGaiaTeamID())
     if not civilianID then return end
-    transferUnitStatusToUnit(unitID, civilianID)
-    Spring.SetUnitAlwaysVisible(civilianID, true)
-    startDisguiseSync(unitID, civilianID)
+    initializeCivilianDisguise(unitID, civilianID)
     return 0
 end
 
@@ -1652,6 +1653,12 @@ function showHideIcon(boolCloaked)
         Show(Icon)
     else
         showAll(unitID)
+        -- Decloaking can happen after the rope retracts but before the
+        -- rooftop controller leaves "grapple". Only the animation owns it.
+        if not grappleDeployed then
+            hideT(RopeTable)
+            Hide(GrapplingHook)
+        end
         hideT(TablesOfPiecesGroups.HeadDeco)
       
         showT(shownPieces)

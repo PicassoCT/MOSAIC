@@ -3083,6 +3083,15 @@ end
                     {body, agent}, endDisguiseSync)
             end
 
+            function initializeCivilianDisguise(agent, body)
+                -- Recoil checks the obstacle's blocking flags. The civilian
+                -- walks through its owner but stays hittable by shots and rays.
+                Spring.SetUnitBlocking(body, false, false)
+                transferUnitStatusToUnit(agent, body)
+                Spring.SetUnitAlwaysVisible(body, true)
+                startDisguiseSync(agent, body)
+            end
+
             local function changeDisguisePace(pack, catchingUp)
                 pack.catchingUp = catchingUp
                 local env = Spring.UnitScript.GetScriptEnv(pack.myID)
@@ -3130,7 +3139,7 @@ end
                 -- Preserve the visible captive's attachment and pose; ordinary
                 -- following/transport mirroring must not take ownership back.
                 if GG.HumanShield and GG.HumanShield.IsHostage(persPack.myID) then
-                    transferUnitStatusToUnit(persPack.myID, persPack.syncedID)
+                    transferUnitStatusToUnit(persPack.myID, persPack.syncedID, true)
                     persPack.boolMoving, persPack.boolTransported = false, false
                     persPack.followGoal, persPack.oldSyncedPos = nil, nil
                     return frame + 5, persPack
@@ -3140,8 +3149,9 @@ end
                     GG.CivilianLife:GuardedVisit(persPack.myID,persPack.syncedID,frame)
                 end
 
-                -- sync Health
-                transferUnitStatusToUnit(persPack.myID, persPack.syncedID)
+                -- The follower can be turning to catch up. Its heading must
+                -- never steer the operative away from the player's move order.
+                transferUnitStatusToUnit(persPack.myID, persPack.syncedID, true)
 
                 local x, y, z = Spring.GetUnitPosition(persPack.syncedID)
                 local mx, my, mz = Spring.GetUnitPosition(persPack.myID)

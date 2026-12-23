@@ -15,6 +15,35 @@ error, allocation failure or Lua exception during dispatch logs a reason and
 runs the existing cascades in the same refresh. Use the on command to retry.
 A driver that silently produces bad pixels may still need a manual switch back.
 
+## Shared cascade optimizations
+
+The [local visibility cache](radiance-probe-visibility.md) defaults to on
+with either global solver. It reuses wall tests within a stable camera
+patch and recalculates light and lamp positions on every refresh. Changing
+the global solver keeps the local cache warm. Moving to a different patch
+or editing a wall in the active height band resets the cache. At strategic
+zoom there is no local patch to accelerate.
+
+The sweep moves light between adjacent cells, so it has no parent-probe
+paths to cache. It uses the same building mask as global cascades. At
+unit gain the world and preview share one resolve even with `MosaicFBO`
+disabled. The local cache adds 4 MiB once allocated, bringing the two
+features to 20.25 MiB of extra texture storage while both are allocated.
+
+To compare the global solvers, leave the cache setting unchanged. To time
+the local improvement, leave sweeping on, zoom into a lit street and use
+`/radiancelight cache off` and `/radiancelight cache on`. Check
+`/radiancelight cache` for `reusing paths` before timing the warm case.
+
+The eight-frame shader test matched the local cascades from `master`
+(`a1ed9649`) byte for byte across 80 light and lamp outputs. It covered
+moving lamps, edits to both wall masks and a change of patch. The
+[synthetic benchmark](radiance-probe-visibility.md#regression-checks)
+on eight llvmpipe threads took 581 ms uncached, 573 ms on first fill
+and 331 ms with a warm cache (medians of 12 draws per mode). These
+software timings cover local propagation and resolve only. Measure
+the combined effect on frame time in Recoil with a fixed replay.
+
 ## Compare the two solvers
 
 The [midnight benchmark and visual diagnostics](radiance-sweeping-results.md)

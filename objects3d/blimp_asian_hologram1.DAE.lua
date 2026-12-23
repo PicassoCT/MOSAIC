@@ -77,4 +77,12 @@ model = {
 	},
 	]]
 }
+-- Align the projector pivot with the carrier and face each sign along +Z.
+-- This export has the quarter turn baked into Rotor instead of the panels.
+model.pieces = {Rotor = {offset = {0, 0, 0}, rotatex = 90}}
+for i = 1, 65 do
+    model.pieces[string.format("Add%02d", i)] = {
+        offset = {0, 0, 0}, rotate = {-90, -90, 0},
+    }
+end
 return model

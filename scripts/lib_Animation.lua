@@ -115,35 +115,55 @@ end
 
 function pack(...) return {...}, select("#", ...) end
 
--- >Waits for anyTurnToComplete
-function WaitForTurns(...)
-    local arg = arg
-    if (not arg) then
-        arg = {...};
-        arg.n = #arg
-    end
-    if not arg then
-        echo("No arguments for WaitForTurns");
-        return
-    end
-
-    typeArg = type(arg)
-
-    if typeArg == "table" then
-
-        for k, v in pairs(arg) do
-            if type(v) == "number" then
-                WaitForTurn(v, x_axis)
-                WaitForTurn(v, y_axis)
-                WaitForTurn(v, z_axis)
+local selectArg = select
+local function waitForPieces(wait, ...)
+    local pieces = arg
+    if not pieces then
+        -- Keep short, dense lists on the coroutine stack, including across yields.
+        -- Sparse tables need Lua's original length and pairs traversal order.
+        local count = selectArg("#", ...)
+        local dense = count <= 8
+        if dense then
+            for i = 1, count do
+                if selectArg(i, ...) == nil then dense = false; break end
             end
         end
-        return
-    elseif typeArg == "number" then
-        WaitForTurn(arg, x_axis)
-        WaitForTurn(arg, y_axis)
-        WaitForTurn(arg, z_axis)
+        if dense then
+            typeArg = "table"
+            -- The old pairs loop also visited the numeric value of pieces.n last.
+            for i = 1, count + 1 do
+                local piece = count
+                if i <= count then piece = selectArg(i, ...) end
+                if type(piece) == "number" then
+                    wait(piece, x_axis)
+                    wait(piece, y_axis)
+                    wait(piece, z_axis)
+                end
+            end
+            return
+        end
+        pieces = {...}
+        pieces.n = #pieces
     end
+
+    typeArg = type(pieces)
+    if typeArg == "table" then
+        for _, piece in pairs(pieces) do
+            if type(piece) == "number" then
+                wait(piece, x_axis)
+                wait(piece, y_axis)
+                wait(piece, z_axis)
+            end
+        end
+    elseif typeArg == "number" then
+        wait(pieces, x_axis)
+        wait(pieces, y_axis)
+        wait(pieces, z_axis)
+    end
+end
+
+function WaitForTurns(...)
+    return waitForPieces(WaitForTurn, ...)
 end
 
 -- >Wait for a Table of Pieces to finnish theire Turns
@@ -171,38 +191,8 @@ function WaitMoveHidesT(T)
 end
 
 
--- >Waits for anyTurnToComplete
 function WaitForMoves(...)
-    local arg = arg
-    if (not arg) then
-        arg = {...};
-        arg.n = #arg
-    end
-    if not arg then
-        echo("No arguments for WaitForMoves");
-        return
-    end
-
-    typeArg = type(arg)
-
-    if typeArg == "table" then
-
-        for k, v in pairs(arg) do
-            if type(v) == "number" then
-
-                WaitForMove(v, x_axis)
-
-                WaitForMove(v, y_axis)
-
-                WaitForMove(v, z_axis)
-            end
-        end
-        return
-    elseif typeArg == "number" then
-        WaitForMove(arg, x_axis)
-        WaitForMove(arg, y_axis)
-        WaitForMove(arg, z_axis)
-    end
+    return waitForPieces(WaitForMove, ...)
 end
 
 function turnTowardsSun(unitID, piece )

@@ -401,6 +401,28 @@ vec3 cumulus(vec3 p) {
                fract(voxel.z));
 }
 
+// Borrow broad colour from the projected ground without showing individual
+// streets through the opaque camera handoff. Fade to neutral outside the map.
+vec3 groundTint(vec2 uv) {
+    vec4 survey = textureLod(surveyTex, uv, 0.);
+    return mix(vec3(.5), survey.rgb, survey.a);
+}
+
+vec3 descentBackdrop(vec2 screen, float forward) {
+    vec3 air = mix(vec3(.38,.275,.17), vec3(.135,.108,.078), smoothstep(-.4,.48,screen.y));
+    if (hasSurvey != 0) {
+        vec2 grid = vec2(6.,4.);
+        vec2 pos = gl_TexCoord[0].st * grid - .5;
+        vec2 uv = (floor(pos) + .5) / grid;
+        vec2 stepUV = 1. / grid;
+        vec2 f = smoothstep(vec2(0.), vec2(1.), fract(pos));
+        vec3 terrain = mix(mix(groundTint(uv), groundTint(uv + vec2(stepUV.x,0.)), f.x),
+                           mix(groundTint(uv + vec2(0.,stepUV.y)), groundTint(uv + stepUV), f.x), f.y);
+        air *= .65 + .7 * terrain;
+    }
+    return displayColor(air + vec3(.76,.44,.19)*pow(forward,9.));
+}
+
 vec3 sunlitPass(vec2 screen, vec3 behind, float opening, float view, out float cover) {
     // Feather the illuminated column as a whole. Eroding just its front
     // exposed the unlit interior as a dark ring around the opening.
@@ -463,12 +485,12 @@ vec3 sunlitPass(vec2 screen, vec3 behind, float opening, float view, out float c
         clear *= 1.-opacity;
         if (clear < .009) break;
     }
-    vec3 air = mix(vec3(.48,.35,.32),vec3(.105,.156,.29),smoothstep(-.4,.48,screen.y));
-    air += vec3(.76,.44,.19)*pow(forward,9.);
-    vec3 background = mix(behind,displayColor(air),smoothstep(.08,.38,t));
-    // Replace the sky behind the cloud with the captured world. Store
+    // Replace the distant ground colour with the captured world. Store
     // straight color and coverage for the native-resolution compositor.
     float sky = bankMode < 0 ? 0. : 1.-smoothstep(.55,.72,cloudDescent);
+    vec3 background = behind;
+    if (sky > 0. && t > .08)
+        background = mix(behind,descentBackdrop(screen,forward),smoothstep(.08,.38,t));
     vec3 billows = displayColor(light/max(.001,1.-clear));
     float opacity = (1.-clear)*veil;
     cover = opacity + (1.-opacity)*sky;

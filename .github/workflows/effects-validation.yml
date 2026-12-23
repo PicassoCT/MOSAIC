@@ -26,12 +26,17 @@ on:
       - 'luaui/widgets_mosaic/include/combat_light_renderer.lua'
       - 'luaui/widgets_mosaic/include/mobile_shadow_field.lua'
       - 'luaui/widgets_mosaic/include/mobile_shadow_sources.lua'
+      - 'luaui/widgets_mosaic/include/radiance_local.lua'
+      - 'luaui/widgets_mosaic/include/radiance_occupancy.lua'
+      - 'luaui/widgets_mosaic/include/radiance_propagation.lua'
       - 'luaui/widgets_mosaic/include/radiance_scene.lua'
       - 'luaui/widgets_mosaic/include/tank_muzzle_flash.lua'
       - 'luaui/widgets_mosaic/include/railgun_*.lua'
       - 'luaui/widgets_mosaic/shaders/railgun_wake/*'
       - 'luaui/widgets_mosaic/shaders/radiancecascade/combat_emission.*'
       - 'luaui/widgets_mosaic/shaders/radiancecascade/mobile_shadow.glsl'
+      - 'luaui/widgets_mosaic/shaders/radiancecascade/propagate.frag'
+      - 'luaui/widgets_mosaic/shaders/radiancecascade/resolve.frag'
       - 'luaui/widgets_mosaic/shaders/radiancecascade/scene.frag'
       - 'luarules/gadgets/game_validation_session.lua'
       - 'luarules/gadgets/gfx_smoke_ribbons.lua'
@@ -91,6 +96,7 @@ jobs:
         run: |
           lua5.1 tests/light_effects_widget_startup.lua
           lua5.1 tests/mobile_shadow_failure_lifecycle.lua
+          lua5.1 tests/mobile_radiance_lifecycle.lua
           lua5.1 tests/city_geography_test.lua
           lua5.1 tests/validation_widget.lua
           lua5.1 tests/tank_muzzle_effects.lua
@@ -126,5 +132,6 @@ jobs:
           python tests/combat_light_gpu.py
           python tests/railgun_wake_gpu.py
           python tests/mobile_radiance_shadows_gpu.py
+          python tests/radiance_visibility_gpu.py
           python tests/radiance_capture_state_gpu.py
 

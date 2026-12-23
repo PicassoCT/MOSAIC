@@ -723,7 +723,7 @@ function transferStates(orgID, targID)
 end
 
 -- > Transfer UnitStats
-function transferUnitStatusToUnit(id, targetID)
+function transferUnitStatusToUnit(id, targetID, preserveFacing)
     exP = Spring.GetUnitExperience(id)
     hp, maxHP, para, cap, bP = Spring.GetUnitHealth(id)
     newhp, newmaxHP, _, _, _ = Spring.GetUnitHealth(targetID)
@@ -738,9 +738,10 @@ function transferUnitStatusToUnit(id, targetID)
         paralyze = para,
         build = bP
     })
-    rot={pitch=0,yaw=0,roll=0}
-    rot.pitch,rot.yaw,rot.roll = Spring.GetUnitRotation(id)
-    Spring.SetUnitRotation(targetID, rot.pitch,rot.yaw,rot.roll)
+    if not preserveFacing then
+        local pitch, yaw, roll = Spring.GetUnitRotation(id)
+        Spring.SetUnitRotation(targetID, pitch, yaw, roll)
+    end
 end
 
 function moveUnitToUnit(id, target, ox, oy, oz)

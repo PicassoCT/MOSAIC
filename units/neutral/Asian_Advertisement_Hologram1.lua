@@ -4,7 +4,7 @@ local Hologram = Abstract:New{
 
 	objectName = "blimp_asian_hologram1.DAE",
 
-	script = " projectedHologramAddScript.lua",
+	script = "projectedHologramAddScript.lua",
 	mass = 1,
 	--floater = true,
 	--cost	
@@ -29,6 +29,7 @@ local Hologram = Abstract:New{
 	  customParams = {
 	  	baseclass = "Abstract",
 	  	normaltex = "unittextures/house_asian_normal.dds",
+		neon_piece_view_radius = 900, -- Largest panel diagonal is 882 elmos.
 	  },
 	
 							

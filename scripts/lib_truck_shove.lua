@@ -1,6 +1,14 @@
 local settings = VFS.Include('luarules/configs/truck_shove.lua')
 local locator = VFS.Include('scripts/lib_truck_close_defense.lua')
 
+local spGetUnitStates = Spring.GetUnitStates
+local function getFireState(id)
+    -- Older engines can still return a table when scalar results are requested.
+    local state = spGetUnitStates(id, false)
+    if type(state) == "table" then return state.firestate end
+    return state
+end
+
 return function(id, defID)
     local mount = locator.hide(id, Spring, Hide)
     if mount == nil then return nil end -- Compatible with older model exports.
@@ -117,11 +125,11 @@ return function(id, defID)
             if team ~= oldTeam then disarm(); oldTeam = team end
             local distance = (x - oldX) * fx + (z - oldZ) * fz
             oldX, oldZ = x, z
-            local states = Spring.GetUnitStates(id)
+            local fireState = getFireState(id)
             local forwardSpeed = vx * fx + vz * fz
             local permitted = not (GG and GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(id))
                 and not Spring.GetUnitIsStunned(id) and not Spring.GetUnitTransporter(id)
-                and (not states or states.firestate ~= 0)
+                and fireState ~= 0
             local frame = Spring.GetGameFrame()
             local moving = permitted and forwardSpeed > settings.minimumForwardSpeed and distance > 0
             if not moving then
@@ -163,11 +171,11 @@ return function(id, defID)
                 and Spring.GetGameFrame()-lastForwardFrame <= contactFrames
                 and not Spring.GetUnitIsStunned(id) and not Spring.GetUnitTransporter(id)
                 and not (GG and GG.EyeForAnEye and GG.EyeForAnEye.IsRestricted(id)) then
-                local states = Spring.GetUnitStates(id)
+                local fireState = getFireState(id)
                 local x, _, z = Spring.GetUnitPosition(id)
                 local fx, _, fz = Spring.GetUnitDirection(id)
                 local vx, _, vz = Spring.GetUnitVelocity(id)
-                if x and fx and vx and vx*fx+vz*fz >= 0 and (not states or states.firestate ~= 0) then
+                if x and fx and vx and vx*fx+vz*fz >= 0 and fireState ~= 0 then
                     pulse(Spring.GetGameFrame(), Spring.GetUnitTeam(id), x, z, fx, fz)
                 end
             end
