@@ -343,7 +343,15 @@ print('Region mean RGB differences (Earth, cloud):',region_differences,flush=Tru
 # Check the cinematic volume, missing-atlas path and the centre-first cloud opening.
 gold=render(1.,.38)[0][:,:,:3]
 assert np.mean((gold[:,:,0]>.78)&(gold[:,:,0]-gold[:,:,2]>.12))>.04
+# The billows retain cool shadows. Identify open sky by its response to a
+# darker terrain survey so those shadows cannot mask a blue backdrop regression.
 assert np.mean(gold[:,:,2]-gold[:,:,0]>.06)>.04
+plain=render(1.,.38,has_survey=False)[0][:,:,:3]
+dark=render(1.,.38,survey_input=other_survey)[0][:,:,:3]
+clear_air=(plain-dark).mean(axis=2)>.04
+assert clear_air.mean()>.01,'Descent backdrop no longer picks up the terrain palette'
+assert (plain[:,:,0]-plain[:,:,2])[clear_air].mean()>.04,'Cold sky behind the golden cloud'
+assert np.allclose(plain,render(1.,.38,survey_input=transparent_survey)[0][:,:,:3],atol=2e-6)
 uniform(earth,'hasCloud',0,True)
 fallback=render(1.,.38)[0]
 assert np.mean(abs(fallback[:,:,:3]-gold))>.02 and np.all(fallback[:,:,3]==1.)
