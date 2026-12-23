@@ -396,7 +396,32 @@ local function focusPreview(unitID, pieceID)
     return true
 end
 
+local visibilityCommands = {
+    ["radiancelight cache"] = "status",
+    ["radiancelight cache on"] = "on",
+    ["radiancelight cache off"] = "off",
+}
+
 function widget:TextCommand(command)
+    local cacheCommand = visibilityCommands[command]
+    if cacheCommand then
+        if not localDetail then
+            Spring.Echo("Radiance visibility cache unavailable without local detail")
+            return true
+        end
+        if cacheCommand ~= "status" then
+            localDetail.cacheEnabled = cacheCommand == "on"
+            localDetail.visibilityDirty = true
+            refreshAccumulator = ATLAS_REFRESH_SECONDS
+        end
+        local solver = localDetail.solver
+        local status = not localDetail.cacheEnabled and "off"
+            or (not localDetail.ready or not solver) and "waiting for local detail"
+            or solver.cacheFailure or not solver.heightAware and "no paired targets"
+            or localDetail.visibilityDirty and "reset pending" or solver.cacheStatus
+        Spring.Echo("Radiance visibility cache: " .. tostring(status))
+        return true
+    end
     if command == "radiancelight shadows on" or command == "radiancelight shadows off" then
         if mobileShadows then
             mobileShadows.enabled=command == "radiancelight shadows on"

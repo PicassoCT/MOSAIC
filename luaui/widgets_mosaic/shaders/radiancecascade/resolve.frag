@@ -19,19 +19,39 @@ void chooseSource(vec4 candidate,vec3 color,float weight,inout vec4 selected,ino
 }
 #endif
 #endif
-vec3 visibleProbe(vec2 receiverUV, ivec2 probe, ivec2 tile, int probes, out vec4 source)
+#ifdef CACHE_VISIBILITY
+uniform sampler2D visibilityTex;
+uniform int visibilityValid;
+// All four angular tiles share the same four receiver-to-probe paths.
+uint knownPaths, openPaths;
+#endif
+bool clearProbePath(vec2 receiverUV, ivec2 probe, int probes)
 {
-    source=vec4(0.0);
-    vec3 value=texelFetch(cascadeTex,tile+probe,0).rgb;
-    if(max(value.r,max(value.g,value.b))<=0.0) return value;
     vec2 targetUV=(vec2(probe)+0.5)/float(probes);
     float texels=length((targetUV-receiverUV)*vec2(textureSize(occupancyTex,0)));
     int steps=min(64,max(1,int(ceil(texels*2.0))));
     for(int i=0;i<64;++i) {
         if(i>=steps) break;
         vec2 uv=mix(receiverUV,targetUV,(float(i)+0.5)/float(steps));
-        if(texture2D(occupancyTex,uv).r>0.5) return vec3(0.0);
+        if(texture2D(occupancyTex,uv).r>0.5) return false;
     }
+    return true;
+}
+vec3 visibleProbe(vec2 receiverUV, ivec2 probe, ivec2 tile, int probes, int corner, out vec4 source)
+{
+    source=vec4(0.0);
+    vec3 value=texelFetch(cascadeTex,tile+probe,0).rgb;
+    if(max(value.r,max(value.g,value.b))<=0.0) return value;
+#ifdef CACHE_VISIBILITY
+    uint bit=1u << uint(corner);
+    if((knownPaths & bit)==0u) {
+        knownPaths |= bit;
+        if(clearProbePath(receiverUV,probe,probes)) openPaths |= bit;
+    }
+    if((openPaths & bit)==0u) return vec3(0.0);
+#else
+    if(!clearProbePath(receiverUV,probe,probes)) return vec3(0.0);
+#endif
 #ifdef HEIGHT_AWARE
     source=texelFetch(cascadeSourceTex,tile+probe,0);
 #endif
@@ -40,6 +60,11 @@ vec3 visibleProbe(vec2 receiverUV, ivec2 probe, ivec2 tile, int probes, out vec4
 void main()
 {
     vec2 uv=gl_TexCoord[0].st;
+#ifdef CACHE_VISIBILITY
+    uint flags=visibilityValid!=0 ? uint(texelFetch(visibilityTex,ivec2(gl_FragCoord.xy),0).r) : 0u;
+    knownPaths=flags & 15u;
+    openPaths=flags >> 4u;
+#endif
 #ifdef LIGHT_PAIRS
     grid=pairGrid(domainOrigin,mapSize.x,worldSize);
     contributions=emptyLights();
@@ -56,10 +81,10 @@ void main()
     for(int d=0;d<4;++d) {
         ivec2 tile=ivec2(d%2,d/2)*probes;
         vec4 s00,s10,s01,s11;
-        vec3 v00=visibleProbe(uv,a,tile,probes,s00);
-        vec3 v10=visibleProbe(uv,ivec2(c.x,a.y),tile,probes,s10);
-        vec3 v01=visibleProbe(uv,ivec2(a.x,c.y),tile,probes,s01);
-        vec3 v11=visibleProbe(uv,c,tile,probes,s11);
+        vec3 v00=visibleProbe(uv,a,tile,probes,0,s00);
+        vec3 v10=visibleProbe(uv,ivec2(c.x,a.y),tile,probes,1,s10);
+        vec3 v01=visibleProbe(uv,ivec2(a.x,c.y),tile,probes,2,s01);
+        vec3 v11=visibleProbe(uv,c,tile,probes,3,s11);
         light+=mix(mix(v00,v10,w.x),mix(v01,v11,w.x),w.y)*0.25;
 #ifdef LIGHT_PAIRS
         addProbes(s00,s10,s01,s11,v00,v10,v01,v11,w);
@@ -103,6 +128,9 @@ void main()
 #ifdef HEIGHT_AWARE
     gl_FragData[0]=vec4(light*intensity,1.0);
     gl_FragData[1]=representative;
+#ifdef CACHE_VISIBILITY
+    gl_FragData[2]=vec4(float(knownPaths | (openPaths << 4u)),0.0,0.0,0.0);
+#endif
 #else
     gl_FragColor=vec4(light*intensity,1.0);
 #endif

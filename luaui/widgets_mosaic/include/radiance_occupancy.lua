@@ -134,6 +134,10 @@ function M.New(width, depth, size, count, height)
                 if new then queue(layer, new) end
                 local domain = detail and detail.occupancyDomain
                 if domain and detail.occupancyLayer == i then
+                    -- Parent connectors can leave the local patch and read
+                    -- this band of the coarse mask. Even an off-patch edit
+                    -- invalidates visibility, without forcing a local redraw.
+                    detail.visibilityDirty = true
                     local patch = detail.occupancyUpdates or
                         newTarget(domain.x, domain.z, domain.span, domain.span, detail.occupancySize)
                     if old then queue(patch, old) end

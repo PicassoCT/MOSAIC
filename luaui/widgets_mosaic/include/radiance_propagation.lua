@@ -1,11 +1,14 @@
 -- Four fixed-size 2D radiance cascades for one occupancy height band.
--- RGB is radiance; alpha is transmittance. No previous-frame feedback.
+-- RGB is radiance; alpha is transmittance. Only static path visibility persists.
 local PATH = "luaui/widgets_mosaic/shaders/radiancecascade/"
 local COUNT, PROBES, SIZE, RESOLVE_SIZE = 4, 128, 256, 512
 local MAX_STEPS = 256
 local glCreateTexture, glDeleteTexture = gl.CreateTexture, gl.DeleteTexture
 local glRenderToTexture, glActiveFBO = gl.RenderToTexture, gl.ActiveFBO
 local glTexture, glUseShader = gl.Texture, gl.UseShader
+local glUniform, glUniformInt = gl.Uniform, gl.UniformInt
+local glGetUniformLocation, glGetNumber = gl.GetUniformLocation, gl.GetNumber
+local VISIBILITY_UNIT = 7
 
 local function fullscreen()
     gl.MatrixMode(GL.PROJECTION); gl.PushMatrix(); gl.LoadIdentity()
@@ -14,6 +17,76 @@ local function fullscreen()
     gl.PopMatrix()
     gl.MatrixMode(GL.PROJECTION); gl.PopMatrix()
     gl.MatrixMode(GL.MODELVIEW)
+end
+
+-- Colour and lamp records always use the current solve. The third attachment
+-- alternates between two banks of static path flags, never the light itself.
+local function releaseCache(cache)
+    for _,bank in ipairs(cache.banks) do
+        for _,fbo in ipairs(bank.fbos) do gl.DeleteFBO(fbo) end
+    end
+    for _,bank in ipairs(cache.banks) do
+        for _,texture in ipairs(bank.textures) do glDeleteTexture(texture) end
+    end
+    for _,shader in ipairs(cache.shaders) do gl.DeleteShader(shader) end
+end
+
+local function locations(shader, resolve, heightAware, cached)
+    local uniforms = {shader=shader}
+    local function add(name)
+        uniforms[name] = glGetUniformLocation(shader, name)
+    end
+    if resolve then
+        add("intensity")
+    else
+        add("cascadeIndex"); add("hasParent"); add("localField"); add("baseInterval")
+    end
+    if heightAware then add("anchorsActive") end
+    if heightAware or not resolve then
+        add("mapSize"); add("domainOrigin"); add("worldSize")
+    end
+    if cached then
+        add("visibilityValid")
+        assert(uniforms.visibilityValid and uniforms.visibilityValid ~= -1, "missing visibility uniform")
+    end
+    return uniforms
+end
+
+local function allocateCache(cache, solver, cascadeSource, resolveSource, cascadeSamplers, resolveSamplers)
+    local function compile(source, samplers, resolve)
+        local inputs = {visibilityTex=VISIBILITY_UNIT}
+        for name, unit in pairs(samplers) do inputs[name] = unit end
+        local fragment = source:gsub("#version 150 compatibility",
+            "#version 150 compatibility\n#define CACHE_VISIBILITY 1", 1)
+        local shader = gl.CreateShader({fragment=fragment, uniformInt=inputs})
+        if not shader then error(gl.GetShaderLog() or "visibility shader compilation failed") end
+        cache.shaders[#cache.shaders+1] = shader
+        return locations(shader, resolve, true, true)
+    end
+    cache.cascade = compile(cascadeSource, cascadeSamplers, false)
+    cache.resolve = compile(resolveSource, resolveSamplers, true)
+    -- Three 256² RGBA16F masks and a 512² R16F resolve mask per bank.
+    -- Half floats store 0..255 exactly even with GL_DITHER enabled.
+    for _,bank in ipairs(cache.banks) do
+        for i=1,COUNT do
+            local resolve = i == COUNT -- C3 has no parent, so this slot is free.
+            local size = resolve and RESOLVE_SIZE or SIZE
+            local texture = glCreateTexture(size, size, {
+                format=resolve and (GL.R16F or 0x822D) or (GL.RGBA16F or 0x881A),
+                min_filter=GL.NEAREST, mag_filter=GL.NEAREST,
+                wrap_s=GL.CLAMP_TO_EDGE, wrap_t=GL.CLAMP_TO_EDGE, fbo=false,
+            })
+            assert(texture, "visibility texture allocation failed")
+            bank.textures[i] = texture
+            local fbo = gl.CreateFBO({
+                color0=resolve and solver.unitTexture or solver.textures[i],
+                color1=resolve and solver.unitSourceTexture or solver.sourceTextures[i],
+                color2=texture, drawbuffers={0x8CE0,0x8CE1,0x8CE2},
+            })
+            bank.fbos[i] = assert(fbo, "visibility framebuffer allocation failed")
+            assert(gl.IsValidFBO(fbo), "visibility framebuffer incomplete")
+        end
+    end
 end
 
 return function(emissionSize, singleOutput, heightAware, pipeline)
@@ -28,6 +101,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         sourceReady = false, heightAware = heightAware}
     function self:Shutdown()
         self.ready, self.sourceReady = false, false
+        if self.cache then releaseCache(self.cache); self.cache = nil end
         -- FBO attachments must be released before their textures.
         for i = 1, #self.fbos do gl.DeleteFBO(self.fbos[i]) end
         self.fbos = {}; self.resolveFBO = nil
@@ -134,7 +208,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         self.resolveFBO=pairedFBO(self.unitTexture,self.unitSourceTexture)
         if not self.resolveFBO then return fail("resolve source framebuffer incomplete") end
     end
-    local function loc(shader,name) return gl.GetUniformLocation(shader,name) end
+    local loc=glGetUniformLocation
     self.previewExposureLoc=loc(self.previewShader,"exposure")
     self.anchorLoc=loc(self.emissionShader,"sourceAnchor")
     self.texturedLoc=loc(self.emissionShader,"textured")
@@ -143,47 +217,88 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     self.projectToBandLoc=loc(self.emissionShader,"projectToBand")
     self.atlasSizeLoc=loc(self.emissionShader,"atlasSize")
     self.heightLoc=loc(self.emissionShader,"heightRange")
-    local indexLoc=loc(self.cascadeShader,"cascadeIndex")
-    local parentLoc=loc(self.cascadeShader,"hasParent")
-    local mapLoc=loc(self.cascadeShader,"mapSize")
-    local localLoc=loc(self.cascadeShader,"localField")
-    local originLoc=loc(self.cascadeShader,"domainOrigin")
-    local worldLoc=loc(self.cascadeShader,"worldSize")
-    local domain
-    local intervalLoc=loc(self.cascadeShader,"baseInterval")
-    local intensityLoc=loc(self.resolveShader,"intensity")
-    local resolveMapLoc, resolveOriginLoc, resolveWorldLoc, cascadeAnchors, resolveAnchors, anchors
-    if heightAware then
-        cascadeAnchors=loc(self.cascadeShader,"anchorsActive")
-        resolveAnchors=loc(self.resolveShader,"anchorsActive")
-        resolveWorldLoc=loc(self.resolveShader,"worldSize")
-        resolveMapLoc=loc(self.resolveShader,"mapSize")
-        resolveOriginLoc=loc(self.resolveShader,"domainOrigin")
+    local cascade=locations(self.cascadeShader,false,heightAware)
+    local resolve=locations(self.resolveShader,true,heightAware)
+    local domain, anchors, activeCache
+
+    local function disableCache(reason)
+        if self.cache then releaseCache(self.cache); self.cache=nil end
+        activeCache=nil
+        self.cacheFailure="using uncached local lighting: "..tostring(reason)
+        Spring.Echo("Radiance visibility cache: "..self.cacheFailure)
+    end
+    local function beginCache(mode, occupancy, coarseOccupancy)
+        activeCache=nil
+        if not mode or self.cacheFailure then
+            if self.cache then self.cache.ready=false end
+            self.cacheStatus="bypassed"
+            return
+        end
+        if not self.cache then
+            self.cache={shaders={}, read=1, banks={{textures={},fbos={}},{textures={},fbos={}}}}
+            local ok,reason=pcall(allocateCache,self.cache,self,cascadeSource,resolveSource,cascadeSamplers,resolveSamplers)
+            if not ok then disableCache(reason); return end
+        end
+        local cache=self.cache
+        -- The owner signals edits made in-place to either occupancy texture.
+        -- Texture replacements, domain and world dimensions are checked here.
+        cache.valid=mode=="reuse" and cache.ready and cache.occupancy==occupancy
+            and cache.coarse==coarseOccupancy and cache.x==domain.x and cache.z==domain.z
+            and cache.span==domain.span and cache.layer==self.heightMin
+            and cache.width==self.mapSizeX and cache.depth==self.mapSizeZ
+        cache.ready=false
+        cache.occupancy,cache.coarse=occupancy,coarseOccupancy
+        cache.x,cache.z,cache.span,cache.layer=domain.x,domain.z,domain.span,self.heightMin
+        cache.width,cache.depth=self.mapSizeX,self.mapSizeZ
+        cache.input,cache.output=cache.banks[cache.read],cache.banks[3-cache.read]
+        activeCache=cache
+    end
+    local function activate(program)
+        local enabled=glUseShader(program.shader)
+        if program.visibilityValid then
+            assert(enabled~=false, "visibility shader could not be activated")
+            if not activeCache.output.routingChecked and glGetNumber then
+                -- Some drivers can accept an FBO without routing colour 2.
+                local attachment=glGetNumber(0x8827) -- GL_DRAW_BUFFER2
+                assert(attachment==nil or attachment==0x8CE2, "third draw buffer unavailable")
+            end
+            glUniformInt(program.visibilityValid,activeCache.valid and 1 or 0)
+        end
+        if heightAware then glUniformInt(program.anchorsActive,anchors and 1 or 0) end
     end
     local function cascadePass(index)
-        glUseShader(self.cascadeShader)
-        if heightAware then gl.UniformInt(cascadeAnchors,anchors and 1 or 0) end
-        gl.UniformInt(indexLoc,index)
-        gl.UniformInt(parentLoc,index < COUNT-1 and 1 or 0)
-        gl.Uniform(mapLoc,domain and domain.span or Game.mapSizeX,domain and domain.span or Game.mapSizeZ)
-        gl.UniformInt(localLoc,domain and 1 or 0)
-        gl.Uniform(originLoc,domain and domain.x or 0,domain and domain.z or 0)
-        gl.Uniform(worldLoc,Game.mapSizeX,Game.mapSizeZ)
+        local program=activeCache and index<COUNT-1 and activeCache.cascade or cascade
+        activate(program)
+        glUniformInt(program.cascadeIndex,index)
+        glUniformInt(program.hasParent,index < COUNT-1 and 1 or 0)
+        glUniform(program.mapSize,domain and domain.span or Game.mapSizeX,domain and domain.span or Game.mapSizeZ)
+        glUniformInt(program.localField,domain and 1 or 0)
+        glUniform(program.domainOrigin,domain and domain.x or 0,domain and domain.z or 0)
+        glUniform(program.worldSize,Game.mapSizeX,Game.mapSizeZ)
         -- Two emission texels on the shorter map axis; highest interval needs
         -- at most 256 half-texel steps even for rectangular maps.
-        gl.Uniform(intervalLoc,self.baseInterval)
+        glUniform(program.baseInterval,self.baseInterval)
         fullscreen()
     end
     local function resolvePass(intensity)
-        glUseShader(self.resolveShader)
-        gl.Uniform(intensityLoc,intensity)
+        local program=activeCache and activeCache.resolve or resolve
+        activate(program)
+        glUniform(program.intensity,intensity)
         if heightAware then
-            gl.UniformInt(resolveAnchors,anchors and 1 or 0)
-            gl.Uniform(resolveWorldLoc,Game.mapSizeX,Game.mapSizeZ)
-            gl.Uniform(resolveMapLoc,domain.span,domain.span)
-            gl.Uniform(resolveOriginLoc,domain.x,domain.z)
+            glUniform(program.worldSize,Game.mapSizeX,Game.mapSizeZ)
+            glUniform(program.mapSize,domain.span,domain.span)
+            glUniform(program.domainOrigin,domain.x,domain.z)
         end
         fullscreen()
+    end
+    local function pairedPass(slot, ordinaryFBO, draw, arg)
+        local fbo=ordinaryFBO
+        if activeCache and slot then
+            local bound=glTexture(VISIBILITY_UNIT,activeCache.input.textures[slot])
+            assert(bound~=false, "visibility texture unavailable")
+            fbo=activeCache.output.fbos[slot]
+        end
+        glActiveFBO(fbo,draw,arg)
     end
     local function solve(pass, emission, occupancy, intensity, sceneOnly)
         for index=COUNT-1,0,-1 do
@@ -191,7 +306,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
             glTexture(2,index < COUNT-1 and self.textures[index+2] or emission)
             if heightAware then
                 glTexture(5,index < COUNT-1 and self.sourceTextures[index+2] or emission)
-                glActiveFBO(self.fbos[index+1],cascadePass,index)
+                pairedPass(index<COUNT-1 and index+1,self.fbos[index+1],cascadePass,index)
             else
                 pass(self.textures[index+1],cascadePass,index)
             end
@@ -201,12 +316,12 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         if sceneOnly then
             pass(self.sceneTexture,resolvePass,1)
         else
-            if heightAware then glActiveFBO(self.resolveFBO,resolvePass,1)
+            if heightAware then pairedPass(COUNT,self.resolveFBO,resolvePass,1)
             else pass(self.unitTexture,resolvePass,1) end
             if self.texture and self.texture ~= self.unitTexture then pass(self.texture,resolvePass,intensity) end
         end
     end
-    function self:Draw(emission, occupancy, intensity, heightMin, heightMax, sceneOnly, localDomain, coarseEmission, coarseOccupancy, anchorTexture)
+    function self:Draw(emission, occupancy, intensity, heightMin, heightMax, sceneOnly, localDomain, coarseEmission, coarseOccupancy, anchorTexture, cacheMode)
         self.sourceReady=false
         if heightAware and (sceneOnly or not localDomain) then self.ready=false; return false end
         if not sceneOnly then
@@ -226,15 +341,34 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         end
         domain=localDomain
         anchors=anchorTexture
-        if heightAware then glTexture(6,anchors or emission) end
         self.mapSizeX, self.mapSizeZ = Game.mapSizeX, Game.mapSizeZ
         self.baseInterval = 2 * math.min(Game.mapSizeX,Game.mapSizeZ) / emissionSize
+        if heightAware then
+            beginCache(cacheMode,occupancy,coarseOccupancy)
+            glTexture(6,anchors or emission)
+        end
         gl.AlphaTest(false) -- cascade alpha is transmittance, never coverage
         gl.DepthTest(false); gl.DepthMask(false); gl.Blending(false); gl.Culling(false)
         gl.Color(1,1,1,1)
         glTexture(0,emission); glTexture(1,occupancy)
         glTexture(3,coarseEmission or emission);glTexture(4,coarseOccupancy or occupancy)
-        if pipeline then
+        if activeCache then
+            local ok,reason=pcall(solve,glRenderToTexture,emission,occupancy,intensity,sceneOnly)
+            glTexture(VISIBILITY_UNIT,false)
+            if ok then
+                activeCache.read=3-activeCache.read
+                activeCache.ready,activeCache.output.routingChecked=true,true
+                self.cacheStatus=activeCache.valid and "reusing paths" or "filling paths"
+            else
+                -- Re-run all four levels with the existing paired FBOs. A
+                -- partially drawn cache must never escape into scene lighting.
+                glUseShader(0)
+                disableCache(reason)
+                glTexture(0,emission); glTexture(1,occupancy)
+                glTexture(3,coarseEmission or emission); glTexture(4,coarseOccupancy or occupancy)
+                solve(glRenderToTexture,emission,occupancy,intensity,sceneOnly)
+            end
+        elseif pipeline then
             pipeline:Run(self.textures[COUNT], solve, emission, occupancy, intensity, sceneOnly)
         else
             solve(glRenderToTexture, emission, occupancy, intensity, sceneOnly)
