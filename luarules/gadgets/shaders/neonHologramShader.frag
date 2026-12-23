@@ -31,7 +31,6 @@
     uniform vec3 unitCenterPosition;
     uniform int typeDefID;
 
-    float rainPercentage;
 
     // Varyings passed from the vertex shader
     in Data {
@@ -62,7 +61,7 @@
     //////////////////////    //////////////////////    //////////////////////    //////////////////////
     bool isActive(vec2 colRowId)
     {
-        float modulator = ceil(( 1 / rainPercentage ) * 10.0);
+        float modulator = ceil(( 1 / rainPercent ) * 10.0);
         return floor(mod(colRowId.x + colRowId.y, modulator)) == 0;
     }
 
@@ -177,7 +176,7 @@
 
     bool isActive(float value)
     {
-        float modolu = float(ceil(abs( rainPercentage) * 10.0));
+        float modolu = float(ceil(abs( rainPercent) * 10.0));
         return floor(mod(value, modolu)) == 0.0;
     }
     float GetRainDropWaveAt(float heightValue, float colOffset){
@@ -355,7 +354,7 @@
 
     float verticalAlignment(vec3 normal, float bound) {
         float upness = abs(normalize(normal).b);
-        if (upness <= bound -0.05) return 0;
+        if (upness <= bound -0.05) return 0.0;
         if (upness >= bound +0.05) return 1.0;
         return mix(0.0, 1.0, abs(upness - bound + 0.05)/ 0.1);
     }
@@ -366,7 +365,6 @@
 	{	    
 		//our original texcoord for this fragment
 		vec2 uv =  gl_FragCoord.xy;   
-        rainPercentage = rainPercent; 
 		
 		//the amount to blur, i.e. how far off center to sample from 
 		//1.0 -> blur by one pixel
