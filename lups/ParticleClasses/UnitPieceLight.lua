@@ -1,6 +1,7 @@
 -- Close-up, depth-tested bloom for explicitly illuminated model pieces.
 -- gl.UnitPiece ignores Show/Hide. Owners must stop the effect when hidden
 -- or supply a pieceSource that returns the currently lit piece or nil.
+-- A pieceSetSource shares the unit checks across many independently lit pieces.
 local UnitPieceLight = {}
 UnitPieceLight.__index = UnitPieceLight
 
@@ -26,6 +27,7 @@ local spIsUnitIcon = Spring.IsUnitIcon
 local spIsSphereInView = Spring.IsSphereInView
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spValidUnitID = Spring.ValidUnitID
+local pairs = pairs
 local ceil, floor, min, max = math.ceil, math.floor, math.min, math.max
 local sqrt, tan, rad, abs = math.sqrt, math.tan, math.rad, math.abs
 local glCulling, glScissor = gl.Culling, gl.Scissor
@@ -238,9 +240,7 @@ function UnitPieceLight.BeginDraw()
   left, bottom, right, top = vsx, vsy, 0, 0
 end
 
-function UnitPieceLight:Draw()
-  -- The renderer can switch to a strategic icon after the visibility pass.
-  if spIsUnitIcon(self.unit) then return end
+local function queuePiece(self)
   local x, y = spWorldToScreenCoords(self.x, self.y, self.z)
   -- Perspective magnifies the side of the sphere nearest the camera.
   local offset = max(abs(x - vsx/2), abs(y - vsy/2))
@@ -253,6 +253,16 @@ function UnitPieceLight:Draw()
   queue[count] = self
 end
 
+function UnitPieceLight:Draw()
+  -- The renderer can switch to a strategic icon after the visibility pass.
+  if spIsUnitIcon(self.unit) then return end
+  if self.members then
+    for i = 1, self.visibleCount do queuePiece(self.visiblePieces[i]) end
+  else
+    queuePiece(self)
+  end
+end
+
 function UnitPieceLight.EndDraw()
   if count == 0 then return end
   gl.PushAttrib()
@@ -262,28 +272,65 @@ function UnitPieceLight.EndDraw()
   count = 0
 end
 
-function UnitPieceLight:Visible()
-  if shaderFailed or self.a <= 0 or spIsUnitIcon(self.unit) or not GetUnitLosState(self.unit) then return false end
-  if self.pieceSource then
-    local piece = self.pieceSource(self.unit, self.piecenum)
-    if not piece or piece < 0 then return false end
-    if piece ~= self.piecenum and not self:SetPiece(piece) then return false end
-  end
+local function visiblePiece(self, focal, cx, cy, cz, fx, fy, fz)
   local x, y, z = spGetUnitPiecePosDir(self.unit, self.piecenum)
   if not x then return false end
-  local cx, cy, cz = spGetCameraPosition()
   local dx, dy, dz = x-cx, y-cy, z-cz
-  local focal = 0.5 / tan(rad(spGetCameraFOV()) * 0.5)
   local distanceSq = dx*dx + dy*dy + dz*dz
   if distanceSq * fadeStart * fadeStart >= focal * focal then return false end
   if not spIsSphereInView(x, y, z, self.radius) then return false end
   local t = min(1, (focal / sqrt(max(distanceSq, 1)) - fadeStart) / fadeWidth)
   self.fade = t*t*(3 - 2*t)
   self.x, self.y, self.z = x, y, z
-  local fx, fy, fz = spGetCameraDirection()
   self.focal = focal
   self.near = dx*fx + dy*fy + dz*fz - self.radius
   return true
+end
+
+function UnitPieceLight:Visible()
+  if shaderFailed or self.a <= 0 or spIsUnitIcon(self.unit) or not GetUnitLosState(self.unit) then return false end
+  local active
+  if self.pieceSetSource then
+    active = self.pieceSetSource(self.unit)
+    if not active then return false end
+  elseif self.pieceSource then
+    local piece = self.pieceSource(self.unit, self.piecenum)
+    if not piece or piece < 0 then return false end
+    if piece ~= self.piecenum and not self:SetPiece(piece) then return false end
+  end
+  local cx, cy, cz = spGetCameraPosition()
+  local fx, fy, fz = spGetCameraDirection()
+  local focal = 0.5 / tan(rad(spGetCameraFOV()) * 0.5)
+  if not active then return visiblePiece(self, focal, cx, cy, cz, fx, fy, fz) end
+
+  -- Only visit live emitters. Cache geometry once, but project each lamp at
+  -- its own position, including moving pieces far from the unit origin.
+  local frame, n = spGetGameFrame(), 0
+  for piece, record in pairs(active) do
+    local strength, tint = self.pieceStyle(piece, record, frame)
+    if strength and strength > 0 then
+      local member = self.members[piece]
+      if member == nil then
+        member = {unit=self.unit}
+        if not UnitPieceLight.SetPiece(member, piece) then member = false end
+        self.members[piece] = member
+      end
+      if member and visiblePiece(member, focal, cx, cy, cz, fx, fy, fz) then
+        member.a = self.a * strength
+        if tint then
+          member.r, member.g, member.b = tint[1], tint[2], tint[3]
+          member.artwork = nil
+        else
+          member.r, member.g, member.b = self.r, self.g, self.b
+          member.artwork = self.artwork
+        end
+        n = n + 1
+        self.visiblePieces[n] = member
+      end
+    end
+  end
+  self.visibleCount = n
+  return n > 0
 end
 
 function UnitPieceLight:Update(frames)
@@ -326,7 +373,9 @@ function UnitPieceLight.Create(options)
   local fx = setmetatable(MergeTable(options, UnitPieceLight.Default), UnitPieceLight)
   if not fx.unit or fx.life <= 0 then return false end
   fx.fixedRadius = options.radius
-  if fx.pieceSource and not options.piecenum then
+  if fx.pieceSetSource then
+    fx.members, fx.visiblePieces, fx.visibleCount = {}, {}, 0
+  elseif fx.pieceSource and not options.piecenum then
     -- Screen slots can register before the script chooses its first ad.
     fx.piecenum = nil
   elseif not fx:SetPiece(fx.piecenum) then
