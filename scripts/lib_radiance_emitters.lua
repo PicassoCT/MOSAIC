@@ -1,5 +1,13 @@
 -- Visibility helpers for ordinary model pieces which should contribute to the
 -- radiance cascade without being drawn by the hologram shader.
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local glowAccess = {inlos=true}
+
+-- A glow slot follows Show/Hide without adding a ground radiance source.
+function SetObjectiveGlowSlot(slot, pieceID)
+    if spSetUnitRulesParam then spSetUnitRulesParam(unitID, slot, pieceID or -1, glowAccess) end
+end
+
 function SetRadiancePiece(pieceID, visible, mode, preset)
     if not pieceID then return end
     if GG and GG.SetObjectiveRadiancePieceVisible then

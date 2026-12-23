@@ -1,5 +1,5 @@
 function gadget:GetInfo()
-    return {name="LUPS advertising panels", desc="Close-up glow on signs and blimp lights",
+    return {name="LUPS advertising panels", desc="Close-up glow on signs, blimp lights and objective emitters",
         author="MOSAIC contributors", license="GPL3", layer=1001, enabled=true}
 end
 if gadgetHandler:IsSyncedCode() then return false end
@@ -11,6 +11,7 @@ local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local spGetUnitDefID = Spring.GetUnitDefID
 local spValidUnitID = Spring.ValidUnitID
 local spGetSpectatingState = Spring.GetSpectatingState
+local cloudConfig
 
 local function polePanels(id)
     local map = spGetUnitPieceMap(id)
@@ -72,15 +73,112 @@ if UnitDefNames.advertising_blimp then
         },
     }
 end
+-- Only dedicated luminous meshes belong here. Whole buildings, smoke, the
+-- cold side of signal pairs and the final cooled ship hull never bloom.
+local objectiveGlows = {
+    objective_airport = {pieces={SwitchLight=1.0}, slots={airport_navigation=1.0}},
+    objective_geoengineering = {pieces={BlinkyLight=1.0}},
+    objective_refugeecamp = {pieces={SigLightOn=1.0}},
+    objective_artificialglacier = {pieces={Logo=0.6}},
+    objective_pumpstation = {
+        pieces={Igniter=0.35, FireRotor=0.22, Flame=0.24, Flames=0.25,
+            FlameA=0.28, FlameB=0.28, FlameC=0.28, Explosion=0.12},
+        slots={pump_signal=1.0, pump_night=0.55},
+    },
+    objective_industrialcomplex = {
+        pieces={Lava=0.42, Weld=0.8, ArcWeld=0.85, Spark=0.85, CoolDown=0.25},
+        slots={lava_stream_a=0.5, lava_stream_b=0.5},
+    },
+    objective_printerdock = {
+        pieces={WeldSpot=0.9, Arm1Drop=0.8, Arm2Drop=0.8, Arm3Drop=0.8, Arm4Drop=0.8,
+            Slice=0.35, Slice1Sub=0.35, CoolDown=0.2},
+    },
+    objective_spaceport = {
+        pieces={turbineHot=0.5, LaunchCone=0.16, LandCone=0.16, RocketFusionPlume=0.24,
+            GroundHeatedGasRing=0.15, FireFlower=0.14, CrawlerBoosterGasRing=0.12,
+            RocketThrustPillar=0.2, RocketPlume=0.14, RocketPlumeA=0.14},
+    },
+}
+for name, profile in pairs(objectiveGlows) do
+    local def = UnitDefNames[name]
+    if def then profiles[def.id] = profile end
+end
 local pending, effects = {}, {}
 local lups, fullView
 
+local function add(handles, options)
+    local fx = lups.AddParticles("UnitPieceLight", options)
+    if fx and fx >= 0 then handles[#handles+1] = fx end
+end
+
 local function attach(handles, id, artwork, piece, strength, pieceSource)
-    local fx = lups.AddParticles("UnitPieceLight", {
+    add(handles, {
         unit=id, piecenum=piece, artwork=artwork,
         pieceSource=pieceSource, colormap={{1,1,1,strength}},
     })
-    if fx and fx >= 0 then handles[#handles+1] = fx end
+end
+
+local function objectivePieces(unit)
+    if GG.GetObjectiveRadiancePieces then return GG.GetObjectiveRadiancePieces(unit) end
+end
+
+local function objectiveStyle(profile, map)
+    local strengths = {}
+    for name, piece in pairs(map) do
+        local family = name:match("^(.-)%d+$") or name
+        strengths[piece] = profile.pieces[family]
+    end
+    -- The volume renderer hides its source mesh. Draw it only into the bloom
+    -- mask, tinted by the preset, and let the heat die away with the volume.
+    cloudConfig = cloudConfig or VFS.Include("luarules/gadgets/include/cloud_volume_config.lua")
+    local presets, curve = cloudConfig.presets, cloudConfig.Curve
+    local gameSpeed = Game.gameSpeed
+    return function(piece, record, frame)
+        local strength = strengths[piece]
+        if not strength or record.mode ~= "cloud" then return strength end
+        local preset = presets[record.preset]
+        if not preset or preset.emission <= 0 then return end
+        local age = (frame - record.born) / gameSpeed
+        local heat = curve(preset.emissionCurve, age, 1)
+        if heat > 0 then return strength * heat * curve(preset.opacityCurve, age, 1), preset.hot end
+    end
+end
+
+local function attachObjective(id, artwork, profile)
+    -- All instances of a unit definition have the same piece indices.
+    if not profile.style then
+        local map = spGetUnitPieceMap(id)
+        if not map then return end
+        profile.style = objectiveStyle(profile, map)
+    end
+    local handles = {}
+    add(handles, {
+        unit=id, artwork=artwork, colormap={{1,1,1,1}},
+        pieceSetSource=objectivePieces, pieceStyle=profile.style,
+    })
+    if profile.slots then
+        for slot, strength in pairs(profile.slots) do
+            attach(handles, id, artwork, nil, strength, function(unit)
+                return spGetUnitRulesParam(unit, slot)
+            end)
+        end
+    end
+    return handles
+end
+
+local function attachPanels(id, artwork, profile)
+    local panels, source = profile.panels(id)
+    if not panels then return end
+    local handles = {}
+    for _,piece in pairs(panels) do
+        attach(handles, id, artwork, piece, profile.strength, source)
+    end
+    if profile.screens then
+        for _,screen in ipairs(profile.screens) do
+            attach(handles, id, artwork, nil, profile.screenStrength, screen)
+        end
+    end
+    return handles
 end
 
 local function remove(id)
@@ -128,20 +226,9 @@ function gadget:Update()
             pending[id] = nil
         else
             local profile = profiles[defID]
-            local panels, source = profile.panels(id)
-            if panels then
-                local handles = {}
-                local artwork = "%"..defID..":0"
-                for _,piece in pairs(panels) do
-                    attach(handles, id, artwork, piece, profile.strength, source)
-                end
-                if profile.screens then
-                    for _,screen in ipairs(profile.screens) do
-                        attach(handles, id, artwork, nil, profile.screenStrength, screen)
-                    end
-                end
-                effects[id], pending[id] = handles, nil
-            end
+            local create = profile.pieces and attachObjective or attachPanels
+            local handles = create(id, "%"..defID..":0", profile)
+            if handles then effects[id], pending[id] = handles, nil end
         end
     end
 end

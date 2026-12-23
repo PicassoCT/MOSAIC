@@ -361,6 +361,7 @@ function hidePlane()
     Hide(TailStrike)
     hideT(TablesOfPiecesGroups.SignalLightOn)
     hideT(TablesOfPiecesGroups.SignalLightOff)
+    SetObjectiveGlowSlot("airport_navigation")
 end
 
 function showPlane()
@@ -641,17 +642,21 @@ function PlaneLights()
     boolLightFlipFlop = false
     while boolCircling == true do
         boolLightFlipFlop = not boolLightFlipFlop
-        if boolLightFlipFlop == true then
-            Show(TablesOfPiecesGroups["SignalLightOn"][1])
-            Show(TablesOfPiecesGroups["SignalLightOff"][2])
+        local on, off = TablesOfPiecesGroups.SignalLightOn, TablesOfPiecesGroups.SignalLightOff
+        if boolLightFlipFlop then
+            Show(on[1])
+            Show(off[2])
+            SetObjectiveGlowSlot("airport_navigation", on[1])
         else
-            Show(TablesOfPiecesGroups["SignalLightOff"][1])
-            Show(TablesOfPiecesGroups["SignalLightOn"][2])
+            Show(off[1])
+            Show(on[2])
+            SetObjectiveGlowSlot("airport_navigation", on[2])
         end
         Sleep(1000)
-        hideT(TablesOfPiecesGroups["SignalLightOn"])
-        hideT(TablesOfPiecesGroups["SignalLightOff"])
+        hideT(on)
+        hideT(off)
     end
+    SetObjectiveGlowSlot("airport_navigation")
 end
 
 function departure()

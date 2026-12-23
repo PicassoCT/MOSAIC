@@ -381,6 +381,11 @@ end
     local objectiveSnapshotPending = true
     local neonSnapshotPending = true
 
+    -- Read-only for LUPS. Resolve the current table even after a late-join snapshot.
+    local function getObjectiveRadiancePieces(unitID)
+        return objectiveRadiancePieces[unitID]
+    end
+
     local function setObjectiveRadiancePiece(_, unitID, pieceID, visible, mode, preset, born)
         local pieces = objectiveRadiancePieces[unitID]
         if visible == 1 then
@@ -520,6 +525,7 @@ end
     end
     local boolActivated = false
     function gadget:Initialize() 
+        GG.GetObjectiveRadiancePieces = getObjectiveRadiancePieces
 		InitializeTextures()
         gadgetHandler:AddSyncAction("setUnitNeonLuaDraw", setUnitNeonLuaDraw)
         gadgetHandler:AddSyncAction("updateUnitNeonLuaDraw", updateUnitNeonLuaDraw)
@@ -710,6 +716,7 @@ end
     end
 
     function gadget:Shutdown()
+        GG.GetObjectiveRadiancePieces = nil
         spEcho("NeonShader:: shutting down gadget")
         boolActivated = false
         if neonHologramShader then

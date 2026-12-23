@@ -336,8 +336,10 @@ function nightLight()
     while true do
         waitTillNight()
         Show(nightLightPiece)
+        if SetObjectiveGlowSlot then SetObjectiveGlowSlot("pump_night", nightLightPiece) end
         waitTillDay()
         Hide(nightLightPiece)
+        if SetObjectiveGlowSlot then SetObjectiveGlowSlot("pump_night") end
         Sleep(100)
     end
 end
@@ -349,7 +351,9 @@ function script.Create()
     HideRadiancePieces(TablesOfPiecesGroups["FireRotor"])
     Hide(explosionStem)
     Hide(LightOn)
-    StartThread(nightLightsLoop,LightOn, LightOff, restTime)
+    StartThread(nightLightsLoop, LightOn, LightOff, restTime, function(lit)
+        SetObjectiveGlowSlot("pump_signal", lit)
+    end)
     -- Steady burner anchor: Flame1 moves during the old flame-out animation.
     gasFlare.Start(Igniter)
     StartThread(explosionLoop)

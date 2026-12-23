@@ -2970,15 +2970,17 @@ end
                 return hours > 19 or hours < 6
             end
 
-            function nightLightsLoop(LigthOn, LightOff, restTime)
+            function nightLightsLoop(LightOn, LightOff, restTime, onChange)
                 while true do
                     waitTillNight()
                     while isNight() do
                         Hide(LightOff)
                         Show(LightOn)
+                        if onChange then onChange(LightOn) end
                         Sleep(restTime)
                         Show(LightOff)
                         Hide(LightOn)
+                        if onChange then onChange(nil) end
                         Sleep(restTime)
                     end
                     Sleep(1000)
