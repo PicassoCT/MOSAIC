@@ -29,7 +29,6 @@ supriseChances = {
     yard = 0.6,
     yardwall = 0.4,
     street = 0.5,
-    powerpoles = 0.5,
     door = 0.6,
     windowwall = 0.7,
     streetwall = 0.5
@@ -39,7 +38,6 @@ boringChances = {
     yard = 0.1,
     yardwall = 0.4,
     street = 0.1,
-    powerpoles = 0.5,
     door = 0.6,
     windowwall = 0.5,
     streetwall = 0.1
@@ -239,64 +237,6 @@ function buildHouse()
     Sleep(1)
 
     buildBuilding()
-    StartThread(showPowerPoles)
-end
-
-function absdiff(value, compval)
-    if value < compval then return math.abs(compval - value) end
-    return math.abs(value - compval)
-end
-
-function showPowerPoles()
-    Sleep(1000)
-    if chancesAre(10) < decoChances.powerpoles then return end
-
-    -- Turn till detecting another house
-    local spGetUnitDefID = Spring.GetUnitDefID
-    local houseTypeTable = getCultureUnitModelTypes(GameConfig.game.culture,
-                                                    "house", UnitDefs)
-
-
-    teamID = Spring.GetUnitTeam(unitID)
-    boolBreakOuter = false
-    startHeigth = getUnitGroundHeigth(unitID)
-
-    start = math.random(0, 360)
-    for i = start, start + 360, 6 do
-        WTurn(TablesOfPiecesGroups["PowerPole"][1], z_axis, math.rad(i), 0)
-        Sleep(1)
-        for p = 1, #TablesOfPiecesGroups["PowerPole"], 1 do
-            x, _, z = Spring.GetUnitPiecePosDir(unitID,
-                                                TablesOfPiecesGroups["PowerPole"][p])
-
-            if x then
-                unitsNearPole = getAllInCircle(x, z, 90, unitID, teamID)
-                boolFinishFunction = false
-                foreach(unitsNearPole, function(id)
-                    -- found a 
-                    if id and id ~= unitID and
-                        houseTypeTable[spGetUnitDefID(id)] then
-                        for l = 1, p do
-                            pieceID = TablesOfPiecesGroups["PowerPole"][l]
-
-                            thisHeigth = getGroundHeigthAtPiece(unitID, pieceID)
-                            diff = absdiff(startHeigth, thisHeigth)
-                            if diff < 100 and
-                                isPieceAboveGround(unitID, pieceID) == true then
-                                Show(pieceID)
-                            else
-                                boolFinishFunction = true
-                                break
-                            end
-                        end
-                        boolFinishFunction = true
-                    end
-                end)
-
-                if boolFinishFunction == true then return end
-            end
-        end
-    end
 end
 
 function script.Killed(recentDamage, _) 

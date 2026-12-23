@@ -43,8 +43,6 @@ local house_arab = Building:New{
 	},
 	usepiececollisionvolumes = false,
 	usepieceboundscache = true,
-	-- The line reaches the next building. Cull it with its owning house.
-	drawboundsexcludesubtree = "PowerPole1",
 	collisionVolumeType = "box",
 	collisionvolumescales = "130 50 130",
 	collisionVolumeOffsets  = {0.0, 15.0,  0.0},
