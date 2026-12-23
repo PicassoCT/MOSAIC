@@ -231,6 +231,8 @@ else -- unsynced
     local vsx, vsy,vpx,vpy
     local spGetUnitPosition = Spring.GetUnitPosition
     local spIsUnitInView = Spring.IsUnitInView
+    local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+    local spIsSphereInView = Spring.IsSphereInView
     local screentex = nil
     local afterglowbuffertex = nil
     local UnitUnitDefIDMap = {}
@@ -576,6 +578,7 @@ end
     end
 
     local holoDefIDTypeIDMap = {}
+    local projectedViewRadius = {}
     holoNameTypeIDMap = {
         ["house_western_hologram_casino"]   =   1,
         ["house_western_hologram_brothel"]  =   2,
@@ -589,13 +592,26 @@ end
     }
 
     for i=1,#UnitDefs do
-        local custom = tonumber((UnitDefs[i].customParams or {}).neon_hologram_type)
+        local params = UnitDefs[i].customParams or {}
+        local custom = tonumber(params.neon_hologram_type)
+        if params.neon_piece_view_radius then
+            projectedViewRadius[UnitDefs[i].id] = tonumber(params.neon_piece_view_radius)
+        end
         if custom then holoNameTypeIDMap[UnitDefs[i].name] = custom end
         if holoNameTypeIDMap[UnitDefs[i].name] ~= nil then
             holoDefIDTypeIDMap[UnitDefs[i].id] = holoNameTypeIDMap[UnitDefs[i].name] 
             --Spring.Echo("gfx_neonHolograms.lua: Defined hologram types for "..UnitDefs[i].name.." as ".. holoNameTypeIDMap[UnitDefs[i].name] )
         end
     end       
+
+    -- A projected panel can be in shot with its carrier outside the view.
+    -- GetUnitPiecePosDir returns a vertex, so bound the full panel diagonal.
+    local function projectionInView(id, pieces)
+        local radius = projectedViewRadius[UnitUnitDefIDMap[id]]
+        if not radius or not pieces[1] then return false end
+        local x, y, z = spGetUnitPiecePosDir(id, pieces[1])
+        return x and spIsSphereInView(x, y, z, radius)
+    end
 
     local function RenderAllNeonUnitsDrawWorld()
 
@@ -626,7 +642,7 @@ end
                 --variables
 
                 for unitID, neonHoloParts in pairs(neonUnitTables) do
-                    if neonVisible(unitID) and spIsUnitInView(unitID) then --draw only visible units
+                    if neonVisible(unitID) and (spIsUnitInView(unitID) or projectionInView(unitID, neonHoloParts)) then
                         local x,y,z = spGetUnitPosition(unitID)
                         local unitDefID = UnitUnitDefIDMap[unitID]
                         local timePercentOffset = (timepercent + (unitID/DAYLENGTH))%1.0
