@@ -571,64 +571,99 @@ end
 
 local animCmd = {['turn']=Turn,['move']=Move};
 
-function localclamp(v, minv, maxv)
-	return math.max(minv, math.min(maxv, v))
+local function localclamp(v, minv, maxv)
+    if v < minv then return minv end
+    if v > maxv then return maxv end
+    return v
 end
 
-function angleDiff(a,b)
-    return (a - b + math.pi) % (2*math.pi) - math.pi
-end
+-- Relative bends in degrees, from the tie to the tip. At rest the first
+-- three links clear the top of the pack and the last one hangs vertically.
+local tailRest = {62, -8, -14, -16, -15, -8, -1}
+local tailRun  = {78,  2,  -2,  -4,  -5, -5, -4}
 
 function tailWind(tailBones)
-    local TailRotator = (Spring.GetUnitPieceMap(unitID) or {}).TailRotator
-    if not TailRotator or not tailBones or not tailBones[1] then return end
-	resetT(tailBones, 0)
-	local persistUp = 0
-	local smoothRot = 0
-	local tailBone = tailBones[1]
-	local tail = takeTableSubRange(tailBones, 2, #tailBones)
-	local maxStrength = 25
-	while true do
-		local _,_,_, strength,dirX,dirY,dirZ = Spring.GetWind()
-	
-		local windAngle = math.atan2(dirX, dirZ)
-		--echo("Windstrength: "..strength, "windAngle:"..windAngle, dirX, dirY, dirZ)
-	
-		strength = strength/maxStrength
-		if not boolWalking then
-			persistUp = persistUp * 0.92
-		else
-			persistUp = math.min(1, persistUp * 1.01)
-		end
-		persistUp = localclamp(persistUp + strength * 0.25,0,1)
-		local x,y,z = Spring.GetUnitPosition(unitID)
-		local dx,dy,dz = Spring.GetUnitPiecePosDir(unitID, backpack)
-		local bodyRad = math.pi - math.atan2(dx-x, dz-z)
-        local _, _, hz = Spring.UnitScript.GetPieceRotation(Head)
-        local windTarget = windAngle + bodyRad - hz
-        local lerpFactor = boolWalking and 0.15 or 0.4
-        if boolWalking then windTarget = windTarget * 0.9 end
+    local swivel = (Spring.GetUnitPieceMap(unitID) or {}).TailRotator
+    if not swivel or not tailBones or not tailBones[1] then return end
 
-		local maxArc = math.rad(110)
-		local minArc = math.rad(-110)
-		local targetRot = localclamp(angleDiff(windTarget,0), minArc, maxArc)
-		smoothRot = lerp(smoothRot, targetRot, lerpFactor)
-		Turn(TailRotator, y_axis, smoothRot, 5)
-		local lift = math.rad(persistUp * 90)
-		Turn(tailBone, x_axis, lift, 2)
-		-- animate chain
-		local count = #tail
-		local piPart = count > 0 and math.pi / count or 0
-		local degPart = math.rad(15)*persistUp
-		local times = Spring.GetGameFrame()/4
-		for i,bone in ipairs(tail) do
-			-- deeper bones swing more
-			local rot = math.sin(times  +i* piPart)*degPart
-			Turn(bone, z_axis, rot, 20)
-		end
+    local getWind, getDirection = Spring.GetWind, Spring.GetUnitDirection
+    local getRotation, getFrame = Spring.UnitScript.GetPieceRotation, Spring.GetGameFrame
+    local sin, cos, rad, deg, abs = math.sin, math.cos, math.rad, math.deg, math.abs
+    local min, max = math.min, math.max
+    local count = min(#tailBones, #tailRest)
+    local side = unitID % 2 == 0 and 1 or -1
+    local period = 30 * (34 + unitID % 17)
+    local phase = unitID % 31
+    local angles = {}
+    local prevX, prevZ
 
-		Sleep(33)
-	end
+    -- Recoil interpolates each target over the three ticks until the next sample.
+    -- Pose the rig immediately on creation and let unchanged joints sleep.
+    local function bend(index, bone, axis, target, response)
+        local old = angles[index]
+        local step = old and (target - old) * response or 0
+        if old and abs(step) < 0.02 then return end
+        local angle = old and old + step or target
+        angles[index] = angle
+        Turn(bone, axis, rad(angle), rad(abs(step)) * 10)
+    end
+
+    while not bodyDying do
+        local _, _, _, strength, wx, _, wz = getWind()
+        local wind = localclamp((strength - 1) / 19, 0, 1)
+        -- Aiming can turn the root or torso independently of the unit.
+        -- Project world wind into the pack's frame, including on the move.
+        local fx, fz = 0, 1
+        if getDirection then
+            local ux, _, uz = getDirection(unitID)
+            local _, _, rootYaw = getRotation(center)
+            local _, _, torsoYaw = getRotation(Torso)
+            local s, c = sin(rootYaw + torsoYaw), cos(rootYaw + torsoYaw)
+            fx, fz = ux * c + uz * s, uz * c - ux * s
+        end
+        local cross, along = wx * fz - wz * fx, wx * fx + wz * fz
+        -- Signed turn without a discontinuity when the heading wraps.
+        local turn = prevX and (prevZ * fx - prevX * fz) or 0
+        prevX, prevZ = fx, fz
+
+        -- A six-second swell slows only the travelling wave. Keep its phase
+        -- continuous, staggered between operatives and independent of synced RNG.
+        local running = boolWalking and not (swimming and swimming.Active())
+        local age = (getFrame() + unitID * 137) % period
+        local swell = 0
+        if not running and wind > 0 and age < 180 then
+            swell = (0.5 - 0.5 * cos(age * math.pi / 90)) * min(1, wind * 3)
+        end
+        phase = phase + (running and 0.72 or 0.42) * (1 - 0.84 * swell)
+        local flow = running and 1 or wind * (0.68 - 0.22 * along + 0.34 * swell)
+        local lift = min(1, max(flow, 0.24 * abs(turn)))
+        local pitch, _, yaw = getRotation(Head)
+        pitch = (deg(pitch) + 180) % 360 - 180
+        yaw = (deg(yaw) + 180) % 360 - 180
+
+        -- The swivel's local up is z_axis on this rig. Positive yaw sends
+        -- the ponytail towards -X. Route a following wind around one shoulder.
+        local following = max(0, along) * (1 - abs(cross)) ^ 2
+        local sweep = running and -cross * wind * 9
+            or side * 6 * (1 - wind) + wind * (side * following * 38 - cross * 49)
+        sweep = sweep - yaw - 36 * turn + lift * (3 + 6 * swell) * sin(phase * 0.5)
+        bend(0, swivel, z_axis, localclamp(sweep, -55, 55), 0.36)
+        for i = 1, count do
+            local angle = tailRest[i] + (tailRun[i] - tailRest[i]) * lift
+            if lift > 0 then
+                angle = angle + lift * (1.5 + 0.6 * i) * sin(phase - (i - 1) * 0.9)
+            end
+            if i == 1 then
+                -- Leave room for the pack while the swivel catches up to a glance.
+                local clearance = 0.08 * abs(yaw) + 0.18 * max(0, abs(yaw + angles[0]) - 6)
+                angle = localclamp(angle - 0.8 * pitch + (1 - lift) * clearance, 40, 98)
+            end
+            bend(i, tailBones[i], x_axis, angle, 0.52 - i * 0.04)
+        end
+        -- A softer second hinge lets the ends follow a change of heading last.
+        if count >= 4 then bend(count + 1, tailBones[4], z_axis, -20 * turn, 0.22) end
+        Sleep(100)
+    end
 end
 
 function PlayAnimation(animname, piecesToFilterOutTable, speed)
