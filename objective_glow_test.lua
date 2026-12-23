@@ -1,0 +1,144 @@
+-- Real attachment and bloom pass with a mock GL sink. No Recoil process required.
+local noop = function() end
+local frame, copies, icon, los, distance = 6, 0, false, true, 250
+local active, slots, effects, drawn, positions = {}, {}, {}, {}, {}
+local models = {
+    airport={SwitchLight089=65537,SignalLightOff1=3,SignalLightOn002=4},
+    geoengineering={BlinkyLight01=1,BlinkyLight002=2,Blimp=3},
+    refugeecamp={SigLightOn008=1,SigLightOff008=2},
+    pumpstation={FlameB003=1,Smoke1=2,LightOn=3,nightlight=4,Explosion2=5,Igniter=6},
+    industrialcomplex={Lava=1,ArcWeld02=2,Lavastream1=3,Lavastream2=4,IndustrialComplex=5},
+    printerdock={Arm1Drop001=1,Slice1Sub2=2,Ship1=3,Cool1=4,WeldSpot5=5},
+    spaceport={LaunchCone=1,Rocket=2,GroundGases=3,turbineHot=4},
+    artificialglacier={Logo=1,ArtificialGlacier=2},
+}
+UnitDefNames={advert_billboard={id=11},advert_signpost={id=12},innercitydeco_inter1={id=13},innercitydeco_inter5={id=14}}
+local ids,maps={},{}
+for name,map in pairs(models) do
+    local id=#maps+1
+    UnitDefNames["objective_"..name]={id=id}
+    ids[name],maps[id],active[id],slots[id]=id,map,{},{}
+end
+Game={gameSpeed=30}
+VFS={Include=dofile}
+local texture, color
+gl=setmetatable({
+    CreateTexture=function()return 1 end,CreateShader=function()return 1 end,
+    Texture=function(unit,tex)if unit==1 and tex~=nil then texture=tex end end,
+    Color=function(...)color={...}end,
+    CopyToTexture=function()copies=copies+1 end,
+    RenderToTexture=function(_,fn,...)fn(...)end,
+    UnitPiece=function(id,p)
+        assert(not drawn[id][p])
+        drawn[id][p]={texture=texture, color=color}
+    end,
+},{__index=function()return noop end})
+GL={}
+Spring={
+    GetGameFrame=function()return frame end,GetCameraFOV=function()return 45 end,
+    GetCameraPosition=function()return 0,0,0 end,GetCameraDirection=function()return 0,0,1 end,
+    GetUnitPiecePosDir=function(id,p)positions[id][p]=true;return 0,0,distance end,
+    GetUnitPieceInfo=function()return {min={-1,-1,-1},max={1,1,1}}end,
+    GetUnitPieceMatrix=function()return 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1 end,
+    IsUnitIcon=function()return icon end, IsSphereInView=function()return true end,
+    WorldToScreenCoords=function()return 400,400 end,
+    GetUnitPieceMap=function(id)return maps[id]end,
+    GetUnitRulesParam=function(id,key)return slots[id][key]end,
+    GetTeamList=function()return {}end,ValidUnitID=function(id)return maps[id]~=nil end,
+}
+function GetUnitLosState()return los end
+vsx,vsy,vpx,vpy=1024,768,0,0
+dofile('lups/headers/general.lua')
+local light=dofile('lups/ParticleClasses/UnitPieceLight.lua')
+local n=0
+GG={GetObjectiveRadiancePieces=function(id)return active[id]end,Lups={
+    HasParticleClass=function(cls)return cls=='UnitPieceLight'end,
+    AddParticles=function(_,opts)n=n+1;effects[n]=assert(light.Create(opts));return n end,
+    RemoveParticles=function(h)effects[h]:Destroy();effects[h]=nil end,
+}}
+gadgetHandler={IsSyncedCode=function()return false end}
+gadget={}
+dofile('luarules/gadgets/lups_advertising.lua')
+for id=1,#maps do gadget:UnitCreated(id,id) end
+gadget:Update()
+assert(n==#maps+5,'expected one effect per objective and five independent glow slots')
+local function batch()
+    for i=1,#maps do drawn[i]={};positions[i]={} end
+    light.BeginDraw()
+    for _,fx in pairs(effects)do if fx:Visible()then fx:Draw()end end
+    light.EndDraw()
+end
+local lit,fire,burst={mode='diffuse'},{mode='cloud',preset='flameTongue',born=0},{mode='cloud',preset='gasExplosion',born=0}
+local a,p,i=ids.airport,ids.pumpstation,ids.industrialcomplex
+local g,r,d,s,l=ids.geoengineering,ids.refugeecamp,ids.printerdock,ids.spaceport,ids.artificialglacier
+active[a]={[65537]=lit,[3]=lit};slots[a].airport_navigation=4
+active[p]={fire,fire,[5]=burst,[6]={mode='cloud',preset='fire',born=0}}
+slots[p]={pump_signal=3,pump_night=4}
+active[i]={lit,lit,[5]=lit};slots[i]={lava_stream_a=3,lava_stream_b=4}
+active[g]={[2]=lit,[3]=lit};active[r]={lit,lit}
+active[d]={lit,lit,lit,lit,lit};active[s]={fire,lit,burst,lit};active[l]={lit,lit}
+batch()
+assert(copies==1 and drawn[a][65537] and drawn[a][4] and not positions[a][3])
+assert(drawn[g][2] and not drawn[g][1] and not drawn[g][3])
+assert(drawn[r][1] and not positions[r][2] and drawn[l][1] and not drawn[l][2])
+assert(drawn[p][1] and not drawn[p][1].texture and drawn[p][1].color[2]==.58)
+assert(drawn[p][3].texture and drawn[p][4].texture and drawn[p][5] and drawn[p][6] and not positions[p][2])
+assert(drawn[i][1] and drawn[i][2] and drawn[i][3] and drawn[i][4] and not positions[i][5])
+assert(drawn[d][1] and drawn[d][2] and drawn[d][5] and not positions[d][3] and not positions[d][4])
+assert(drawn[s][1] and not drawn[s][2] and not drawn[s][3] and drawn[s][4])
+frame=100;active[g]={lit};active[r]=nil;active[p][1]=nil;slots[a].airport_navigation=-1;slots[p].pump_signal=-1
+batch()
+assert(copies==2 and drawn[g][1] and not drawn[g][2] and not next(drawn[r]))
+assert(not positions[p][1] and not positions[p][3] and drawn[p][4] and not positions[p][5])
+assert(not drawn[a][4] and drawn[a][65537])
+icon=true;batch();icon=false;los=false;batch();los=true;distance=8000;batch()
+assert(copies==2)
+for id=1,#maps do gadget:UnitDestroyed(id) end
+assert(not next(effects))
+light.Finalize()
+print("PASS: eight objectives, live blink phases, heat curves, texture changes, zoom, LOS and shared depth copy")
+
+-- Drive the actual animation workers through their transitions as coroutines.
+local function worker(id)
+    local shown={}
+    local env=setmetatable({unitID=id,Spring={},GG={},script={},shown=shown,
+        Sleep=coroutine.yield,Show=function(p)shown[p]=true end,Hide=function(p)shown[p]=nil end,
+        hideT=function(t)for _,p in pairs(t) do shown[p]=nil end end,
+        waitTillNight=noop,waitTillDay=coroutine.yield,isNight=function()return true end}, {__index=_G})
+    env.Spring.SetUnitRulesParam=function(unit,key,v,access)
+        assert(unit==id and access.inlos and (v==-1 or shown[v]))
+        slots[id][key]=v
+    end
+    local function loadWorker(path,first,last)
+        local file=assert(io.open("scripts/"..path))
+        local text=file:read('*a');file:close()
+        if first then
+            local from=assert(text:find(first,1,true))
+            text=text:sub(from,assert(text:find(last,from,true))-1)
+        end
+        local fn=assert(loadstring(text,path));setfenv(fn,env);fn()
+    end
+    loadWorker("lib_radiance_emitters.lua")
+    return env,loadWorker
+end
+local airport,loadAir=worker(a)
+loadAir("objectiveAirportscript.lua","function PlaneLights()","function departure()")
+airport.TablesOfPiecesGroups={SignalLightOn={6,4},SignalLightOff={3,5}}
+airport.boolCircling=true
+local cycle=coroutine.wrap(airport.PlaneLights)
+assert(cycle()==1000 and slots[a].airport_navigation==6)
+assert(cycle()==1000 and slots[a].airport_navigation==4 and not airport.shown[6])
+airport.boolCircling=false;cycle()
+assert(slots[a].airport_navigation==-1 and not airport.shown[4])
+local pump,loadPump=worker(p)
+loadPump("lib_mosaic.lua","function nightLightsLoop(","function getPrayDurationInFrames(")
+loadPump("objective_pumpstationscript.lua","function nightLight()","function script.Create()")
+pump.piece=function(name)assert(name=="nightlight");return 4 end
+cycle=coroutine.wrap(pump.nightLight)
+cycle();assert(slots[p].pump_night==4)
+cycle();assert(slots[p].pump_night==-1 and not pump.shown[4])
+cycle=coroutine.wrap(pump.nightLightsLoop)
+assert(cycle(3,9,3000,function(lit)pump.SetObjectiveGlowSlot("pump_signal",lit)end)==3000)
+assert(slots[p].pump_signal==3 and pump.shown[3] and not pump.shown[9])
+assert(cycle()==3000 and slots[p].pump_signal==-1 and not pump.shown[3] and pump.shown[9])
+print("PASS: plane navigation change and stop, pump daybreak and blinking beacon")
