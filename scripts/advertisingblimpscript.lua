@@ -315,22 +315,27 @@ function LightsBlink()
     while true do
         hideT(TablesOfPiecesGroups["LightOn"])
         showT(TablesOfPiecesGroups["LightOff"])
+        spSetUnitRulesParam(unitID, "blimp_signal_lit", 0, inLos)
         Sleep(3000)
         hideT(TablesOfPiecesGroups["LightOff"])
         showT(TablesOfPiecesGroups["LightOn"])
+        spSetUnitRulesParam(unitID, "blimp_signal_lit", 1, inLos)
         Sleep(6000)
     end
 end
 
 function Advertising()
-    seperator = 19
+    local screens = TablesOfPiecesGroups["Screen"]
+    local pairOffset = 19
     while true do
-        hideT(TablesOfPiecesGroups["Screen"])
-        dice = math.random(1,seperator)
-        Show(TablesOfPiecesGroups["Screen"][dice])
-        if TablesOfPiecesGroups["Screen"][seperator + dice] then
-            Show(TablesOfPiecesGroups["Screen"][seperator + dice])
-        end
+        hideT(screens)
+        local index = math.random(1, pairOffset)
+        local first, second = screens[index], screens[pairOffset + index]
+        Show(first)
+        if second then Show(second) end
+        -- Explicit piece IDs preserve the model's mixed numeric padding.
+        spSetUnitRulesParam(unitID, "blimp_screen_a", first, inLos)
+        spSetUnitRulesParam(unitID, "blimp_screen_b", second or -1, inLos)
         hideT(TablesOfPiecesGroups["Deco"])
         showOneOrNone(TablesOfPiecesGroups["Deco"])
         showOneOrNone(TablesOfPiecesGroups["Deco"])

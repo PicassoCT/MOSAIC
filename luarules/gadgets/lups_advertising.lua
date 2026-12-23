@@ -1,11 +1,12 @@
 function gadget:GetInfo()
-    return {name="LUPS advertising panels", desc="Close-up glow on freestanding signs",
+    return {name="LUPS advertising panels", desc="Close-up glow on signs and blimp lights",
         author="MOSAIC contributors", license="GPL3", layer=1001, enabled=true}
 end
 if gadgetHandler:IsSyncedCode() then return false end
 
 local spGetUnitPieceMap = Spring.GetUnitPieceMap
 local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetGameFrame = Spring.GetGameFrame
 local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local spGetUnitDefID = Spring.GetUnitDefID
 local spValidUnitID = Spring.ValidUnitID
@@ -36,14 +37,51 @@ local function signpostPanels(id)
     if map then return {map.Backboard, vertical == 1 and map.Vertical or map.Stack} end
 end
 
+local function blimpLights(id)
+    local map = spGetUnitPieceMap(id)
+    if not map then return end
+    local lights = {}
+    for name, piece in pairs(map) do
+        if name:match("^LightOn%d+$") then lights[#lights+1] = piece end
+    end
+    -- All beacons blink together. Read their shared state once per frame.
+    local lastFrame, lit
+    local function signalPiece(unit, piece)
+        local frame = spGetGameFrame()
+        if lastFrame ~= frame then
+            lastFrame = frame
+            lit = spGetUnitRulesParam(unit, "blimp_signal_lit") == 1
+        end
+        if lit then return piece end
+    end
+    return lights, signalPiece
+end
+
 local profiles = {
     [UnitDefNames.advert_billboard.id] = {panels=billboardPanels, strength=0.65},
     [UnitDefNames.advert_signpost.id] = {panels=signpostPanels, strength=0.65},
     [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.54},
     [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.52},
 }
+if UnitDefNames.advertising_blimp then
+    profiles[UnitDefNames.advertising_blimp.id] = {
+        panels=blimpLights, strength=1.0, screenStrength=0.65,
+        screens={
+            function(id) return spGetUnitRulesParam(id, "blimp_screen_a") end,
+            function(id) return spGetUnitRulesParam(id, "blimp_screen_b") end,
+        },
+    }
+end
 local pending, effects = {}, {}
 local lups, fullView
+
+local function attach(handles, id, artwork, piece, strength, pieceSource)
+    local fx = lups.AddParticles("UnitPieceLight", {
+        unit=id, piecenum=piece, artwork=artwork,
+        pieceSource=pieceSource, colormap={{1,1,1,strength}},
+    })
+    if fx and fx >= 0 then handles[#handles+1] = fx end
+end
 
 local function remove(id)
     pending[id] = nil
@@ -90,16 +128,17 @@ function gadget:Update()
             pending[id] = nil
         else
             local profile = profiles[defID]
-            local panels = profile.panels(id)
+            local panels, source = profile.panels(id)
             if panels then
                 local handles = {}
                 local artwork = "%"..defID..":0"
                 for _,piece in pairs(panels) do
-                    local fx = lups.AddParticles("UnitPieceLight", {
-                        unit=id, piecenum=piece, artwork=artwork,
-                        colormap={{1,1,1,profile.strength}},
-                    })
-                    if fx and fx >= 0 then handles[#handles+1] = fx end
+                    attach(handles, id, artwork, piece, profile.strength, source)
+                end
+                if profile.screens then
+                    for _,screen in ipairs(profile.screens) do
+                        attach(handles, id, artwork, nil, profile.screenStrength, screen)
+                    end
                 end
                 effects[id], pending[id] = handles, nil
             end

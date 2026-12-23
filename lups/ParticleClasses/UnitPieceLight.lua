@@ -1,6 +1,6 @@
 -- Close-up, depth-tested bloom for explicitly illuminated model pieces.
--- The event owner must stop the effect when it hides the piece. gl.UnitPiece
--- draws raw geometry independently of the unit script's Show/Hide state.
+-- gl.UnitPiece ignores Show/Hide. Owners must stop the effect when hidden
+-- or supply a pieceSource that returns the currently lit piece or nil.
 local UnitPieceLight = {}
 UnitPieceLight.__index = UnitPieceLight
 
@@ -264,6 +264,11 @@ end
 
 function UnitPieceLight:Visible()
   if shaderFailed or self.a <= 0 or spIsUnitIcon(self.unit) or not GetUnitLosState(self.unit) then return false end
+  if self.pieceSource then
+    local piece = self.pieceSource(self.unit, self.piecenum)
+    if not piece or piece < 0 then return false end
+    if piece ~= self.piecenum and not self:SetPiece(piece) then return false end
+  end
   local x, y, z = spGetUnitPiecePosDir(self.unit, self.piecenum)
   if not x then return false end
   local cx, cy, cz = spGetCameraPosition()
@@ -309,12 +314,24 @@ local function pieceRadius(unit, piece, low, high)
             + d*d*(cx*cx + cy*cy + cz*cz))
 end
 
+function UnitPieceLight:SetPiece(piece)
+  local info = Spring.GetUnitPieceInfo(self.unit, piece)
+  if not info or info.isEmpty then return false end
+  self.piecenum = piece
+  self.radius = self.fixedRadius or pieceRadius(self.unit, piece, info.min, info.max)
+  return true
+end
+
 function UnitPieceLight.Create(options)
   local fx = setmetatable(MergeTable(options, UnitPieceLight.Default), UnitPieceLight)
   if not fx.unit or fx.life <= 0 then return false end
-  local info = Spring.GetUnitPieceInfo(fx.unit, fx.piecenum)
-  if not info or info.isEmpty then return false end
-  fx.radius = fx.radius or pieceRadius(fx.unit, fx.piecenum, info.min, info.max)
+  fx.fixedRadius = options.radius
+  if fx.pieceSource and not options.piecenum then
+    -- Screen slots can register before the script chooses its first ad.
+    fx.piecenum = nil
+  elseif not fx:SetPiece(fx.piecenum) then
+    return false
+  end
   fx.alwaysVisible = false
   fx.clife, fx.life = fx.life, 0
   fx.dieGameFrame = spGetGameFrame() + fx.clife
