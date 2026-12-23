@@ -38,7 +38,13 @@ function getStreetName(id)
     if GG.CityRoadNetwork then
         local x, _, z = Spring.GetUnitPosition(id)
         if x then
-            local road = VFS.Include('scripts/lib_city_roads.lua').nearest(GG.CityRoadNetwork, x, z)
+            local service = GG.CityAddressService
+            local road
+            if service and service.NearestRoad then
+                road = service.NearestRoad(x, z)
+            else
+                road = VFS.Include('scripts/lib_city_roads.lua').nearest(GG.CityRoadNetwork, x, z)
+            end
             if road then return road.road.name end
         end
     end
@@ -68,9 +74,9 @@ function getProduce(id)
 	cont = {"Soybeans", "Algea", "Locusts", "Worms"}
 	return cont[(id % #cont) +1]
 end
-function getBusName(id)
+function getBusName(id, streetName)
 	busName = {"Matatu", "Taxi", "Bus", "Greyhound", "Oldsmobile", "Minibus"}
-	return busName[(id % #busName) +1].. " to ".. getStreetName(id)
+	return busName[(id % #busName) +1].. " to ".. (streetName or getStreetName(id))
 end
 
 function getElPresidenteResidentePraise(unitID)
@@ -113,16 +119,20 @@ function getSetPayLoadDescription(payLoadPieceId)
 	pieceID_Content[TablesOfPiecesGroups["container"] [30]]	=  "Void"
 	pieceID_Content[TablesOfPiecesGroups["container"] [31]]	=  "Firetruck"
 	pieceID_Content[TablesOfPiecesGroups["container"] [32]]	=  "Emergency Transport"
-	pieceID_Content[TablesOfPiecesGroups["container"] [33]]	=  getBusName(unitID).." to "..getStreetName(unitID)
-	pieceID_Content[TablesOfPiecesGroups["container"] [34]]	=  getBusName(unitID).." to "..getStreetName(unitID)
-	pieceID_Content[TablesOfPiecesGroups["container"] [35]]	=  getBusName(unitID).." to "..getStreetName(unitID)
+	-- All six labels use this payload's current location. Recompute on
+	-- the next description so moving trucks can change destinations.
+	local streetName = getStreetName(unitID)
+	local busLabel = getBusName(unitID, streetName) .. " to " .. streetName
+	pieceID_Content[TablesOfPiecesGroups["container"] [33]]	=  busLabel
+	pieceID_Content[TablesOfPiecesGroups["container"] [34]]	=  busLabel
+	pieceID_Content[TablesOfPiecesGroups["container"] [35]]	=  busLabel
 	pieceID_Content[TablesOfPiecesGroups["container"] [36]]	=  getLiquid(unitID) .." tanker"
 	pieceID_Content[TablesOfPiecesGroups["container"] [37]]	=  getLiquid(unitID) .." tanker"
 	pieceID_Content[TablesOfPiecesGroups["container"] [38]]	=  getLiquid(unitID) .." tanker"
 	pieceID_Content[TablesOfPiecesGroups["container"] [38]]	=  "Garbagetruck"
-	pieceID_Content[TablesOfPiecesGroups["container"] [39]]	=  getBusName(unitID).." to "..getStreetName(unitID)
-	pieceID_Content[TablesOfPiecesGroups["container"] [40]]	=  getBusName(unitID).." to "..getStreetName(unitID)
-	pieceID_Content[TablesOfPiecesGroups["container"] [41]]	=  getBusName(unitID).." to "..getStreetName(unitID)
+	pieceID_Content[TablesOfPiecesGroups["container"] [39]]	=  busLabel
+	pieceID_Content[TablesOfPiecesGroups["container"] [40]]	=  busLabel
+	pieceID_Content[TablesOfPiecesGroups["container"] [41]]	=  busLabel
 	pieceID_Content[TablesOfPiecesGroups["container"] [42]]	=  getElPresidenteResidentePraise(unitID)
 	pieceID_Content[TablesOfPiecesGroups["container"] [43]]	=  getElPresidenteResidentePraise(unitID)
 	pieceID_Content[TablesOfPiecesGroups["container"] [44]]	=  getElPresidenteResidentePraise(unitID)
