@@ -2313,9 +2313,7 @@ function spawnDecoyCivilian()
                                    x + randSign() * 5, y, z + randSign() * 5, 1,
                                    Spring.GetGaiaTeamID())
     if not civilianID then return end
-    transferUnitStatusToUnit(unitID, civilianID)
-    Spring.SetUnitAlwaysVisible(civilianID, true)
-    startDisguiseSync(unitID, civilianID)
+    initializeCivilianDisguise(unitID, civilianID)
     return 0
 end
 
