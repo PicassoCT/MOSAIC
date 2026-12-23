@@ -24,6 +24,11 @@ function script.HitByWeapon(x, z, weaponDefID, damage) end
 -- All four tools follow one motor. The exported dock is Z-up in piece space,
 -- so use the axes from MOSAIC's unit script header for every move and turn.
 local printSpeed = 0.125
+local installerSpeed = printSpeed
+-- Curtain's resting X is 19.35 model units behind the print cut, divided
+-- by Dock's 1.442 scale. A section is finished when this curtain passes it.
+local installerCurtainOffset = 13.42
+local installationReadyThrough, installedThrough = 0, 0
 local abs, floor, max = math.abs, math.floor, math.max
 local getTranslation
 local paths, heads, beams
@@ -243,8 +248,8 @@ end
 
 Bow = piece("Bow")
 
-function InstallerAnimation(step)
-  StartThread(animateInstallerRobotsForTime, step, 35000)
+function InstallerAnimation(step, durationMs)
+  StartThread(animateInstallerRobotsForTime, step, durationMs)
 end
 
 BaseDepth = {}
@@ -318,38 +323,58 @@ function animateInstallerRobotsForTime(step, timeBudget)
 end
 
 function updateInstallerCrane(step)
-    local position = math.min(0, paths[step].finish + 10)
+    local position = paths[step].finish - installerCurtainOffset
+    local durationMs = abs(getTranslation(Installer) - position) / installerSpeed * 1000
     Turn(curtain, z_axis, math.rad(-2), 0.1)
-    moveInstaller(position, 0.5)
+    StartThread(InstallerAnimation, step, durationMs)
+    moveInstaller(position, installerSpeed)
     Spin(curtain, y_axis, math.rad(0.1), 0.1)
     WTurn(curtain, z_axis, math.rad(0), 0.25)
     stopSpins(curtain)
     reset(curtain, 0.5)
-    StartThread(InstallerAnimation, step)
 end
 
 local slicesHot = 3
 local coolDownSlices = 10
+
+local function installBoatSections()
+    for step = 1, #paths do
+        while installationReadyThrough < step do Sleep(198) end
+        updateInstallerCrane(step)
+        HideRadiancePiece(cool[step])
+        Show(ship[step])
+        installedThrough = step
+    end
+end
 
 function printABoat()
     Move(PopUp, y_axis, 0, 0.1)
     hideConstruction()
     hideT(TablesOfPiecesGroups.PowderLine)
     boolPrinting = true
+    installationReadyThrough, installedThrough = 0, 0
+    StartThread(installBoatSections)
     local previous
     setPose(paths[1][1], paths[1][1], 0)
     Move(Printer, x_axis, paths.start, 0)
     Move(Printer, x_axis, paths[#paths].finish, printSpeed)
     for step = 1, #paths do
-        StartThread(updateInstallerCrane, step)
         previous = traceSection(step, previous)
         coolYourShips(step)
     end
     setContact(0)
     WaitForMove(Printer, x_axis)
+    -- Let the final hot and rough sections pass through the same cooling
+    -- stages, then wait for the installer to finish the entire hull.
+    for step = #paths + 1, #paths + slicesHot + coolDownSlices do
+        local index = step - #paths
+        local start = index == 1 and paths.start or paths[index-1].finish
+        Sleep((start - paths[index].finish) / printSpeed * 1000)
+        coolYourShips(step)
+    end
+    while installedThrough < #paths do Sleep(198) end
     boolPrinting = false
     -- Return both carriages while the completed ship leaves the dock.
-    -- No per-section dwell and no catch-up loop after the last hot section.
     Move(Printer, x_axis, paths.start, 2.4)
     StartThread(moveInstaller, 0, 2.4)
     setPose(previous, paths[1][1], 120)
@@ -374,26 +399,14 @@ function coolYourShips(step)
             assert(TablesOfPiecesGroups["CoolDown"][coolIndex], "CoolDown"..coolIndex)
             ShowRadiancePiece(TablesOfPiecesGroups["CoolDown"][coolIndex])
         end
-        if cool[coolIndex -1] then
-            HideRadiancePiece(TablesOfPiecesGroups["CoolDown"][coolIndex -1])
-            assert(cool[coolIndex -1])
-            ShowRadiancePiece(cool[coolIndex -1])
-        end
+    end
+    if cool[coolIndex - 1] then
+        HideRadiancePiece(TablesOfPiecesGroups.CoolDown[coolIndex - 1])
+        ShowRadiancePiece(cool[coolIndex - 1])
     end
 
-
-    -- 3. Finalize cooled slices into ship geometry 
-   local shipIndex = step - slicesHot - coolDownSlices 
-   if shipIndex >= 1 then 
-       if cool[shipIndex] then 
-           assert(cool[shipIndex], "cool[shipIndex]"..shipIndex)
-           HideRadiancePiece(cool[shipIndex])
-       end 
-       if ship[shipIndex] then 
-           assert(cool[shipIndex], "ship[shipIndex]"..shipIndex)
-           Show(ship[shipIndex])
-       end
-    end
+    -- Cooling only releases work. The installer owns the rough-to-final swap.
+    installationReadyThrough = max(0, math.min(#paths, step - slicesHot - coolDownSlices))
 end
 
 function OpenDoors()
@@ -471,6 +484,7 @@ function buildAnimation()
     LeaveAnimation()
     StartThread(boatTakingToSea)
     WaitForMove(Printer, x_axis)
+    WaitForMove(Installer, x_axis)
   end
 end
 
