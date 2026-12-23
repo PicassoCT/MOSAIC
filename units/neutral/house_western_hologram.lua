@@ -18,6 +18,7 @@ local house_western_hologram = Abstract:New{
     },
 	
 	usepiececollisionvolumes = false,
+	usepieceboundscache = true,
 	collisionVolumeType = "box",
 	collisionvolumescales = "130 600 130",
 	collisionVolumeOffsets  = {0.0, 30.0,  0.0},
@@ -48,6 +49,7 @@ local house_western_hologram_brothel = Abstract:New{
     },
 	
 	usepiececollisionvolumes = false,
+	usepieceboundscache = true,
 	collisionVolumeType = "box",
 	collisionvolumescales = "130 600 130",
 	collisionVolumeOffsets  = {0.0, 30.0,  0.0},

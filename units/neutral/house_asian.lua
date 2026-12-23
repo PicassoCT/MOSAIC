@@ -42,6 +42,7 @@ local house_asian = Building:New{
 	"civilian_arab0"
 	},
 	usepiececollisionvolumes = false,
+	usepieceboundscache = true,
 	collisionVolumeType = "box",
 	collisionvolumescales = "130 60 130",
 	collisionVolumeOffsets  = {0.0, 30.0,  0.0},

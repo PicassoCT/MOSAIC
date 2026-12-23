@@ -16,6 +16,7 @@ local house_asian_hologram = Abstract:New{
     },
 	
 	usepiececollisionvolumes = false,
+	usepieceboundscache = true,
 	collisionVolumeType = "box",
 	collisionvolumescales = "130 60 130",
 	collisionVolumeOffsets  = {0.0, 30.0,  0.0},
