@@ -2535,13 +2535,14 @@ end
                     GameConfig.game.culture, "civilian",
                 UnitDefs))
 
+                local civilianNames = {}
+                for _, name in pairs(typeTable) do civilianNames[name] = true end
+
+                -- Keep the original UnitDefs insertion order in the reverse map.
                 local retTable = {}
-                for _, defs in pairs(UnitDefs) do
-                    for num, k in pairs(typeTable) do
-
-                        if defs.name == k then retTable[k] = defs.id end
-
-                    end
+                for _, def in pairs(UnitDefs) do
+                    local name = def.name
+                    if civilianNames[name] then retTable[name] = def.id end
                 end
 
                 return getTypeTable(UnitDefNames, typeTable), retTable
@@ -2713,6 +2714,9 @@ end
             end
 
             function getUnitDefIDFro3MName(name)
+                -- Recoil buildOptions contains numeric IDs. Only strings can
+                -- match a definition name in this legacy name-only lookup.
+                if type(name) ~= "string" then return end
                 for i = 1, #UnitDefs do
                     if name == UnitDefs[i].name then return UnitDefs[i].id end
                 end
