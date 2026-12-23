@@ -6,6 +6,13 @@ local sort = table.sort
 local M = {}
 local gap, bucket = 108, 192
 
+-- Recoil Lua uses single precision. Keep even the intermediate multiply
+-- below 2^24, otherwise the low bits collapse and every pole can be wood.
+local function roll(key, seed)
+    for i=1,#key do seed = (seed*131 + key:byte(i)) % 65521 end
+    return seed
+end
+
 local function distance2(a, b)
     return (a.x-b.x)^2 + (a.z-b.z)^2
 end
@@ -151,12 +158,13 @@ end
 
 function M.plan(state, h, network, terrain)
     local key = terrain.seed .. "/" .. h.key
-    if roads.hash(key .. "/chance") % 100 >= 14 then return end
+    if roll(key, 73) % 100 >= 14 then return end
     local near = roads.nearest(network,h.x,h.z)
     if not near or near.distance > 350^2 then return end
     local side = near.side == 1 and 1 or -1
-    local dir = roads.hash(key .. "/direction")%2 == 0 and gap or -gap
-    local count = 3 + roads.hash(key .. "/length")%3
+    local detail = roll(key, 151)
+    local dir = detail%2 == 0 and gap or -gap
+    local count = 3 + floor(detail/2)%3
     local best = {}
     -- Try both verges and both directions, favouring the longest clear run.
     for _, offset in ipairs({side,-side}) do
@@ -168,7 +176,7 @@ function M.plan(state, h, network, terrain)
         if #best == count then break end
     end
     if #best < 2 then return end
-    local design = roads.hash(key .. "/style")%2 == 0 and "utility_pole_wood" or "utility_pole_relay"
+    local design = detail < 32761 and "utility_pole_wood" or "utility_pole_relay"
     return best, design
 end
 
