@@ -45,6 +45,7 @@ local scriptFolder = getFilenamePath (getSourceFileName())
 fn saintMaterial =
 (
     local folder = if MOSAIC_SaintAtlasDir != "" then MOSAIC_SaintAtlasDir else (pathConfig.appendPath scriptFolder "..\\..\\unittextures")
+    if MOSAIC_SaintAtlasDir == "" and not (doesFileExist (pathConfig.appendPath folder "house_asian_diffuse.dds")) do folder = @"\\vmware-host\Shared Folders\Mosaic.sdd\unittextures"
     local diffusePath = pathConfig.appendPath folder "house_asian_diffuse.dds"
     local packedPath = pathConfig.appendPath folder "house_asian_selfilu_reflection.png"
     if not doesFileExist diffusePath or not doesFileExist packedPath do

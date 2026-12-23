@@ -1,6 +1,6 @@
 ﻿/* MOSAIC PARADE HOLOGRAMS / EDITABLE SPLINE CAGE MASTER
-   Native 3ds Max 2018 authoring source. Run from tools/parade_holograms/.
-   The expected existing texture pair is in ../../unittextures/.
+   Native 3ds Max 2018 authoring source. Run from MosaicDev/Tools/maxscripts/model_generation/parade_holograms/.
+   Textures use the game-relative folder or the existing Mosaic.sdd VMware share.
    Before running, optionally set MPHC_AtlasDir to a different atlas folder.
    Set MPHC_ReviewLayout=false to build all roots at their foot-local origins.
    Review layout only translates root helpers; it never scales the source.
@@ -127,6 +127,7 @@ struct MPHC_Builder
         if MPHC_WeldThreshold <= 0 do throw "MPHC_WeldThreshold must be positive."
         if MPHC_ReviewColumns < 1 do throw "MPHC_ReviewColumns must be at least one."
         local atlasDir=if MPHC_AtlasDir != "" then MPHC_AtlasDir else (pathConfig.appendPath folder "..\\..\\unittextures")
+        if MPHC_AtlasDir == "" and not (doesFileExist (pathConfig.appendPath atlasDir "house_asian_diffuse.dds")) do atlasDir = @"\\vmware-host\Shared Folders\Mosaic.sdd\unittextures"
         diffusePath=pathConfig.appendPath atlasDir MPHC_DiffuseFile
         packedPath=pathConfig.appendPath atlasDir MPHC_PackedFile
         for path in #(diffusePath,packedPath) where not (doesFileExist path) do
