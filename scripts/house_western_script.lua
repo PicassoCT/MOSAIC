@@ -92,9 +92,8 @@ AlreadyUsedPiece = {}
 center = piece "center"
 BasePillars = piece "BasePillar"
 
-pericodicRotationYPieces = {}
-pericodicMovingZPieces = {}
-
+local decorationsStarted = false
+local pendingRotors
 
 function timeOfDay()
     WholeDay = GameConfig.game.dayLengthFrames
@@ -114,14 +113,6 @@ function script.Create()
     math.randomseed(x + y + z)
     StartThread(buildHouse)
 
-        for i=1,5 do
-            pericodicRotationYPieces[TablesOfPiecesGroups["_Street_Wall_Deco"..i.."Sub"][1]] = 42 *randSign()
-        end
-
-        for i=1,3 do
-            pericodicRotationYPieces[TablesOfPiecesGroups["_StreetYard_Wall_Deco"..i.."Sub"][1]] = 42*randSign()
-        end
-
     vtolDeco = {
         [TablesOfPiecesGroups["ClassicWhiteOffice_Roof_Deco"][1]]=TablesOfPiecesGroups["ClassicWhiteOffice_Roof_Deco1Sub"][1],
         [TablesOfPiecesGroups["ClassicWhiteOffice_Roof_Deco"][3]]=TablesOfPiecesGroups["ClassicWhiteOffice_Roof_Deco3Sub"][1],
@@ -130,7 +121,6 @@ function script.Create()
 
     BuildDeco = TablesOfPiecesGroups["BuildDeco"]
 
-    StartThread(rotations)
     StartThread(HoloGrams)
 end
 
@@ -161,40 +151,49 @@ function stunHouse(lengthToStun, interval)
 end
 
 
-function rotations()
-    periodicFunc = function(p, v)
-        while true do
-            Sleep(500);
-            dir = (v*randSign() ) or math.random(-45, 45);
-            WTurn(p, y_axis, math.rad(dir), math.pi / 250);
+local function turnWallDecoration(id)
+    while not IsBuildingPieceDetached(id) do
+        Sleep(500)
+        if IsBuildingPieceVisible(id) then
+            WTurn(id, y_axis, math.rad(42 * randSign()), math.pi / 250)
         end
     end
-    for k, v in pairs(pericodicRotationYPieces) do
+end
 
-        StartThread(periodicFunc, k,v)
-    end
-
-    Sleep(500)
-    clockPiece = piece("WhiteClassic_Street_Floor_Deco2")
-    if contains(ToShowTable, clockPiece) then
-        WTurn(TablesOfPiecesGroups["WhiteClassic_Street_Floor_Deco2Sub"][1], z_axis, math.rad(180), 0)
-        showT(TablesOfPiecesGroups["WhiteClassic_Street_Floor_Deco2Sub"])
-        Spin(TablesOfPiecesGroups["WhiteClassic_Street_Floor_Deco2Sub"][1], z_axis, math.rad(3), 10)
-        Spin(TablesOfPiecesGroups["WhiteClassic_Street_Floor_Deco2Sub"][2], z_axis, math.rad(36), 10)
-    end
-
-    periodicMovementFunc = function(p, value)
-        while true do
-            Sleep(500);
-            Move(p, _x_axis, math.rad(value), 5);
-            WaitForMoves(p)
-            Move(p, _x_axis, math.rad(0), 5);
-            WaitForMoves(p)
+local function startWallRotations(prefix, count)
+    for i = 1, count do
+        local group = TablesOfPiecesGroups[prefix .. i .. "Sub"]
+        local id = group and group[1]
+        if id and IsBuildingPieceVisible(id) then
+            StartThread(turnWallDecoration, id)
         end
     end
+end
 
-    for k, v in pairs(pericodicMovingZPieces) do
-        StartThread(periodicMovementFunc, k, v)
+-- Both construction paths reveal the assembled pieces before starting motion.
+local function startDecorations()
+    if decorationsStarted then return end
+    decorationsStarted = true
+    if pendingRotors then
+        for _, id in ipairs(ToShowTable) do
+            local speed = pendingRotors[id]
+            if speed and IsBuildingPieceVisible(id) then
+                Spin(id, y_axis, speed, math.pi)
+                pendingRotors[id] = nil
+            end
+        end
+        pendingRotors = nil
+    end
+    startWallRotations("_Street_Wall_Deco", 5)
+    startWallRotations("_StreetYard_Wall_Deco", 3)
+
+    local clock = pieceName_pieceNr.WhiteClassic_Street_Floor_Deco2
+    if clock and IsBuildingPieceVisible(clock) then
+        local hands = TablesOfPiecesGroups.WhiteClassic_Street_Floor_Deco2Sub
+        Turn(hands[1], z_axis, math.rad(180), 0)
+        showT(hands)
+        Spin(hands[1], z_axis, math.rad(3), 10)
+        Spin(hands[2], z_axis, math.rad(36), 10)
     end
 end
 
@@ -1002,17 +1001,20 @@ function showSubsAnimateSpins(pieceGroupName, nr)
     showOneOrAllOfTablePieceGroup(subName)
 
     local spinName = pieceGroupName .. nr .. "Spin"
+    -- Only the chosen rotors are queued here. Their children follow the
+    -- parent and must not receive another spin of their own.
+    local first = #ToShowTable + 1
     showOneOrAllOfTablePieceGroup(spinName)
-    showOneOrAllOfTablePieceGroup(spinName.."Sub")
-   -- Spring.Echo("SpinGroupName "..spinName)
-    local direction = math.random(40,160) * randSign()
-
-    if TablesOfPiecesGroups[spinName] then
-        for i=1,#TablesOfPiecesGroups[spinName] do
-            Spin(TablesOfPiecesGroups[spinName][i] , y_axis, math.rad(direction), math.pi)
+    local last = #ToShowTable
+    showOneOrAllOfTablePieceGroup(spinName .. "Sub")
+    local speed = math.rad(math.random(40, 160) * randSign())
+    for i = first, last do
+        local id = ToShowTable[i]
+        if pendingRotors then
+            pendingRotors[id] = speed
+        else
+            Spin(id, y_axis, speed, math.pi)
         end
-    elseif pieceName_pieceNr[spinName..1]  then
-        Spin(pieceName_pieceNr[spinName..1] , y_axis, math.rad(direction), math.pi)
     end
 end
 logoPiecesToHide = {
@@ -1197,6 +1199,7 @@ function buildAnimationEarlyOut(builtT)
 
         while boolDoneShowing == false do Sleep(100) end
         showT(ToShowTable)
+        startDecorations()
         hideT(TablesOfPiecesGroups["BuildDeco"])
         Hide(Bucket1)
         hideT(TablesOfPiecesGroups["Rope"])
@@ -1213,19 +1216,12 @@ for i=1, #TablesOfPiecesGroups["BuildDeco"] do
     end
 end
 
-function StartBuildCraneAnimation()
-    foreach(TablesOfPiecesGroups["BuildCrane"], function(id)
-        craneFunction = function(id)
-            while true do
-                target = math.random(-120, 120)
-                WTurn(id, y_axis, math.rad(target), math.pi / 10)
-                WaitForMoves(Bucket1)
-                Sleep(500)
-            end
-        end
-
-        StartThread(craneFunction, id)
-    end)
+local function swingCrane(id)
+    while IsBuildingPieceVisible(id) do
+        WTurn(id, y_axis, math.rad(math.random(-120, 120)), math.pi / 10)
+        WaitForMoves(Bucket1)
+        Sleep(500)
+    end
 end
 
 function buildAnimation()
@@ -1261,12 +1257,15 @@ function buildAnimation()
     moveSyncInTimeT(builtT, 0, 0, 0, 5000)
     moveSyncInTimeT(TablesOfPiecesGroups["Build1Sub"], 0, 0, 0, 5000)
     
-    StartBuildCraneAnimation()
+    for _, id in ipairs(TablesOfPiecesGroups["BuildCrane"]) do
+        StartThread(swingCrane, id)
+    end
 
     Sleep(15000)
     while boolDoneShowing == false do Sleep(100) end
     waitForCityConstruction(unitID)
     showT(ToShowTable)
+    startDecorations()
 
     individualSpeed = (unitID % 5) + 5
     for i = 1, 3 do
@@ -1277,8 +1276,15 @@ function buildAnimation()
     moveSyncInTimeT(TablesOfPiecesGroups["BuildCrane"], 0, -3200, 0, 8000)
     Sleep(1000)
     hideT(TablesOfPiecesGroups["BuildCrane"])
-     Hide(Bucket1)
-     hideT(TablesOfPiecesGroups["Rope"])
+    for _, id in ipairs(TablesOfPiecesGroups["BuildCrane"]) do
+        if Spring.UnitScript.IsInTurn(id, y_axis) then
+            -- Replace the in-flight turn at the current pose so WTurn wakes up.
+            local rotation = {Spring.UnitScript.GetPieceRotation(id)}
+            Spring.UnitScript.Turn(id, y_axis, rotation[y_axis], 1)
+        end
+    end
+    Hide(Bucket1)
+    hideT(TablesOfPiecesGroups["Rope"])
     Sleep(7000)
     WaitForMoves(TablesOfPiecesGroups["Build1Sub"])
     WaitForMoves(builtT)
@@ -1298,6 +1304,7 @@ function buildBuilding()
     -- Move() offsets inherit that import scale; shadow geometry must match it.
     initializeBuildingShadowVoxels(cubeDim.length, cubeDim.heigth, 0.0254)
     boolDoneShowing = false
+    pendingRotors = {}
    --echo(getScriptName() .. "buildBuilding")
     StartThread(buildAnimation)
 
