@@ -12,7 +12,7 @@ local function makeUnit(id,kind,enabled)
         or {ArenaSmoke=1,GroundGases=2,LaunchCone=3,SpaceHarbour=4,
             CrawlerBooster1=5,CrawlerBooster2=6,CrawlerBooster3=7,CrawlerMain=8,
             RocketCrawler=9,LoadCraneNight=10,PickUpBoosterNight=11,FireFlower002=12,Rocket=13}
-    local env={unitID=id,unitDefID=enabled and 1 or 2,UnitDefs=defs,script={}}
+    local env={Game={mapSizeX=8192,mapSizeZ=8192},unitID=id,unitDefID=enabled and 1 or 2,UnitDefs=defs,script={}}
     setmetatable(env,{__index=_G});env._G=env
     local function key(p)return id..':'..p end
     local rawShow=function(p)shown[key(p)]=true end
@@ -42,7 +42,7 @@ function script.shutdown()clouds.Shutdown()end
     if kind=='spaceport' then
         source=source..'\nlocal SpaceHarbour,Rocket=4,13\nfunction script.setupPad()\n'..padSetup..'\nend\n'
             ..'local cloudPieces=clouds\nlocal coldVapor={Shutdown=function()end}\n'
-            ..'local launchFlame,landingFlames=coldVapor,coldVapor\n'..padDeath
+            ..'local launchFlame,landingFlames,transit=coldVapor,coldVapor,coldVapor\n'..padDeath
     end
     env.KIND=kind
     if not enabled then source='script.show=Show;script.hide=Hide' end
