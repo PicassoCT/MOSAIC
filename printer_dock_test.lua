@@ -18,6 +18,8 @@ local deliveries={0,0}
 local lastRail,expectedRail,previousHeading
 local directions={}
 local cableDistance=0
+local installed, launches, cooledAt = 0, 0, {}
+local lastInstaller
 local motions,visible,threads={}, {}, {}
 local function value(p,axis,turn)
     local m=motions[p..(turn and 't' or 'm')..axis]
@@ -30,10 +32,16 @@ local function motion(p,axis,to,speed,turn)
     local from=value(p,axis,turn)
     local frames=speed and speed>0 and math.abs(to-from)*30/speed or 0
     motions[p..(turn and 't' or 'm')..axis]={start=now,finish=now+frames,from=from,to=to}
+    if p=='Installer' and axis==1 and to<from then
+        assert(speed<=.125,'installer races ahead of the printing pace')
+        assert(installed<35 and cooledAt[installed+1],'installer starts before its rough section has cooled')
+    end
     if p=='Printer' and axis==1 and speed and speed>0 then
         if to<from then
             assert(active==0 and to==paths[35].finish)
             cycles=cycles+1
+            installed,cooledAt=0,{}
+            lastInstaller=nil
         else
             assert(active==35 and math.abs(from-paths[35].finish)<.005)
             active=0
@@ -42,6 +50,21 @@ local function motion(p,axis,to,speed,turn)
 end
 local function show(p)
     check(p);visible[p]=true
+    local coolIndex=tonumber(p:match('^Cool0*(%d+)$'))
+    if coolIndex then cooledAt[coolIndex]=now end
+    local shipIndex=tonumber(p:match('^Ship0*(%d+)$'))
+    if shipIndex then
+        assert(shipIndex==installed+1,'finished hull appears out of order')
+        assert(cooledAt[shipIndex] and cooledAt[shipIndex]<now,'rough stage was skipped')
+        assert(not visible[groups.Cool[shipIndex]] and not visible[groups.CoolDown[shipIndex]])
+        assert(not visible[groups.Slice[shipIndex]],'finished hull overlaps a hot slice')
+        assert(math.abs(value('Installer',1)+13.42-paths[shipIndex].finish)<.002,
+            'finished hull does not emerge at the installer curtain')
+        installed=shipIndex
+    elseif p=='Boat' then
+        assert(installed==35,'launch skipped the final installation work')
+        launches=launches+1
+    end
     for i=1,2 do
         if p==groups.StackBPick[i] then expectedRail=3-i end
         if p==groups.RailContainerPlace[i] then
@@ -109,11 +132,16 @@ setfenv(assert(loadfile('scripts/objective_PrinterDockScript.lua')),env)()
 env.script.Create()
 local previous=value('Printer',1)
 local count,flashes,subs=0,0,{}
-while cycles<2 and now<80000 do
+while cycles<2 and now<120000 do
     local installer,bend=value('Installer',1),value('Bow',1)
+    if env.boolPrinting and lastInstaller then
+        assert(installer<=lastInstaller+.001,'installer reverses during construction')
+        assert(lastInstaller-installer<=.125/30+.001,'installer jumps between sections')
+    end
+    lastInstaller=installer
     assert(math.abs(installer+2*bend)<.002,'cable escaped the rolling bend')
     cableDistance=math.max(cableDistance,bend)
-    if active>0 then
+    if active>0 and now<=motions.Printerm1.finish then
         local x=value('Printer',1)
         if now>0 and now<motions.Printerm1.finish then assert(x<previous,'gantry stopped during print') end
         previous=x
@@ -134,8 +162,10 @@ while cycles<2 and now<80000 do
     for thread,frame in pairs(threads) do if frame<=now then due[#due+1]=thread end end
     for _,thread in ipairs(due) do threads[thread]=nil;resume(thread) end
 end
-assert(cableDistance>125 and cableDistance<134)
+assert(cableDistance>140 and cableDistance<145)
+assert(launches==1,'full finishing pass did not complete')
 assert(deliveries[1]>2 and deliveries[2]>2 and directions.left and directions.right)
 print('PASS: rolling cable and moving installer, deliveries by variant',deliveries[1],deliveries[2])
+print('PASS: slow installer, cooled rough sections, curtain-aligned finishing, all 35 sections before launch')
 assert(cycles==2 and #subs==5 and count>60000 and flashes>count*3)
 print('PASS: 35 dock sections, '..count..' continuous print frames, level wrists, five bridge stages, clean restart')
