@@ -100,8 +100,13 @@ local function harness(failure)
         GetUniformLocation=function(_,name) return name end,
         TexRect=function()
             assert(h.alphaTest==false,'alpha testing discarded source metadata')
-            assert(h.viewport[1]==0 and h.viewport[3]==512 and h.bindings[0]=='cascade-source',
-                'RC source copy did not fill the left half')
+            assert(h.viewport[3]==512, 'wrong metadata copy width')
+            if h.viewport[1]==0 then
+                assert(h.bindings[0]=='cascade-source', 'wrong cascade source')
+            else
+                assert(h.viewport[1]==512 and h.bindings[0]==h.object.firstLayer,
+                    'live light winner must be copied into the right half')
+            end
             h.copied=(h.copied or 0)+1
         end,
     }
@@ -225,3 +230,45 @@ local neighboring=1280+(15*32+15)*4
 assert(h.pixels[h.object.texture][neighboring],'penumbra was culled at a hard-box grid edge')
 h.object:Shutdown();noLeaks(h)
 print('PASS: float payload/texel packing, full proxy-grid coverage, deterministic cell overflow, fixed memory, draw reuse, camera/removal lifecycle, metadata/depth/viewport routing and complete allocation cleanup')
+
+-- Optional live-light depth peeling and fallback.
+for _,failure in ipairs({{}, {texture=4}, {texture=5},{fbo=2}}) do
+    local h=harness(failure)
+    local f=assert(h.object)
+    f:Update(h.domain)
+    local stages={}
+    local function draw(bottom,top,gain,registry)
+        if next(failure) then
+            assert(registry==true,'missing fallback')
+            return
+        end
+        assert(registry:Intersects(0,125,1) and not registry:Intersects(4096,250,20))
+        table.insert(stages,registry.pass)
+        assert(registry:Address(131.25,8,600,0)==5376)
+        assert(registry:Address(144.5,91,380,nil)==5377)
+        if registry.pass==2 then assert(h.viewport[1]==0 and not h.bindings[1]) end
+        if registry.pass==3 then assert(h.viewport[1]==512 and h.bindings[1]==f.firstLayer) end
+    end
+    f:CaptureSources(draw,0,128,h.domain,nil,true)
+    assert(f.directReady)
+    if not next(failure) then
+      local pixels=h.pixels[f.texture]
+      assert(stages[1]==2 and stages[2]==3 and #stages==2)
+      assert(pixels[5376][4]==1 and pixels[5376][1]==131.25 and pixels[5377][4]==.5)
+      assert(pixels[0][1]==510 and pixels[4][1]==4095)
+      assert(not h.bindings[1] and h.counts.texture==5 and h.counts.fbo==2)
+      local function single(bottom,top,gain,registry)
+         assert(registry.pass==2)
+         registry:Address(1,2,3,7)
+      end
+      f:CaptureSources(single,0,128,h.domain,nil,true)
+      assert(h.counts.texture==5 and h.counts.fbo==2)
+      assert(f.directReady and h.pixels[f.texture][5376][4]==8)
+      f:CaptureSources(function() end,0,128,h.domain,nil,true)
+      assert(not f.directReady)
+    else
+      assert(f.firstFailed and not f.firstFBO)
+    end
+    f:Shutdown();f:Shutdown();noLeaks(h)
+end
+print('PASS: lamp table and caster coexistence, peel viewport, single/zero-light paths, no feedback, optional fallback, complete cleanup')
