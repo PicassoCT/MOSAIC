@@ -72,11 +72,20 @@ init()
 for level,name in ipairs({'lowest','low','medium','high','ultra'}) do
     loadPreset(name)
     assert(config('MosaicRainQuality')==level and shaders[#shaders]==level,name)
+    assert(settings.MosaicRadianceQuality==level,name)
 end
+-- Exercise a mixed custom selection and a rejected live lighting change.
+WG.SetMosaicRadianceQuality=function(level)
+    if level~=5 then settings.MosaicRadianceQuality=level end
+    return settings.MosaicRadianceQuality
+end
+loadPreset('medium')
+loadPreset('ultra')
+assert(settings.MosaicRadianceQuality==3 and quality.read()==5)
 savePreset('testRain')
 loadPreset('low')
 loadPreset('testRain')
-assert(quality.read()==5 and shaders[#shaders]==5)
+assert(quality.read()==5 and shaders[#shaders]==5 and settings.MosaicRadianceQuality==3)
 loadPreset('low')
 assert(quality.read()==2)
 rain:Shutdown()

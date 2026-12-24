@@ -60,8 +60,6 @@ program=ctx.program(vertex_shader=vertex,fragment_shader=shader)
 resolve=ctx.program(vertex_shader=vertex,fragment_shader=(root/'resolve.frag').read_text())
 emission_program=ctx.program(vertex_shader=(root/'emission_slice.vert').read_text(),geometry_shader=(root/'emission_slice.geom').read_text(),fragment_shader=(root/'emission_slice.frag').read_text())
 preview_program=ctx.program(vertex_shader=vertex,fragment_shader=(root/'preview.frag').read_text())
-# Also compile the production constants, not only the smaller numerical fixture.
-ctx.program(vertex_shader=vertex,fragment_shader=shader.replace('BASE_PROBES 16','BASE_PROBES 128'))
 for name,args in {'glUseProgram':[ctypes.c_uint],'glBegin':[ctypes.c_uint],
  'glTexCoord2f':[ctypes.c_float,ctypes.c_float],'glVertex2f':[ctypes.c_float,ctypes.c_float],
  'glVertex3f':[ctypes.c_float,ctypes.c_float,ctypes.c_float],
@@ -96,7 +94,7 @@ def render(mask,intensity=1):
  occ.write(mask.astype('f4').tobytes());e.use(0);occ.use(1)
  for i in range(3,-1,-1):
   (cascades[i+1] if i<3 else e).use(2)
-  ctx.framebuffer([cascades[i]]).use();ctx.viewport=(0,0,32,32)
+  ctx.framebuffer([cascades[i]]).use();ctx.viewport=(0,0,*cascades[i].size)
   program['cascadeIndex']=i;program['hasParent']=int(i<3);quad(program)
  cascades[0].use(0);occ.use(1);e.use(2)
  ctx.framebuffer([out]).use();ctx.viewport=(0,0,N,N);resolve['intensity']=intensity;quad(resolve)
@@ -120,6 +118,23 @@ night=render(wall,0.25)
 assert np.allclose(night[:,:,:3],blocked[:,:,:3]*0.25,atol=1e-6), 'Intensity applied more than once'
 zero=render(wall,0)
 assert np.max(zero[:,:,:3])==0, 'Daylight should zero final neon result'
+# Render the real probe counts against the same emitter, receiver and wall.
+# Only the directional tiles change, keeping the light range identical.
+small_program,small_cascades=program,cascades
+for probes in (96,128,160,192,256):
+ program=ctx.program(vertex_shader=vertex,fragment_shader=shader.replace('BASE_PROBES 16',f'BASE_PROBES {probes}'))
+ program['emissionTex']=0;program['occupancyTex']=1;program['parentTex']=2
+ program['mapSize']=(128,128);program['baseInterval']=2
+ cascades=[ctx.texture((2*probes,2*probes),4,dtype='f4') for _ in range(4)]
+ lit=render(empty)
+ shadow=render(wall)
+ assert np.isfinite(lit).all() and np.isfinite(shadow).all()
+ assert lit[:,:56,:3].sum()>0 and shadow[:,:56,:3].max()==0, probes
+ assert shadow[64,100,0]==1 and shadow[:,60:68,:3].max()==0, probes
+ for t in cascades:t.release()
+ program.release()
+program,cascades=small_program,small_cascades
+print('PASS: all five cascade densities preserve emission and full-wall occlusion')
 # Explicit near-blocker/far-radiance merge: alpha zero must stop the parent.
 parent=texture(np.ones((32,32,4),np.float32))
 e.write(np.zeros_like(emitted).tobytes());occ.write(np.ones_like(empty).tobytes())
