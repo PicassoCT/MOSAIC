@@ -4,20 +4,10 @@ return function()
     if not (gl.CreateShader and gl.UnitPiece and gl.UnitPieceMultMatrix and gl.UnitMultMatrix) then
         return nil, 'missing unit piece rendering'
     end
-    local source = VFS.LoadFile('luaui/widgets_mosaic/shaders/wreck_molten.frag')
-    if not source then return nil, 'missing wreck heat source' end
-    local shader = gl.CreateShader({
-        vertex = [[#version 150 compatibility
-            out vec3 body;
-            out vec2 uv;
-            void main() {
-                body = gl_Vertex.xyz;
-                uv = gl_MultiTexCoord0.xy;
-                gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
-            }
-        ]],
-        fragment = source, uniformInt = {finishTex=0},
-    })
+    local path = 'luaui/widgets_mosaic/shaders/wreck_molten.'
+    local vertex, fragment = VFS.LoadFile(path .. 'vert'), VFS.LoadFile(path .. 'frag')
+    if not vertex or not fragment then return nil, 'missing wreck heat source' end
+    local shader = gl.CreateShader({vertex=vertex, fragment=fragment, uniformInt={finishTex=0}})
     if not shader then return nil, gl.GetShaderLog() end
     local burn = gl.GetUniformLocation(shader, 'burn')
     local glUniform, glPushMatrix, glPopMatrix = gl.Uniform, gl.PushMatrix, gl.PopMatrix

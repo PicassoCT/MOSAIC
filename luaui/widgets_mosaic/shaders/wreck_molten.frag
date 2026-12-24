@@ -3,6 +3,24 @@ uniform sampler2D finishTex;
 uniform vec3 burn; // elapsed fraction, flame visibility, individual heat pattern
 in vec3 body;
 in vec2 uv;
+in vec3 fNormal;
+
+// PicassoCT, Journeywar LuaRules/Gadgets/jw_HeatDeathShader.lua (6c212174).
+// A car burns once. Avoid wrapping time back to the initial flash at expiry.
+vec3 heatDeath(float t)
+{
+    const vec3 hit = vec3(1.0, 0.8, 0.3);
+    const vec3 glowing = vec3(0.9, 0.3, 0.1);
+    const vec3 cooldown = vec3(0.4, 0.1, 0.05);
+    const vec3 wreck = vec3(0.185, 0.155, 0.155);
+    float phase = t * 3.14159265;
+    float averageShadow = (dot(fNormal.xy, fNormal.xy) + 2.0 * fNormal.z) / 3.25;
+    // Over [0, pi], sin(pi + phase) is -sin(phase). Combine the three
+    // terms sharing that wave, retaining the original weights.
+    vec3 color = hit * (2.0 * max(0.0, cos(phase)))
+               + (glowing * 2.5 - cooldown * 2.0 + wreck) * max(0.0, sin(phase));
+    return color * (1.0 - averageShadow);
+}
 
 void main()
 {
@@ -18,12 +36,9 @@ void main()
                      + body.z * 0.73 + 0.68 * grain + soot * 2.8);
     float seam = 1.0 - smoothstep(0.0, 0.36, abs(vein));
     float warmth = 0.31 + 0.26 * core + 0.17 * panel + 0.25 * soot + 0.14 * seam + 0.042 * grain;
-    float heat = clamp(warmth - burn.x * (0.72 + 0.21 * burn.x), 0.0, 1.0);
-    vec3 metal = vec3(smoothstep(0.0, 0.89, heat),
-                      0.54 * smoothstep(0.42, 1.0, heat),
-                      0.10 * smoothstep(0.75, 1.0, heat));
+    float hotArea = warmth * smoothstep(0.0, 0.35, warmth - 0.82 * burn.x);
     // Add only emitted light. The engine's soot, team tint and reflections
     // stay in the underlying material and are unchanged after burnout.
     float gain = burn.y * (0.25 + 0.75 * panel) * (1.0 - smoothstep(0.72, 1.0, burn.x));
-    gl_FragColor = vec4(metal * gain * 0.89, 0.0);
+    gl_FragColor = vec4(heatDeath(burn.x) * hotArea * gain, 0.0);
 }
