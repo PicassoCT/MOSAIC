@@ -126,6 +126,18 @@ assert(not hot and not flames[1].wreckID,'tank gained the car shader')
 assert(#lights==1 and #flames==1 and reserved==1,'tank flame count changed')
 assert(flames[1].length==67.5 and flames[1].width==18 and flames[1].speed==2.2,'tank wreck size/speed changed')
 assert(flames[1].curl==.65 and flames[1].windInfluence==.45 and flames[1].strands==3,'tank wreck appearance changed')
+parameters[8].mosaic_fire_started=10
+parameters[8].mosaic_fire_cookoff_until=46
+frame=17;lights,flames,_,hot=collect()
+assert(not hot and #lights==1 and #flames==1 and reserved==1)
+local peak=flames[1]
+assert(peak.length>210 and peak.width<18 and peak.windInfluence<.1 and peak.colorStart[3]>.6)
+frame=37;lights,flames=collect()
+assert(flames[1].length<peak.length and flames[1].length>67.5)
+frame=46;lights,flames=collect()
+assert(flames[1].length==67.5 and flames[1].width==18 and flames[1].windInfluence==.45)
+frame=100;lights,flames=collect();assert(#lights==0 and #flames==0)
+frame=10
 source:UnitDestroyed(8)
 source:SetFire(1,20,0,20,0,100);lights,flames=collect()
 assert(#lights==1 and #flames==1,'ordinary ground fire count changed')
