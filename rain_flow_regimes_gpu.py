@@ -1,4 +1,4 @@
-"""Channel-derived shading and actual airborne shoreline spray."""
+"""Channel-derived shading and textured shoreline flashes."""
 from world_rain_gpu import *
 p=program(vert,prefix+'''
 uniform vec3 traits;
@@ -30,19 +30,22 @@ void main(){uv=gl_FragCoord.xy/viewPortSize;
  vec3 surface=GetWorldPosAtUV(uv,texture2D(mapDepthTex,uv).r);
  eyePos=surface+vec3(0,50,0);
  bool g,u,w,s;vec3 n=GetGroundVertexNormal(uv,g,u,w,s);
- gl_FragColor=drawRunoffSpray(surface,n,vec3(0,-1,0),50,g);
+ vec3 visible=GetWorldPosAtUV(uv,depthAtPixel.r);
+ gl_FragColor=g ? drawRunoffSpray(surface, n*2.0-1.0) : NONE;
+ gl_FragColor.a*=rainSurfaceVisibility(surface,visible,texture2D(mapDepthTex,uv).r,depthAtPixel.r);
 }
 ''')
 use(p)
 u2=fn(G,'glUniform2f',None,I,F,F);um=fn(G,'glUniformMatrix4fv',None,I,I,U,P)
 def mat(name,rows):
  um(loc(p,name.encode()),1,0,(F*16)(*[rows[r][c] for c in range(4) for r in range(4)]))
-for slot,name in enumerate(['normaltex','normalunittex','mapDepthTex','modelDepthTex','dephtCopyTex']):
+for slot,name in enumerate(['normaltex','normalunittex','mapDepthTex','modelDepthTex','dephtCopyTex','noisetex']):
  if slot>=len(textures):
   t=U();gen(1,C.byref(t));textures.append(t)
   active(0x84C0+slot);bind(0x0DE1,t.value)
   param(0x0DE1,0x2801,0x2600);param(0x0DE1,0x2800,0x2600)
  ui(loc(p,name.encode()),slot)
+texture(5,(1,.5,0,1))  # Bright texel with a controlled animation phase.
 n=(-.6/math.sqrt(1.36),1/math.sqrt(1.36),0)
 texture(0,tuple(v*.5+.5 for v in n)+(0,));texture(1,empty);texture(3,(1,0,0,0))
 u2(loc(p,b'viewPortSize'),64,64);uf(loc(p,b'clipZeroToOne'),1);uf(loc(p,b'terrainWetness'),1)
@@ -67,13 +70,20 @@ for centreZ in [16,32,48,64,80,96,112,128,144,160,176,192,208,224,240]:
  for t in [0,.15,.3,.45,.6,.75,.9]:
   uf(loc(p,b'terrainFlowTime'),t);frames.append(render(p))
  if max(max(a[3::4]) for a in frames)>0:break
-assert max(max(a[3::4]) for a in frames)>0,'no airborne spray rendered'
+assert max(max(a[3::4]) for a in frames)>0,'no shoreline flashes'
 assert any(a!=frames[0] for a in frames[1:]),'spray does not animate'
 assert all(math.isfinite(v) for a in frames for v in a)
-uf(loc(p,b'terrainWetness'),.4);assert max(render(p)[3::4])==0,'light rain spray'
+# Hold the bright phase during rejection tests. A dark phase could mask a leak.
+uf(loc(p,b'terrainFlowTime'),0)
+assert max(render(p)[3::4])>0
+for uniform,off,restore in [(b'terrainWetness',.4,1), (b'rainIsolation',3,0), (b'rainAltitude',1100,0)]:
+ uf(loc(p,uniform),off)
+ assert max(render(p)[3::4])==0,uniform
+ uf(loc(p,uniform),restore)
+assert max(render(p)[3::4])>0
 uf(loc(p,b'terrainWetness'),1);texture(4,(.1,0,0,0))
 assert max(render(p)[3::4])==0,'spray emitted through hidden source'
-print('PASS: actual ballistic shoreline droplets render, animate, and reject weak flow and hidden sources')
+print('PASS: textured shoreline flashes animate and reject weak flow and hidden sources')
 chart=program(vert,prefix+'''
 void main(){gl_FragColor=terrainChartWater(gl_FragCoord.xy*2.0,.1);}
 ''')

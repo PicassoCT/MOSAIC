@@ -6,12 +6,12 @@ from rain_splashback_gpu import *
 # Test a 64-pixel crop of a larger perspective view at map-sized coordinates.
 # Camera matrices and depth contain the same float precision as the game.
 texture(0,up); texture(1,empty); texture(3,(1,0,0,0))
-sf('rainLightActive',0); sf('time',3); sf('rainPercent',1)
+sf('perspective',1); sf('time',3); sf('rainPercent',1)
 sv('sunCol',(.2,.2,.2)); sv('skyCol',(.1,.1,.1))
-def scene(angle,distance,pixel_world):
+def scene(angle,distance,pixel_world,x=7492,z=1466):
     a=math.radians(angle)
     forward=(0,-math.sin(a),-math.cos(a)); right=(1,0,0)
-    upward=(0,math.cos(a),-math.sin(a)); target=(7492,0,1466)
+    upward=(0,math.cos(a),-math.sin(a)); target=(x,0,z)
     eye=tuple(target[i]-distance*forward[i] for i in range(3))
     f=distance/(32*pixel_world)
     def dot(a,b): return sum(x*y for x,y in zip(a,b))
@@ -21,7 +21,7 @@ def scene(angle,distance,pixel_world):
         [*forward,-dot(forward,eye)-1], [*forward,-dot(forward,eye)]])
     mat('viewProjectionInv',[[right[i]/f,upward[i]/f,-eye[i],eye[i]+forward[i]]
                               for i in range(3)]+[[0,0,-1,1]])
-    sv('eyePos',eye)
+    sv('eyePos',eye); sf('rainAltitude',eye[1])
     depths=[]
     for y in range(64):
         for x in range(64):
@@ -33,16 +33,28 @@ def scene(angle,distance,pixel_world):
         active(0x84C0+slot); bind(0x0DE1,textures[slot].value)
         upload(0x0DE1,0,0x8814,64,64,0,0x1908,0x1406,(F*len(depths))(*depths))
 
+# The old 3.5% threshold was source alpha. The new effect adds light to
+# the wet surface, so measure the same share of its available illumination.
+# This neutral fixture is below the water shader's 0.22 luminance floor.
+surface_light=.22/(1+.22)
 for angle in [30,45,60]:
     for distance,pixel_world in [(500,.3),(1000,.6),(1500,.9)]:
-        scene(angle,distance,pixel_world)
-        pixels=render(splash)
-        # Count visibly blended droplets, not simply a nonzero float somewhere.
-        visible=sum(a>.035 for a in pixels[3::4])
-        assert visible>=3,('invisible RTS splashback',angle,distance,visible)
-        assert visible<64*64*.15,('water veil',angle,distance,visible)
-        assert all(math.isfinite(v) for v in pixels)
-        print('splash pixels >3.5% alpha:',angle,distance,visible)
+        # The ground now has a world-space puddle mask. Cover both wet and dry
+        # areas around the original target instead of requiring spray everywhere.
+        visible=0
+        for dx in [-32,0,32]:
+            for dz in [-32,0,32]:
+                scene(angle,distance,pixel_world,7492+dx,1466+dz)
+                pixels=render(splash)
+                sf('rainPercent',0)
+                without=render(splash)
+                sf('rainPercent',1)
+                count=sum(a-b>.035*surface_light for a,b in zip(pixels[3::4],without[3::4]))
+                assert count<64*64*.15,('water veil',angle,distance,count)
+                assert all(math.isfinite(v) for v in pixels)
+                visible+=count
+        assert visible>=9*3,('invisible RTS splashback',angle,distance,visible)
+        print('splash pixels above 3.5% of available light in nine patches',angle,distance,visible)
 
 scene(45,1000,.6)
 sv('sunCol',(0,0,0))
