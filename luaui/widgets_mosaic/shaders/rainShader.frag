@@ -589,10 +589,9 @@ vec4 paintRainSky(vec2 rotatedUV)
 // RAIN_SPLASHBACK
 // Terrain water is composited by the existing rain pass from deferred ground
 // position/normal. No landscape geometry, map texture writes or extra draw pass.
-vec4 GetTerrainRainWater(vec3 p, vec3 n, float detail) {
+vec4 GetTerrainRainWater(vec3 p, vec3 n, float detail, float pixel) {
     vec4 water=terrainSurfaceWaterGeometry(p,n);
     runoffCoverage=water.x;
-    float pixel=max(length(dFdx(p)),length(dFdy(p)));
     if(NormalIsOnUnit || water.x<=0.0001) return NONE;
     vec3 gradient=vec3(0);
     if(!(rainIsolation>1.5 && rainIsolation<2.5))
@@ -637,7 +636,8 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     // Evaluate the derivative-bearing runoff once, before the flat/roof branch.
     // Keep the expensive ray branch uniform across the screen.
     float detail = 1.0 - smoothstep(1100.0, 1700.0, rainAltitude);
-    vec4 slopeWater=GetTerrainRainWater(pixelPos,n,detail);
+    float pixel=max(length(dFdx(pixelPos)),length(dFdy(pixelPos)));
+    vec4 slopeWater=GetTerrainRainWater(pixelPos,n,detail,pixel);
     vec3 slopeEnergy=runoffEnergy;
     float slopeCoverage=runoffCoverage;
     runoffEnergy=vec3(0);
@@ -696,7 +696,7 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     runoffEnergy+=lighting*(0.65*max(beadLight,0.0)+0.45*beadGlint);
 
     // Share the puddle rings' surface mask, lighting and depth visibility.
-    float flash = rainSplashback(pixelPos.xz);
+    float flash = rainSplashback(pixelPos.xz, toEye, pixel);
     // Lift small highlights in dim streets while retaining the local light hue.
     float peak = max(lighting.r, max(lighting.g, lighting.b));
     vec3 flashLight = lighting * (4.8 / (1.0 + 5.0 * peak));
