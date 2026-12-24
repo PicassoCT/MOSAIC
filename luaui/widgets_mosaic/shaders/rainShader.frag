@@ -679,6 +679,17 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     beadGlint+=0.45*broadGlint;
     target*=1.0-0.65*max(-beadLight,0.0);
     runoffEnergy+=lighting*(0.65*max(beadLight,0.0)+0.45*beadGlint);
+
+    // One world-locked noise sample gives distant splashbacks independent
+    // positions and phases. Let the existing ring and visibility masks clip them.
+    float distant = smoothstep(1200.0, SPLASH_END, rainAltitude)
+                  * (1.0 - smoothstep(3200.0, 4600.0, rainAltitude));
+    if (distant > 0.0 && rainPercent > 0.001) {
+        vec2 seed = textureLod(noisetex, pixelPos.xz / (256.0 * 3.0), 0.0).rg;
+        float phase = abs(fract(time * 0.9 + seed.g) - 0.5);
+        float flash = smoothstep(0.66, 0.93, seed.r) * (1.0 - smoothstep(0.02, 0.19, phase));
+        runoffEnergy += lighting * (0.32 * flash * distant * ringWetness * puddle * rainPercent);
+    }
     vec4 flatWater=vec4(max(target,vec3(0)),coverage*0.65);
     if(NormalIsOnUnit) return flatWater;
     // Complementary slope masks preserve flat-ground impacts and the existing
