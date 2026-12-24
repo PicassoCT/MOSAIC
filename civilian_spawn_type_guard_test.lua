@@ -559,3 +559,88 @@ do
     assert(g.DiedPeacefully[80])
 end
 print('PASS: anarchy reroutes to a second checkpoint and shelters without income if all gates close')
+
+-- Exercise the unit script's real anarchy and pacification handlers. Recoil
+-- runs both ownership callbacks even for a transfer to the current team.
+local function crisisWalker(joins, dies)
+    local e,names,_,live,created=fixture('arabic')
+    local g,S=e.GG,e.Spring
+    local config=e.getGameConfig()
+    local states=config.game.states
+    e.regenerateRoutesTable()
+    e.getDayTime=function() return 0,0,0,0 end
+    local id,def=700,names.civilian_arab0.id
+    live[id]={def=def,x=310,z=220,team=0}
+    local original={defID=def,startID=100,goalID=101}
+    g.CivilianTable[id]=original
+    local scheduled={}
+    g.EventStream={CreateEvent=function(_,fn,pack,frame)
+        scheduled[#scheduled+1]={fn=fn,pack=pack,frame=frame}
+    end}
+    assert(g.CivilianTraffic.BeginTravel(id))
+    local pending=scheduled[1]
+    local transfers=0
+    S.TransferUnit=function(i,team)
+        transfers=transfers+1
+        local old=live[i].team
+        e.gadget:UnitTaken(i,def,old,team)
+        live[i].team=team
+        e.gadget:UnitGiven(i,def,team,old)
+        return true
+    end
+    S.GetUnitNearestEnemy=function()return 701 end
+    live[701]={team=1,def=names.protagonsafehouse.id,x=100,z=100}
+    S.SetUnitNeutral=noop; S.SetUnitNoSelect=noop
+    local source=assert(io.open('scripts/civilianscript.lua'))
+    local handlers=assert(source:read('*a'):match('(normalBehavourStateMachine = {.-\n})'))
+    source:close()
+    local u=setmetatable({Spring=S,GG=g,GameConfig=config,unitID=id,gaiaTeamID=0,spGetUnitTeam=S.GetUnitTeam,
+        math={random=function()return 1 end},bodyConfig={},idleCalibration={centerScale=1},
+        reset=noop,Move=noop,PlayAnimation=noop,setSpeedEnv=noop,bodyBuild=noop,Command=noop,
+        tacticalAnarchy=noop,Sleep=noop,dropLoot=noop,Hide=noop,randChance=function()return false end,
+        fairRandom=function()return joins end},{__index=_G})
+    if setfenv then setfenv(assert(loadstring(handlers)),u)()
+    else assert(load(handlers,'crisis','t',u))() end
+    g.GlobalGameState=states.anarchy
+    u.normalBehavourStateMachine[states.anarchy](states.normal,states.anarchy)
+    if joins then
+        assert(live[id].team==1 and not g.CivilianTable[id])
+        assert(not pending.fn(1,1,pending.pack,0))
+    end
+    e.checkReSpawnPopulation()
+    assert(#created==0,'temporary faction member was replaced during anarchy')
+    if dies then
+        e.gadget:UnitDestroyed(id,def,1);live[id]=nil
+    else
+        g.GlobalGameState=states.pacification
+        u.normalBehavourStateMachine[states.pacification](states.anarchy,states.pacification)
+        e.checkReSpawnPopulation()
+        assert(#created==0,'pacification leaked a pedestrian and spawned a replacement')
+        assert(transfers==(joins and 2 or 0),'redundant Gaia ownership transfer')
+    end
+    g.GlobalGameState=states.normal
+    e.checkReSpawnPopulation()
+    if dies then
+        assert(not g.CivilianTable[id] and #created==1,'dead walker reserved a population slot')
+        return
+    end
+    assert(live[id].team==0 and #created==0 and g.CivilianTable[id])
+    if joins then
+        assert(g.CivilianTable[id]~=original and not pending.fn(1,2,pending.pack,0))
+        assert(g.UnitArrivedAtTarget[id] and g.CivilianTable[id].startID==100)
+        e.issueArrivedUnitsCommands()
+        assert(#scheduled==2 and scheduled[2].pack.trafficRegistration==g.CivilianTable[id])
+    else
+        assert(g.CivilianTable[id]==original and not g.UnitArrivedAtTarget[id])
+    end
+    e.randChance=function()return false end
+    e.Command=function(i,cmd,pos) e._orders[#e._orders+1]={i,cmd,pos} end
+    local active=scheduled[#scheduled]
+    assert(active.fn(1,120,active.pack,90) and #e._orders>0,'returned pedestrian did not walk')
+    e.checkReSpawnPopulation()
+    assert(#created==0 and not g.UnitArrivedAtTarget[id],'repeated population pass duplicated a trip')
+end
+crisisWalker(false,false)
+crisisWalker(true,false)
+crisisWalker(true,true)
+print('PASS: pacification keeps neutral routes and restores surviving temporary volunteers once')
