@@ -1202,7 +1202,6 @@ if (gadgetHandler:IsSyncedCode()) then
                             not GG.DisguiseCivilianFor[id] and                       
                             not GG.AerosolAffectedCivilians[id] then
                                 startInternalBehaviourOfState(id,"startFleeing", proOwnerID)
-                                echo("Send fleeing by panic weapons fired ")
                             return id
                         end
             end)
