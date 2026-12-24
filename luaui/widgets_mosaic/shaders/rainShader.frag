@@ -34,7 +34,7 @@
 #define NIGHT_RAIN_DARK_COL vec4(0.14,0.14,0.12,1.0)
 #define MIRRORED_REFLECTION_FACTOR 0.275f
 #define ADD_POND_RIPPLE_FACTOR 0.75f
-// Shared by ripple rings and the sparse splashback impact subset.
+// Scale and timing of the surface ripple rings.
 #define RAIN_RIPPLE_SCALE 1.125
 #define RAIN_RIPPLE_SPEED 1.5
 
@@ -584,10 +584,9 @@ vec4 paintRainSky(vec2 rotatedUV)
 	}
 }
 
-const float SPLASH_END = 1800.0;
-
 // RAIN_LIGHT_GLITTER
 // SURFACE_WATER
+// RAIN_SPLASHBACK
 // Terrain water is composited by the existing rain pass from deferred ground
 // position/normal. No landscape geometry, map texture writes or extra draw pass.
 vec4 GetTerrainRainWater(vec3 p, vec3 n, float detail) {
@@ -696,16 +695,9 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     target*=1.0-0.65*max(-beadLight,0.0);
     runoffEnergy+=lighting*(0.65*max(beadLight,0.0)+0.45*beadGlint);
 
-    // One world-locked noise sample gives distant splashbacks independent
-    // positions and phases. Let the existing ring and visibility masks clip them.
-    float distant = smoothstep(1200.0, SPLASH_END, rainAltitude)
-                  * (1.0 - smoothstep(3200.0, 4600.0, rainAltitude));
-    if (distant > 0.0 && rainPercent > 0.001) {
-        vec2 seed = textureLod(noisetex, pixelPos.xz / (256.0 * 3.0), 0.0).rg;
-        float phase = abs(fract(time * 0.9 + seed.g) - 0.5);
-        float flash = smoothstep(0.66, 0.93, seed.r) * (1.0 - smoothstep(0.02, 0.19, phase));
-        runoffEnergy += lighting * (0.32 * flash * distant * ringWetness * puddle * rainPercent);
-    }
+    // Share the puddle rings' surface mask, lighting and depth visibility.
+    float flash = rainSplashback(pixelPos.xz);
+    runoffEnergy += lighting * (0.32 * flash * ringWetness * puddle * rainPercent);
     vec4 flatWater=vec4(max(target,vec3(0)),coverage*0.65);
     if(NormalIsOnUnit) return flatWater;
     // Complementary slope masks preserve flat-ground impacts and the existing
@@ -854,7 +846,6 @@ vec4 drawRainInSpainOnPlane( vec2 rotatedUV, float rainspeed, out float coverage
 
 
 // WORLD_RAIN
-// RAIN_SPLASHBACK
 
 vec4 composeRainEffects(vec3 background, vec4 surfaceFX, vec4 rain, vec4 splash,
                         vec3 runoff) {
@@ -930,12 +921,12 @@ void main(void)
     // Keep derivatives in uniform control flow, including shoreline quads.
     if(NormalIsSky) vertexNormal=vec3(0.5,1.0,0.5);
     vec4 surfaceFX=GetGroundReflectionRipples(surfacePos);
-    float surfaceVisibility=NormalIsSky ? 0.0
+    float visibility=NormalIsSky ? 0.0
         : rainSurfaceVisibility(surfacePos,worldPos,surfaceDepth,depthAtPixel.r);
     // Fade the finished terrain contribution, after its relief derivatives.
     // Alpha, additive glints, foam and the diagnostic mask must agree; fading
     // only alpha leaves bright traces across the engine's shore-wave band.
-    surfaceVisibility*=NormalIsOnGround ? terrainShoreFade(surfacePos.y) : 1.0;
+    float surfaceVisibility=visibility*(NormalIsOnGround ? terrainShoreFade(surfacePos.y) : 1.0);
     surfaceFX.a*=surfaceVisibility;
     runoffEnergy*=surfaceVisibility;
     runoffCoverage*=surfaceVisibility;
@@ -949,14 +940,9 @@ void main(void)
         vec4 distantRain=drawDistantRain(rayDir,sceneDistance);
         float rainAlpha=1.0-(1.0-rain.a)*(1.0-distantRain.a);
         rain=vec4((rain.rgb*rain.a+distantRain.rgb*distantRain.a)/max(rainAlpha,0.00001),rainAlpha);
-        // A uniform branch skips both impact searches across the whole view.
-        if (rainAltitude < SPLASH_END) {
-            splash = drawRainSplashback(worldPos, vertexNormal, rayDir, sceneDistance, NormalIsSky);
-            vec4 runoffSpray=drawRunoffSpray(surfacePos,vertexNormal,rayDir,sceneDistance,NormalIsOnGround);
-            if(rainIsolation>2.5) runoffSpray=NONE;
-            float combinedSplashAlpha=1.0-(1.0-splash.a)*(1.0-runoffSpray.a);
-            splash=vec4((splash.rgb*splash.a*(1.0-runoffSpray.a)+runoffSpray.rgb*runoffSpray.a)
-                        /max(combinedSplashAlpha,0.00001),combinedSplashAlpha);
+        if (NormalIsOnGround && visibility > 0.0) {
+            splash = drawRunoffSpray(surfacePos, vertexNormal * 2.0 - 1.0);
+            splash.a *= visibility;
         }
     }
     if (rainDetailDebug > 2.5) {

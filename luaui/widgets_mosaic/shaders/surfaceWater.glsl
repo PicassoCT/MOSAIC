@@ -133,7 +133,7 @@ float terrainImpactCue(vec3 p,vec3 n) {
     return smoothstep(0.18,0.5,length(n.xz))
         *smoothstep(0.0,1.5,p.y)*(1.0-smoothstep(2.0,6.0,p.y));
 }
-// Derivative-free query, also safe inside the bounded airborne-spray gather.
+// Only concentrated, aerated flow contributes shoreline flashes.
 float terrainChartSpray(vec2 at) {
     vec4 traits;
     vec3 path=terrainPathInfo(terrainFlowChart(at),traits);
