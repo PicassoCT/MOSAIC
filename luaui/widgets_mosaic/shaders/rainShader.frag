@@ -537,17 +537,29 @@ vec4 rayMarchForReflection(vec3 reflectionPosition, vec3 reflectDir)
     return NONE;
 }
 
-vec4 getReflection(vec3 reflectionPosition)
+vec4 getReflection(vec3 reflectionPosition, vec3 localLight, float detail)
 {
     if(rainIsolation>0.5 && rainIsolation<1.5) return NONE;
     if (!NormalIsWaterPuddle) return NONE;
-    if (getRandomFactor(reflectionPosition.xz / 512.0) >= (NormalIsOnUnit ? rainPercent : terrainWetness)) return NONE;
+    float wetness = NormalIsOnUnit ? rainPercent : terrainWetness;
+    // At city scale the existing radiance field supplies broad pools of colour.
+    // Keep both paths premultiplied so missed rays fade without dark edges.
+    vec4 distant = NONE;
+    if (detail < 1.0) {
+        vec3 tint = localLight + 0.12 * max(skyCol, vec3(0));
+        float peak = max(tint.r, max(tint.g, tint.b));
+        distant = vec4(tint, peak) * (wetness / max(1.0, peak));
+        if (detail <= 0.0) return distant;
+    }
+    if (getRandomFactor(reflectionPosition.xz / 512.0) >= wetness)
+        return distant * (1.0 - detail);
 
     // G-buffer normals are world-space normals encoded as normal * 0.5 + 0.5.
     vec3 normal = normalize(vertexNormal * 2.0 - 1.0);
     vec3 incidentDir = normalize(reflectionPosition - eyePos);
     vec3 reflectDir = normalize(reflect(incidentDir, normal));
-    return rayMarchForReflection(reflectionPosition + normal * 0.25, reflectDir);
+    vec4 hit = rayMarchForReflection(reflectionPosition + normal * 0.25, reflectDir);
+    return mix(distant, hit, detail);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////
@@ -578,7 +590,7 @@ const float SPLASH_END = 1800.0;
 // SURFACE_WATER
 // Terrain water is composited by the existing rain pass from deferred ground
 // position/normal. No landscape geometry, map texture writes or extra draw pass.
-vec4 GetTerrainRainWater(vec3 p, vec3 n) {
+vec4 GetTerrainRainWater(vec3 p, vec3 n, float detail) {
     vec4 water=terrainSurfaceWaterGeometry(p,n);
     runoffCoverage=water.x;
     float pixel=max(length(dFdx(p)),length(dFdy(p)));
@@ -590,7 +602,8 @@ vec4 GetTerrainRainWater(vec3 p, vec3 n) {
     vec3 waterNormal=normalize(n-gradient);
     vec3 scene=texture2D(screentex,uv).rgb;
     vec3 lighting=max(sunCol,vec3(0))*0.4+max(skyCol,vec3(0))*0.6;
-    if(rainLightActive>0.5) lighting+=rainLocalLight(p+n*0.5);
+    vec3 localLight=rainLightActive>0.5 ? rainLocalLight(p+n*0.5) : vec3(0);
+    lighting+=localLight;
     float lightLevel=dot(lighting,vec3(0.2126,0.7152,0.0722));
     lighting*=max(1.0,0.22/max(lightLevel,0.0001));
     lighting/=1.0+max(lightLevel,0.22);
@@ -603,7 +616,7 @@ vec4 GetTerrainRainWater(vec3 p, vec3 n) {
     float fresnel=0.08+0.55*pow(1.0-max(dot(n,toEye),0.0),3.0);
     vec3 target=scene*mix(0.96,0.99,clamp(water.w,0.0,1.0))
         +max(skyCol,vec3(0))*fresnel*0.08;
-    vec4 reflected=getReflection(p);
+    vec4 reflected=getReflection(p,localLight,detail);
     target=mix(target,reflected.rgb/max(reflected.a,0.0001),
         reflected.a*smoothstep(0.05,0.4,water.w)*(0.3+fresnel));
     target*=1.0-0.65*max(-curvedLight,0.0);
@@ -611,7 +624,7 @@ vec4 GetTerrainRainWater(vec3 p, vec3 n) {
     // Foam scatters the available light rather than depending on specular angle.
     vec3 foamLight=max(sunCol,vec3(0))*max(dot(n,lightDirection),0.0)
                   +max(skyCol,vec3(0))*0.7;
-    if(rainLightActive>0.5) foamLight+=rainLocalLight(p+n*0.5)*0.5;
+    foamLight+=localLight*0.5;
     vec3 foamColor=vec3(0.92,0.96,1.0)*(vec3(1.0)-exp(-foamLight*2.0));
     target=mix(target,foamColor,foam*0.85);
     runoffEnergy=lighting*water.x*(0.65*max(curvedLight,0.0)+0.8*glint)*(1.0-foam);
@@ -623,7 +636,9 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     vec3 n = normalize(vertexNormal*2.0-1.0);
     vec2 water = surfaceWaterWeights(n.y);
     // Evaluate the derivative-bearing runoff once, before the flat/roof branch.
-    vec4 slopeWater=GetTerrainRainWater(pixelPos,n);
+    // Keep the expensive ray branch uniform across the screen.
+    float detail = 1.0 - smoothstep(1100.0, 1700.0, rainAltitude);
+    vec4 slopeWater=GetTerrainRainWater(pixelPos,n,detail);
     vec3 slopeEnergy=runoffEnergy;
     float slopeCoverage=runoffCoverage;
     runoffEnergy=vec3(0);
@@ -645,14 +660,15 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
 
     vec3 scene = texture2D(screentex,uv).rgb;
     vec3 lighting = max(sunCol,vec3(0))*0.4 + max(skyCol,vec3(0))*0.6;
-    if (rainLightActive > 0.5) lighting += rainLocalLight(pixelPos+n*0.5);
+    vec3 localLight = rainLightActive > 0.5 ? rainLocalLight(pixelPos+n*0.5) : vec3(0);
+    lighting += localLight;
     // Bound highlights without bleaching blue/orange/neon hue.
     float luminance = dot(lighting,vec3(0.2126,0.7152,0.0722));
     lighting *= max(1.0,0.22/max(luminance,0.0001));
     lighting /= 1.0+max(luminance,0.22);
     vec3 toEye = normalize(eyePos-pixelPos);
     float fresnel = 0.08+0.55*pow(1.0-max(dot(n,toEye),0.0),3.0);
-    vec4 reflected = getReflection(pixelPos);
+    vec4 reflected = getReflection(pixelPos, localLight, detail);
     // Dark wet substrate + patchy reflection replaces the old uniform blue veil.
     vec3 target = scene*mix(0.68,0.86,water.y) + max(skyCol,vec3(0))*fresnel*0.08;
     target = mix(target,reflected.rgb/max(reflected.a,0.0001),
@@ -900,7 +916,7 @@ void main(void)
 
     if (reflectionDebug > 0.5)
     {
-        gl_FragColor = vec4(getReflection(worldPos).rgb, 1.0);
+        gl_FragColor = vec4(getReflection(worldPos, vec3(0), 1.0).rgb, 1.0);
         return;
     }
 
