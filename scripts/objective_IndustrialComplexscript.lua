@@ -348,7 +348,10 @@ truckDepartingSequence = {
     {StartThread,  truckAboveGround },
     {WMove, TruckMove,horizontalAxis, -500, 100 },
     {Turn,  Truck,rotationAxis, math.rad(90), 1.5},
-    {WTurn, TruckRotate3,rotationAxis, math.rad(180), 0.1 },  
+    -- Recoil takes the negative arc for an exact half turn. Two positive
+    -- quarter turns keep the cab pointing along the road after unloading.
+    {WTurn, TruckRotate3,rotationAxis, math.rad(90), 0.1 },
+    {WTurn, TruckRotate3,rotationAxis, math.rad(180), 0.1 },
     {Hide, Truck},
     {Signal, SIG_TRUCK_ABOVE}
 }
