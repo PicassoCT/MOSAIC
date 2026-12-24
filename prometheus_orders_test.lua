@@ -1112,6 +1112,61 @@ do
  assert(not w.has(-names.icon_helionintercept.id,base),'full Helion must stop charging')
 end
 print('PASS: Protagon AI follows safehouse -> military base -> Helion, then stocks capped ninety-second intercepts')
+-- No mobilization bonus or fog access. Two servers and one assembly can
+-- support a first battery before the enemy publicly reveals its launcher.
+local function airspaceWorld()
+    local w=world('protagon')
+    w.rules.material_income_factor=1
+    w.add(10,'protagonsafehouse',1,512,512)
+    w.add(11,'protagonsafehouse',1,3072,3072)
+    w.add(12,'propagandaserver',1,2304,2560)
+    w.add(13,'propagandaserver',1,2304,2048)
+    w.add(14,'protagonassembly',1,2304,3072)
+    w.add(30,'operativeinvestigator',1,3072,3000)
+    w.add(31,'operativeinvestigator',1,2400,3072)
+    w.add(40,'ground_walker_mg',1,3000,3072)
+    w.add(41,'ground_truck_mg',1,3200,3072)
+    w.add(90,'security_truck',2,640,512)
+    return w
+end
+do
+    local w=airspaceWorld()
+    w.tick(7202)
+    local base=1000+names.armybase.id
+    assert(w.has(base,11) and not w.has(base,10),'use protected site over exposed hub during peace')
+    w.orders={};w.tick(7292)
+    assert(not w.has(base),'duplicate military base during long morph')
+    local gate=assert(w.has(-names.checkpoint.id),'build a gated perimeter during conversion')
+    assert(gate.id==30 or gate.id==31)
+    for _,id in ipairs({40,41}) do
+        assert(w.has(50,id) and w.has(50,id).params[1]==0,'missing dedicated Helion guard')
+        assert(w.has(10,id) or w.has(0,id),'guard sent away on a raid')
+    end
+    w.created(11,'armybase',nil,3072,3072);w.orders={};w.tick(7382)
+    assert(w.has(1000+names.helion.id,11),'upgrade before mobilization')
+    w.created(11,'helion',nil,3072,3072);w.orders={};w.tick(7472)
+    assert(w.has(-names.icon_helionintercept.id,11),'stock intercepts in peace')
+    w.units[90].x=3130;w.units[90].z=3120;w.orders={};w.tick(7562)
+    for _,id in ipairs({40,41}) do eq(assert(w.has(20,id),'guard must engage visible intruder').params[1],90) end
+    w.server.gadget:UnitDestroyed(11,names.helion.id,1);w.units[11]=nil;w.orders={};w.tick(7652)
+    for _,id in ipairs({40,41}) do eq(assert(w.has(50,id),'lost site must release guards').params[1],1) end
+    eq(w.server.gadget.commandAudit[1].rejected,0)
+end
+do
+    local w=airspaceWorld()
+    w.units[11]=nil
+    w.tick(7202)
+    assert(not w.has(1000+names.armybase.id),'retain the final recruitment safehouse')
+    local poor=airspaceWorld()
+    poor.metal=9999;poor.tick(7202)
+    assert(not poor.has(1000+names.armybase.id),'respect the real upgrade price')
+    local lead=airspaceWorld()
+    lead.add(81,'house_asian1',0,6000,6000);lead.add(82,'warheadfactory',2,6000,6000)
+    lead.tick(3602)
+    assert(lead.has(1000+names.armybase.id,11),'act early on a visible production lead')
+end
+print('PASS: proactive protected Helion, one morph, guard duty, first shot, site loss, early intel and economic gates')
+
 
 print('PASS Prometheus real orders: both factions, construction/recruitment/morph, scouting/raids/retreat, fog, bounded logs, split pressure, rejection audit, wide codec')
 
