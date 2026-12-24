@@ -126,19 +126,20 @@ uniform float footprint;
 uniform vec3 testView;
 void main(){
     vec2 grid = gl_FragCoord.xy / 64.0;
-    float flash = rainSplashback(grid * 0.87, testView, footprint);
-    gl_FragColor = vec4(flash * 0.5);
+    vec2 flash = rainSplashback(grid * 0.87, testView, footprint);
+    vec3 light = splashLight(flash, vec3(0.65, 0.8, 1.0));
+    gl_FragColor = vec4(flash.x * 0.5, flash.y, light.rb);
 }
 ''')
 use(crown)
 texture(5,(1,.5,.5,1))
 ui(loc(crown,b'noisetex'),5)
 uf(loc(crown,b'rainPercent'),1)
-def impact(view,age=.12,pixel=.01):
+def impact(view,age=.12,pixel=.01,channel=0):
     u3(loc(crown,b'testView'),*view)
     uf(loc(crown,b'time'),(age-.12)/.935)
     uf(loc(crown,b'footprint'),pixel)
-    return render(crown)[::4]
+    return render(crown)[channel::4]
 top=impact((0,1,0))
 def bright_arcs(pixels):
     # Brightest point along each spoke, excluding the mist at the centre.
@@ -154,11 +155,25 @@ def centroid(pixels):
 assert .04 < top[31*64+31] < .35, 'missing or opaque mist'
 assert bright_arcs(top) >= 5, 'crown collapsed into a solid rim'
 assert bright_arcs(impact((0,1,0),pixel=.23)) == 0, 'unresolved droplets still alias'
-assert max(impact((0,1,0),age=.27)) == 0, 'impact failed to clear'
+assert max(impact((0,1,0),age=.27)) == 0, 'droplets failed to clear'
 for direction in (-1,1):
     view=(.8*direction,.6,0)
     early,apex,late=[-direction*centroid(impact(view,t)) for t in (.035,.12,.23)]
     assert apex > max(early,late)+.6 and apex > 1, ('rebound lost its arc',view,early,apex,late)
+
+# Only a softly feathered, ground-fixed rim remains after the rebound.
+def fog(age,view=(0,1,0),pixel=.01):
+    return impact(view,age,pixel,channel=1)
+residue=fog(.30)
+assert residue == fog(.30,(.8,.6,0)) == fog(.30,(-.8,.6,0))
+assert max(fog(.14)) > max(residue) > max(fog(.39)) > 0
+assert max(fog(.47)) == max(fog(.30,pixel=.23)) == 0
+profile=residue[32*64+32:33*64]
+peak=profile.index(max(profile))
+assert 0 == profile[0] < profile[peak-3] < profile[peak] < .3
+assert profile[peak] > profile[peak+3] > profile[-1] == 0
+assert impact((0,1,0),.30,channel=2) == impact((0,1,0),.30,channel=3), 'mist lost neutral tint'
+print('PASS: pale mist surrounds the spray, lingers at the impact and clears at distance')
 texture(5,(1,0,0,0))
 use(splash)
 print('PASS: separated droplets, soft central mist, opposite views of rebound, subpixel blend and fade')
