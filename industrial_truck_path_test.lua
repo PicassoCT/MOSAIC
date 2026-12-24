@@ -140,6 +140,20 @@ local function scenario(scale)
     for _, step in ipairs(env.truckDepartingSequence) do
         if step[1] == env.reset then env.reset(step[2]) end
     end
+    -- TruckMove is on negative X from TruckRotate3. The cab faces -X,
+    -- so a +90 degree steering turn points along the positive orbit.
+    -- Recoil TurnToward chooses the negative arc at an exact half turn.
+    local orbit, steer, distance = 0, 0, 0
+    for _,step in ipairs(env.truckDepartingSequence) do
+        if step[2]==names.Truck and step[3]==env.z_axis then steer=step[4] end
+        if step[2]==names.TruckRotate3 and step[3]==env.z_axis then
+            local delta=(step[4]-orbit+3*math.pi)%(2*math.pi)-math.pi
+            assert(step[1]==env.WTurn and delta*math.sin(steer)>0, "truck reversed along the departure arc")
+            orbit=step[4]
+            distance=distance+delta
+        end
+    end
+    near(distance,math.pi,"departure must finish opposite the ramp")
     local starts, rampTurns = 0, 0
     local function runSequence(sequence, departing)
         for _,step in ipairs(sequence)do
