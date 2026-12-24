@@ -28,6 +28,8 @@ return {
         buildMoney=1500, buildTime=30,
         batchMoney=500, batchMaterial=250, batchTime=30,
         truckIntervalFrames=10*30, maxTrucks=6, truckLifetimeFrames=180*30,
-        truck='truck_western0', payload='truckpayloadrefugee',
+        -- Older open-bed pickups with a rear refugee payload mount.
+        carriers={'truck_arab0','truck_arab1','truck_arab2','truck_arab3','truck_arab4','truck_arab5'},
+        payload='truckpayloadrefugee', destination='antagonsafehouse',
     },
 }

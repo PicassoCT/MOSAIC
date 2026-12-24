@@ -21,7 +21,7 @@ return lowerkeys({armsdealersmuggleroutpost=Building:New{
     customparams={normaltex='unittextures/CheckPoint_normal.dds',
         helptext='Build within '..cfg.borderDistance..' of a map border. Each '..cfg.batchTime..
             '-second batch costs '..cfg.batchMoney..' money and yields '..cfg.batchMaterial..
-            ' material. Refugee trucks leave during production and on completion. Enemy ground military within '..cfg.revealRadius..
+            ' material. Refugee pickups head to your nearest completed Antagon safehouse during production and on completion. Enemy ground military within '..cfg.revealRadius..
             ' reveals this fragile outpost permanently. Four machine guns and one mortar defend it.'},
     weapons={
         {name='heavymachinegun',onlyTargetCategory='GROUND BUILDING'},

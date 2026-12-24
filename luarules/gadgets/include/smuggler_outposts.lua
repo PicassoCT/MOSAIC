@@ -1,11 +1,12 @@
 local M={}
-function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
+function M.New(S,G,Game,defs,names,CMD,policy)
     local api,posts,batches,trucks,paid={},{},{},{},{}
     G.SmugglerTraffic=G.SmugglerTraffic or {}
     trucks=G.SmugglerTraffic
     local cfg=policy.smuggler
     local postDef,productDef=names[cfg.name].id,names[cfg.product].id
-    local truckDef=names[cfg.truck].id
+    local receiverDef=names[cfg.destination].id
+    local getTeamUnitsByDefs=S.GetTeamUnitsByDefs
     local gaia=S.GetGaiaTeamID()
     local function alive(id) return id and S.ValidUnitID(id) and not S.GetUnitIsDead(id) end
     local function ready(id)
@@ -66,29 +67,38 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
         end
     end
     function api.Cloak(id) return not posts[id] or S.GetUnitRulesParam(id,'smuggler_revealed')~=1 end
-    local function destination(x,z)
+    local function receiver(id,team)
+        if not alive(id) or S.GetUnitTeam(id)~=team or S.GetUnitDefID(id)~=receiverDef then return false end
+        local hp,_,_,_,built=S.GetUnitHealth(id)
+        return hp and hp>0 and built==1
+    end
+    local function destination(team,x,z)
         local best,dist
-        for _,id in ipairs(S.GetAllUnits()) do
-            if houseTypes[S.GetUnitDefID(id)] and alive(id) then
+        for _,id in ipairs(getTeamUnitsByDefs(team,receiverDef) or {}) do
+            if receiver(id,team) then
                 local hx,hy,hz=S.GetUnitPosition(id)
-                if hx and not api.AtBorder(hx,hz) then
+                if hx then
                     local d=(x-hx)^2+(z-hz)^2
-                    -- Keep the arrival radius clear of the entire spawn area.
-                    if d>=640^2 and (not dist or d<dist) then best,dist={x=hx,y=hy,z=hz},d end
+                    if not dist or d<dist or (d==dist and id<best.id) then
+                        best,dist={id=id,x=hx,y=hy,z=hz},d
+                    end
                 end
             end
         end
-        return best or {x=Game.mapSizeX/2,y=S.GetGroundHeight(Game.mapSizeX/2,Game.mapSizeZ/2),z=Game.mapSizeZ/2}
+        return best
     end
-    local departureAngles={0,0.6,-0.6,1.2,-1.2}
-    local function departurePoint(px,pz,goal)
+    local arrivalRadius=160
+    local departureAngles={0,0.6,-0.6,1.2,-1.2,1.8,-1.8,2.4,-2.4,math.pi}
+    local function departurePoint(px,pz,goal,truckDef)
         local angle=math.atan2(goal.x-px,goal.z-pz)
         for radius=160,256,48 do
             for _,offset in ipairs(departureAngles) do
                 local x,z=px+math.sin(angle+offset)*radius,pz+math.cos(angle+offset)*radius
                 if x>32 and z>32 and x<Game.mapSizeX-32 and z<Game.mapSizeZ-32 then
                     local y=S.GetGroundHeight(x,z)
-                    if y>=0 and S.TestMoveOrder(truckDef,x,y,z,0,0,0,true,true,false)
+                    -- A nearby safehouse is valid too. Leave room to drive.
+                    if (x-goal.x)^2+(z-goal.z)^2>=(arrivalRadius+80)^2
+                        and y>=0 and S.TestMoveOrder(truckDef,x,y,z,0,0,0,true,true,false)
                         and #(S.GetUnitsInCylinder(x,z,64) or {})==0 then
                         return x,y,z
                     end
@@ -101,11 +111,14 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
         for _,r in pairs(trucks) do if r.post==post then count=count+1 end end
         if count>=cfg.maxTrucks then return end
         local state=posts[post]
-        local goal=state.retryGoal or destination(px,pz)
-        state.retryGoal=goal
-        local x,y,z=departurePoint(px,pz,goal)
+        local team=S.GetUnitTeam(post)
+        local goal=destination(team,px,pz)
+        if not goal then return end
+        local variant=state.variant or (post % #cfg.carriers + 1)
+        local carrier=cfg.carriers[variant]
+        local x,y,z=departurePoint(px,pz,goal,names[carrier].id)
         if not x then return end
-        local id=S.CreateUnit(cfg.truck,x,y,z,0,gaia)
+        local id=S.CreateUnit(carrier,x,y,z,0,gaia)
         if not id then return end
         local payload=S.CreateUnit(cfg.payload,x,y,z,0,gaia)
         local attach=(S.GetUnitPieceMap(id) or {}).attachPoint
@@ -124,9 +137,9 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
         -- without publishing the supplying faction or hidden factory.
         S.SetUnitAlwaysVisible(id,true)
         S.SetUnitAlwaysVisible(payload,true)
-        trucks[id]={post=post,payload=payload,goal=goal,expires=frame+cfg.truckLifetimeFrames}
+        trucks[id]={post=post,team=team,payload=payload,goal=goal,expires=frame+cfg.truckLifetimeFrames}
         S.GiveOrderToUnit(id,CMD.MOVE,{goal.x,goal.y,goal.z},{})
-        state.retryGoal=nil
+        state.variant=variant % #cfg.carriers + 1
         return true
     end
     function api.Remove(id)
@@ -140,7 +153,7 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
     end
     function api.Capture(id)
         local post=posts[id]
-        if post then post.pending,post.retryGoal=0,nil end
+        if post then post.pending=0 end
         for batch,record in pairs(batches) do
             if record.post==id or batch==id then batches[batch]=nil;paid[batch]=true end
         end
@@ -189,11 +202,22 @@ function M.New(S,G,Game,defs,names,CMD,policy,houseTypes)
             if not alive(id) or S.GetUnitTeam(id)~=gaia then trucks[id]=nil
             else
                 local x,_,z=S.GetUnitPosition(id)
-                if frame>=r.expires or (x-r.goal.x)^2+(z-r.goal.z)^2<160^2 then
+                -- Keep the original customer even if the outpost changes hands.
+                -- A lost receiver never counts as delivery to the new owner.
+                local rerouted=false
+                if r.goal and not receiver(r.goal.id,r.team) then
+                    r.goal=nil
+                    S.GiveOrderToUnit(id,CMD.STOP,{},{})
+                    rerouted=true
+                end
+                if not r.goal and r.team and (rerouted or frame%90==0) then
+                    r.goal=destination(r.team,x,z)
+                end
+                if frame>=r.expires or (r.goal and (x-r.goal.x)^2+(z-r.goal.z)^2<arrivalRadius^2) then
                     trucks[id]=nil
                     if alive(r.payload) and S.GetUnitTransporter(r.payload)==id then S.DestroyUnit(r.payload,false,true) end
                     S.DestroyUnit(id,false,true)
-                elseif frame%90==0 then S.GiveOrderToUnit(id,CMD.MOVE,{r.goal.x,r.goal.y,r.goal.z},{}) end
+                elseif r.goal and (rerouted or frame%90==0) then S.GiveOrderToUnit(id,CMD.MOVE,{r.goal.x,r.goal.y,r.goal.z},{}) end
             end
         end
     end

@@ -3,13 +3,11 @@ function gadget:GetInfo()
         author='MOSAIC contributors',license='GPL3',layer=7,enabled=true}
 end
 if not gadgetHandler:IsSyncedCode() then return end
-VFS.Include('scripts/lib_UnitScript.lua')
-VFS.Include('scripts/lib_mosaic.lua')
 local policy=VFS.Include('luarules/configs/material_economy.lua')
 local smuggling
 function gadget:Initialize()
     smuggling=VFS.Include('luarules/gadgets/include/smuggler_outposts.lua').New(
-        Spring,GG,Game,UnitDefs,UnitDefNames,CMD,policy,getHouseTypeTable(UnitDefs,getGameConfig().game.culture))
+        Spring,GG,Game,UnitDefs,UnitDefNames,CMD,policy)
     for _,id in ipairs(Spring.GetAllUnits()) do
         smuggling.Track(id,Spring.GetUnitDefID(id),Spring.GetUnitTeam(id))
     end
