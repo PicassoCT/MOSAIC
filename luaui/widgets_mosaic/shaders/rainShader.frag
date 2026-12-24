@@ -460,8 +460,30 @@ vec4 GetShrinkWrappedSheen(vec3 pixelWorldPos)
 }
 
  
-// Bounded screen-space reflection tracing. All distances below are world/view units.
+// RAIN_QUALITY_PRESET
+#ifndef RAIN_QUALITY
+#define RAIN_QUALITY 2
+#endif
+
+// Keep the full-resolution scene and depth inputs at every quality level.
+// Increase the search budget and the distance over which detail survives.
+#if RAIN_QUALITY == 5
+const int REFLECTION_STEPS = 48;
+const vec2 REFLECTION_ZOOM = vec2(1100.0, 2500.0);
+const vec2 REFLECTION_PIXEL = vec2(1.35, 3.0);
+#elif RAIN_QUALITY == 4
+const int REFLECTION_STEPS = 40;
+const vec2 REFLECTION_ZOOM = vec2(900.0, 2200.0);
+const vec2 REFLECTION_PIXEL = vec2(1.15, 2.65);
+#elif RAIN_QUALITY == 3
 const int REFLECTION_STEPS = 32;
+const vec2 REFLECTION_ZOOM = vec2(750.0, 1950.0);
+const vec2 REFLECTION_PIXEL = vec2(0.95, 2.3);
+#else
+const int REFLECTION_STEPS = 32;
+const vec2 REFLECTION_ZOOM = vec2(600.0, 1700.0);
+const vec2 REFLECTION_PIXEL = vec2(0.75, 2.0);
+#endif
 const int REFLECTION_REFINE_STEPS = 6;
 const float REFLECTION_DISTANCE = 1024.0;
 const float REFLECTION_THICKNESS = 3.0;
@@ -489,11 +511,15 @@ bool reflectionDepthDelta(vec3 position, out vec2 screenUV, out float delta)
 }
 
 float reflectionDetail(float pixel) {
+#if RAIN_QUALITY == 1
+    return 0.0;
+#else
     // At a shallow viewing angle the far end of a street can already be
     // under-resolved even though the camera is close to the ground.
-    float zoom = smoothstep(600.0, 1700.0, rainAltitude);
-    float footprint = smoothstep(0.75, 2.0, pixel);
+    float zoom = smoothstep(REFLECTION_ZOOM.x, REFLECTION_ZOOM.y, rainAltitude);
+    float footprint = smoothstep(REFLECTION_PIXEL.x, REFLECTION_PIXEL.y, pixel);
     return 1.0 - max(zoom, footprint);
+#endif
 }
 
 vec4 rayMarchForReflection(vec3 reflectionPosition, vec3 reflectDir, float detail)
@@ -607,6 +633,7 @@ vec4 paintRainSky(vec2 rotatedUV)
 // RAIN_LIGHT_GLITTER
 // SURFACE_WATER
 // RAIN_SPLASHBACK
+// RAIN_AIRBORNE
 // Terrain water is composited by the existing rain pass from deferred ground
 // position/normal. No landscape geometry, map texture writes or extra draw pass.
 vec4 GetTerrainRainWater(vec3 p, vec3 n, float detail, float pixel) {
@@ -967,6 +994,18 @@ void main(void)
             splash = drawRunoffSpray(surfacePos, vertexNormal * 2.0 - 1.0);
             splash.a *= visibility;
         }
+#if RAIN_QUALITY >= 3
+        // Uniform cutoff before the neighbourhood search. The textured
+        // crown, mist and ripples continue through the transition.
+        if (rainAltitude < SPRAY_RANGE.y) {
+            vec4 airborne = drawAirborneSpray(surfacePos, rayDir, sceneDistance);
+            airborne.a *= surfaceVisibility;
+            float behind = splash.a * (1.0 - airborne.a);
+            float alpha = airborne.a + behind;
+            splash = vec4((airborne.rgb * airborne.a + splash.rgb * behind)
+                          / max(alpha, 0.00001), alpha);
+        }
+#endif
     }
     if (rainDetailDebug > 2.5) {
         gl_FragColor = vec4(NormalIsSky ? vec3(0) : vertexNormal,1);

@@ -196,29 +196,15 @@ local function ensureTargets()
     return false
 end
 
-local function init()
-    startTimer = Spring.GetTimer()
-    Spring.Echo("gfx_rain:Initialize")
-
-    --https://www.shadertoy.com/view/wd2GDG inspiration
-    local fragmentShader = VFS.LoadFile(shaderFilePath .. "rainShader.frag") 
-    fragmentShader = fragmentShader:gsub("// RAIN_LIGHT_GLITTER", function()
-        return VFS.LoadFile(shaderFilePath .. "rainLightGlitter.glsl")
-    end, 1)
-    fragmentShader = fragmentShader:gsub("// WORLD_RAIN", function()
-        return VFS.LoadFile(shaderFilePath .. "worldRain.glsl")
-    end, 1)
-    fragmentShader = fragmentShader:gsub("// SURFACE_WATER", function()
-        return VFS.LoadFile(shaderFilePath .. "surfaceWater.glsl")
-    end, 1)
-    fragmentShader = fragmentShader:gsub("// RAIN_SPLASHBACK", function()
-        return VFS.LoadFile(shaderFilePath .. "rainSplashback.glsl")
-    end, 1)
-    local vertexShader = VFS.LoadFile(shaderFilePath .. "rainShader.vert") 
-    --local fragmentShaderAddSource = VFS.LoadFile(shaderFilePath .. "rainShaderReflectionSource.c") 
-	--fragmentShader = string.replace(fragmentShader, "REFLECTIONMARCH", fragmentShaderAddSource)
-    --Spring.Echo("FragmentShader".. fragmentShader)
-    --Spring.Echo("VertexShader".. vertexShader)
+local quality, activeLevel
+local function compileRain(level)
+    if level == activeLevel then return true end
+    local fragmentShader = quality.fragment(level, shaderFilePath)
+    local vertexShader = VFS.LoadFile(shaderFilePath .. "rainShader.vert")
+    if not fragmentShader or not vertexShader then
+        Spring.Echo("Rain shader source unavailable for quality " .. tostring(level))
+        return false
+    end
     local uniformInt = {
         modelDepthTex = modelDepthTexIndex,
         mapDepthTex = mapDepthTexIndex,
@@ -234,7 +220,7 @@ local function init()
         terrainRunoffTex = 14
     }
 
-    rainShader =
+    local candidate =
         glCreateShader(
         {
             fragment = fragmentShader,
@@ -263,15 +249,16 @@ local function init()
         }
     )
 
-    if (rainShader == nil) then
-        Spring.Echo("gfx_rain:Initialize] particle shader compilation failed")
+    if not candidate then
+        Spring.Echo("Rain shader compilation failed for " .. quality.names[level])
         Spring.Echo(glGetShaderLog())
-        widgetHandler:RemoveWidget(widget)
-        return
-    else
-        Spring.Echo("gfx_rain: Shader compiled: ")
+        return false
     end
 
+    -- Only retire the previous program once the replacement has linked.
+    -- Switching quality must not reset the weather clock or the wet ground.
+    if rainShader then glDeleteShader(rainShader) end
+    rainShader, activeLevel = candidate, level
     rainShaderFingerprint = sourceFingerprint(fragmentShader .. vertexShader)
     timePercentLoc                  = glGetUniformLocation(rainShader, "timePercent")
     rainPercentLoc                  = glGetUniformLocation(rainShader, "rainPercent")
@@ -296,7 +283,8 @@ local function init()
     uniformSkyColor                 = glGetUniformLocation(rainShader, 'skyCol')
     uniformSunPos                   = glGetUniformLocation(rainShader, 'sunPos')
     bindRainLighting = VFS.Include("luaui/widgets_mosaic/include/rain_lighting.lua")(rainShader)
-    Spring.Echo("gfx_rain:Initialize ended")
+    Spring.Echo("gfx_rain: Shader compiled: " .. quality.names[level])
+    return true
 end
 
 --------------------------------------------------------------------------------
@@ -396,6 +384,15 @@ local rainCapture = VFS.Include("luaui/widgets_mosaic/include/rain_capture.lua")
     end,
 })
 
+local function setRainQuality(level)
+    if not quality.names[level] or rainCapture.active() then return activeLevel end
+    if level ~= activeLevel and compileRain(level) then
+        targetsFailed = false
+        quality.save(level)
+    end
+    return activeLevel
+end
+
 function widget:Update(dt)  
     if rainCapture.update(dt) then return end
     accumulatedDT = accumulatedDT + dt
@@ -423,6 +420,7 @@ function widget:Update(dt)
 end
 
 function widget:Shutdown()
+    if WG.SetMosaicRainQuality == setRainQuality then WG.SetMosaicRainQuality = nil end
     rainCapture.shutdown()
     if WG.GetMosaicRainIntensity == getRainIntensity then WG.GetMosaicRainIntensity = nil end
     if WG.GetVehicleHeadlightWetness == getRainWetness then WG.GetVehicleHeadlightWetness = nil end
@@ -524,7 +522,17 @@ function widget:Initialize()
     -- Stay loaded on dry maps so Weatherman can override their weather.
     lastFrametime = Spring.GetTimer()
     self:ViewResize()
-    init()
+    startTimer = Spring.GetTimer()
+    quality = VFS.Include("luaui/widgets_mosaic/include/rain_quality.lua")
+    local level = quality.read()
+    if not compileRain(level) then
+        if level == quality.default or not compileRain(quality.default) then
+            widgetHandler:RemoveWidget(self)
+            return
+        end
+        quality.save(quality.default)
+    end
+    WG.SetMosaicRainQuality = setRainQuality
 end
 
 local function cameraIsUnchanged()

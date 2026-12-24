@@ -128,6 +128,7 @@ local windowRect = {0,0,0,0}
 local showOnceMore = false		-- used because of GUI shader delay
 local resettedTonemapDefault = false
 
+local rainQuality = VFS.Include("luaui/widgets_mosaic/include/rain_quality.lua")
 local presetNames = {'lowest','low','medium','high','ultra'}	-- defined so these get listed in the right order
 local presets = {
 	lowest = {
@@ -236,6 +237,11 @@ local presets = {
 		enemyspotter_highlight = true,
 	},
 }
+-- Keep the five built-in tiers in sync. Custom presets save the actual
+-- rain selection, which can differ from the other graphics options.
+for level, name in ipairs(presetNames) do
+    presets[name].rainquality = level
+end
 local customPresets = {}
 
 local startScript = VFS.LoadFile("_script.txt")
@@ -1633,11 +1639,11 @@ function applyOptionValue(i, skipRedrawWindow)
 
 	if options[i].widget ~= nil then
 		if options[i].value then
-			if widgetHandler.orderList[options[i].widget] < 0.5 then
+			if (widgetHandler.orderList[options[i].widget] or 0) < 0.5 then
 				widgetHandler:EnableWidget(options[i].widget)
 			end
 		else
-			if widgetHandler.orderList[options[i].widget] > 0 then
+			if (widgetHandler.orderList[options[i].widget] or 0) > 0 then
 				widgetHandler:ToggleWidget(options[i].widget)
 			else
 				widgetHandler:DisableWidget(options[i].widget)
@@ -1649,7 +1655,8 @@ function applyOptionValue(i, skipRedrawWindow)
 		end
 	end
 	assert(options[i])
-	assert(options[i].onchange)
+	-- A plain widget toggle is fully handled above and needs no callback.
+	assert(options[i].widget or options[i].onchange)
 	assert(options[i].value ~= nil)
 	if options[i].onchange then
 		options[i].onchange(i, options[i].value)
@@ -1957,6 +1964,19 @@ function init()
 		 onchange=function(i, value)
 			 Spring.SetConfigInt("MosaicFBO", value and 1 or 0)
 			 Spring.Echo("MOSAIC FBO pipeline will be " .. (value and "on" or "off") .. " after /luaui reload")
+		 end,
+		},
+
+		{id="rainquality", group="gfx", basic=true, name="Rain and wet reflections", type="select",
+		 options=rainQuality.names, value=rainQuality.read(),
+		 description="Lowest uses broad pools of light. Low adds adaptive screen-space reflections and textured splashbacks.\nMedium, High and Ultra add close-up 3D droplets and extend reflection detail further into the distance.",
+		 onload=function(i) options[i].value = rainQuality.read() end,
+		 onchange=function(i, value)
+			 if WG.SetMosaicRainQuality then
+				 options[i].value = WG.SetMosaicRainQuality(value)
+			 else
+				 rainQuality.save(value)
+			 end
 		 end,
 		},
 
