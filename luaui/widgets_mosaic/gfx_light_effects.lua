@@ -10,7 +10,7 @@ local RailgunWakes=VFS.Include('luaui/widgets_mosaic/include/railgun_wakes.lua')
 local MosaicConfig=VFS.Include('scripts/lib_mosaic.lua',
     setmetatable({MOSAIC_CONFIG_ONLY=true},{__index=getfenv and getfenv(1) or _ENV}))
 local sources,lightRenderer,flameRenderer,tracerRenderer,capture,hasEmission,api
-local railgunWakes,railgunRenderer
+local railgunWakes,railgunRenderer,wreckHeat
 local globalLightMult,globalRadiusMult,globalLifeMult=1.3,1.3,.75
 local enableHeatDistortion=true
 local weaponConf={}
@@ -233,6 +233,8 @@ function widget:Initialize()
     flameRenderer,err=VFS.Include('luarules/gadgets/include/smoke_ribbon_renderer.lua')()
     if not flameRenderer then Spring.Echo('Combat FlamePainter unavailable: '..tostring(err)) end
     if flameRenderer then flameRenderer.maxVisible=64 end
+    wreckHeat,err=VFS.Include('luaui/widgets_mosaic/include/wreck_heat_renderer.lua')()
+    if not wreckHeat then Spring.Echo('Wreck heat unavailable: '..tostring(err)) end
     tracerRenderer,err=VFS.Include('luaui/widgets_mosaic/include/combat_tracers.lua')()
     if not tracerRenderer then Spring.Echo('Night tracers unavailable: '..tostring(err)) end
     railgunRenderer,err=VFS.Include('luaui/widgets_mosaic/include/railgun_wake_renderer.lua')()
@@ -333,7 +335,8 @@ end
 function widget:UnitDestroyed(id) if sources then sources:UnitDestroyed(id) end end
 function widget:DrawWorld()
     if sources then
-        local _,flames,tracers=sources:Collect()
+        local _,flames,tracers,firstHotWreck=sources:Collect()
+        if wreckHeat and firstHotWreck then wreckHeat:Draw(flames,firstHotWreck) end
         if flameRenderer then flameRenderer:Draw(flames) end
         if tracerRenderer then tracerRenderer:Draw(tracers,RadianceTime.AtFrame(Spring.GetGameFrame())) end
     end
@@ -348,6 +351,7 @@ function widget:Shutdown()
     if WG.HasCombatLightEmission==hasEmission then WG.HasCombatLightEmission=nil end
     if WG.lighteffects==api then WG.lighteffects=nil end
     if lightRenderer then lightRenderer:Shutdown();lightRenderer=nil end
+    if wreckHeat then wreckHeat:Shutdown();wreckHeat=nil end
     if flameRenderer then flameRenderer:Shutdown();flameRenderer=nil end
     if tracerRenderer then tracerRenderer:Shutdown();tracerRenderer=nil end
     if railgunRenderer then railgunRenderer:Shutdown();railgunRenderer=nil end

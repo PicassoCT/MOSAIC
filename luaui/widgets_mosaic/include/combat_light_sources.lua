@@ -56,7 +56,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     local aimingLasers = AimLaserGlow.New(Spring,WeaponDefs,UnitDefs)
     self.sfx=Sfx.New(Spring,Game,WeaponDefs,WeaponDefNames)
     local cursor,scanAge=0,1
-    local drawFrame,lights,flames,tracers
+    local drawFrame,lights,flames,tracers,firstHotWreck
     local molotovID=WeaponDefNames and WeaponDefNames.molotow and WeaponDefNames.molotow.id
     local groundHeight=Spring.GetGroundHeight
     local definitions={}
@@ -333,8 +333,8 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     end
     function self:Collect()
         local stamp=Spring.GetDrawFrame()
-        if drawFrame==stamp then return lights,flames,tracers end
-        drawFrame=stamp;lights,flames,tracers={},{},{}
+        if drawFrame==stamp then return lights,flames,tracers,firstHotWreck end
+        drawFrame=stamp;lights,flames,tracers,firstHotWreck={},{},{},nil
         local extraFlames={}
         local cx,cy,cz=Spring.GetCameraPosition()
         local frame=Spring.GetGameFrame()+(Spring.GetFrameTimeOffset() or 0)
@@ -451,6 +451,12 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
                             -- Car-only opt-in: one broad upward column at the
                             -- original anchor. Do not alter its radiance light.
                             local ribbon=light.ribbon
+                            -- Use simulation time, including on late LOS or a UI reload.
+                            local started=Spring.GetUnitRulesParam(id,'mosaic_fire_started')
+                            if scale==1 and started and started<=frame and started<expires then
+                                ribbon.wreckID=id
+                                ribbon.burnAge=(frame-started)/(expires-started)
+                            end
                             ribbon.direction={0,1,0}
                             ribbon.length=90*scale
                             ribbon.width=20*scale
@@ -618,12 +624,15 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
             ribbonCandidates[#ribbonCandidates+1]=r
         end
         table.sort(ribbonCandidates,Sfx.Before)
-        for i=1,math.min(64,#ribbonCandidates) do flames[i]=ribbonCandidates[i].ribbon end
+        for i=1,math.min(64,#ribbonCandidates) do
+            flames[i]=ribbonCandidates[i].ribbon
+            if flames[i].wreckID and not firstHotWreck then firstHotWreck=i end
+        end
         self.sfx.stats.missiles=missileCount
         self.sfx.stats.lights=#lights
         self.sfx.stats.ribbons=#flames
         self.sfx.stats.tracers=#tracers
-        return lights,flames,tracers
+        return lights,flames,tracers,firstHotWreck
     end
     -- On-demand diagnostics; no extra per-frame LOS or piece queries.
     -- Read the shot stamp even after the brief flash has expired, so a user can

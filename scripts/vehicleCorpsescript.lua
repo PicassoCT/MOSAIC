@@ -44,8 +44,10 @@ function onFire(times, endtimes)
     -- Car wrecks opt into one broad upward FlamePainter flame. Tank wrecks and
     -- shared CEG definitions retain their existing appearance.
     Spring.SetUnitRulesParam(unitID, "mosaic_fire_broad", 1, {inlos=true})
+    local started = Spring.GetGameFrame()
+    Spring.SetUnitRulesParam(unitID, "mosaic_fire_started", started, {inlos=true})
     Spring.SetUnitRulesParam(unitID, "mosaic_fire_until",
-        Spring.GetGameFrame() + math.ceil(burningSteps * 200 * (Game.gameSpeed or 30) / 1000), {inlos=true})
+        started + math.ceil(burningSteps * 200 * (Game.gameSpeed or 30) / 1000), {inlos=true})
     for i = 1, times, 1 do
         if i < endtimes then
 
