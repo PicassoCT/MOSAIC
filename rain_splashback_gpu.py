@@ -64,9 +64,16 @@ far = at_height(1900)
 assert near != far and near == at_height(225) and far == at_height(650)
 for h,expected in [(35,near),(437.5,at_height(437.5)),(1900,far)]:
     assert 4 < sum(a>.01 for a in expected[3::4]) < 450
-    # Outside deep puddles the wet film still gets 40% of the ripple signal.
-    thin = max(v for v,m in zip(expected[3::4],mask[3::4]) if m==0)
-    assert 0 < thin < max(expected), ('thin film lost splashes or overpowers deep puddles',h,thin)
+    # A single instant can miss every strong impact in the deep puddles.
+    # Compare both masks over a full cycle of even the slowest seed.
+    thin = deep = 0
+    for i in range(32):
+        sf('time',.2+i/24)
+        light=render(splash)[3::4]
+        thin=max(thin,max(v for v,m in zip(light,mask[3::4]) if m==0))
+        deep=max(deep,max(v for v,m in zip(light,mask[3::4]) if m==1))
+    sf('time',.2)
+    assert 0 < thin < deep, ('thin film lost splashes or overpowers deep puddles',h,thin,deep)
     assert at_height(h)==expected
     sf('shift',1); shifted=render(splash); sf('shift',0)
     for y in range(64):
@@ -111,3 +118,47 @@ for altitude in (88,515,1449,1887):
     assert min(energy)>.25*max(energy), ('synchronized dimming',altitude,min(energy),max(energy))
 sf('terrainWetness',1); sf('rainPercent',1); sf('time',.2)
 print('PASS: visible impacts at the report phase and no synchronized dimming over a full pulse cycle')
+
+# Render one centred impact. A uniform seed places the impact at (0.5, 0.5)
+# and starts the clock near the apex, independent of the noise image.
+crown=program(vert,prefix+'''
+uniform float footprint;
+uniform vec3 testView;
+void main(){
+    vec2 grid = gl_FragCoord.xy / 64.0;
+    float flash = rainSplashback(grid * 0.87, testView, footprint);
+    gl_FragColor = vec4(flash * 0.5);
+}
+''')
+use(crown)
+texture(5,(1,.5,.5,1))
+ui(loc(crown,b'noisetex'),5)
+uf(loc(crown,b'rainPercent'),1)
+def impact(view,age=.12,pixel=.01):
+    u3(loc(crown,b'testView'),*view)
+    uf(loc(crown,b'time'),(age-.12)/.935)
+    uf(loc(crown,b'footprint'),pixel)
+    return render(crown)[::4]
+top=impact((0,1,0))
+def bright_arcs(pixels):
+    # Brightest point along each spoke, excluding the mist at the centre.
+    values=[]
+    for i in range(64):
+        theta=2*math.pi*i/64
+        values.append(max(pixels[int(32+r*math.cos(theta))+64*int(32+r*math.sin(theta))]
+                          for r in range(5,16)))
+    return sum(a<.6<=b for a,b in zip(values[-1:]+values[:-1],values))
+def centroid(pixels):
+    return sum((i%64-31.5)*v for i,v in enumerate(pixels))/sum(pixels)
+
+assert .04 < top[31*64+31] < .35, 'missing or opaque mist'
+assert bright_arcs(top) >= 5, 'crown collapsed into a solid rim'
+assert bright_arcs(impact((0,1,0),pixel=.23)) == 0, 'unresolved droplets still alias'
+assert max(impact((0,1,0),age=.27)) == 0, 'impact failed to clear'
+for direction in (-1,1):
+    view=(.8*direction,.6,0)
+    early,apex,late=[-direction*centroid(impact(view,t)) for t in (.035,.12,.23)]
+    assert apex > max(early,late)+.6 and apex > 1, ('rebound lost its arc',view,early,apex,late)
+texture(5,(1,0,0,0))
+use(splash)
+print('PASS: separated droplets, soft central mist, opposite views of rebound, subpixel blend and fade')
