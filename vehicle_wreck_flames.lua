@@ -69,8 +69,12 @@ local function broad(f)
     assert(f.speed==3 and f.strands==4 and f.curl==.28 and f.windInfluence==.18,'upward-column tuning changed')
     assert(f.trailTime==.7 and f.emission[1]==3.5 and f.emission[2]==.35 and f.sourceGlow[4]==.55)
 end
+near(rules.mosaic_fire_started,8.1,'wrong start after explosion sequence')
 frame=10
-local lights,flames=collect()
+local lights,flames,_,hot=collect()
+assert(hot==1 and flames[hot].wreckID==7)
+near(flames[hot].burnAge,(frame-8.1)/18,'wreck must start hot')
+local early=flames[hot].burnAge
 assert(#lights==1 and #flames==1 and reserved==1,'wreck must reserve and collect exactly one flame')
 broad(flames[1]);assert(flames[1].opacity==1)
 assert(lights[1].x==105 and lights[1].y==9 and lights[1].z==100,'radiance anchor changed')
@@ -99,7 +103,7 @@ local cachedLights,cachedFlames=source:Collect()
 assert(cachedLights==lights and cachedFlames==flames,'same draw rebuilt the flame')
 viewX,viewY,viewZ=105,0,100
 local restarted=M.New({});restarted:UnitCreated(7,1)
-local _,restored=collect(restarted);assert(#restored==1,'renderer reload changed flame count');broad(restored[1])
+local _,restored=collect(restarted);near(restored[1].burnAge,early,'reloading restarted heat');assert(#restored==1,'renderer reload changed flame count');broad(restored[1])
 for _,condition in ipairs({'hidden','dead','cloaked','transported'}) do
     visible=condition~='hidden';dead=condition=='dead';cloaked=condition=='cloaked';transported=condition=='transported'
     lights,flames=collect();assert(#lights==0 and #flames==0,condition..' wreck retained fire')
@@ -107,13 +111,18 @@ end
 visible=false;dead=false;cloaked=false;transported=false;full=true
 lights,flames=collect();assert(#flames==1,'full-view spectator lost wreck');broad(flames[1])
 full=false;visible=true
-frame=rules.mosaic_fire_until-7.5;lights,flames=collect()
+frame=rules.mosaic_fire_until-7.5;lights,flames,_,hot=collect()
+assert(hot and flames[hot].burnAge>early and flames[hot].burnAge<1)
+near(flames[hot].burnAge,1-7.5/18,'wrong metal cooling curve')
+assert(select(4,source:Collect())==hot,'cached frame lost the heat batch')
 near(flames[1].opacity,.5,'original end-of-burn fade changed')
-frame=rules.mosaic_fire_until;lights,flames=collect()
+frame=rules.mosaic_fire_until;lights,flames,_,hot=collect()
+assert(not hot,'heat draw after burnout')
 assert(#lights==0 and #flames==0,'broad flame outlived original burn phase')
 frame=10;source:UnitDestroyed(7);lights,flames=collect();assert(#flames==0)
 parameters[8]={mosaic_fire_piece=2,mosaic_fire_until=100}
-source:UnitCreated(8,2);lights,flames=collect()
+source:UnitCreated(8,2);lights,flames,_,hot=collect()
+assert(not hot and not flames[1].wreckID,'tank gained the car shader')
 assert(#lights==1 and #flames==1 and reserved==1,'tank flame count changed')
 assert(flames[1].length==67.5 and flames[1].width==18 and flames[1].speed==2.2,'tank wreck size/speed changed')
 assert(flames[1].curl==.65 and flames[1].windInfluence==.45 and flames[1].strands==3,'tank wreck appearance changed')
@@ -137,3 +146,30 @@ for id=61,200 do parameters[id]=rules;source:UnitCreated(id,1) end
 lights,flames=collect()
 assert(#lights==M.maxLights and #flames==64,'shared light/ribbon budgets changed')
 print('PASS: car-only single broad upward flame, retained smoke/explosion/burn cadence, unchanged radiance, stable seed/view interpolation/cache/reload, visibility/fade/expiry, tank/ground isolation, ignored legacy counts and shared Cinder budget')
+
+-- Execute the GL adapter. Glass, explosion panels and unrelated flame ribbons
+-- must never reappear, and the original renderer owns depth and scene color.
+local draws,deleted,depth,stack=0,0,false,0
+local function noop() end
+GL={ONE=1,LEQUAL=515}
+gl=setmetatable({
+    CreateShader=function(src) assert(src.fragment and src.vertex);return 123 end,
+    GetUniformLocation=function(_,n) return n end,
+    DeleteShader=function(id) assert(id==123);deleted=deleted+1 end,
+    PushAttrib=function() stack=stack+1 end,PopAttrib=function() stack=stack-1 end,
+    DepthTest=function(f) assert(f==GL.LEQUAL);depth=true end,
+    DepthMask=function(f) assert(f==false) end,
+    Texture=function(_,s) assert(s=='%1:0' or s==false);return true end,
+    UnitPiece=function(id,piece)
+        assert(depth and stack==1 and id==7 and piece==12)
+        draws=draws+1
+    end,
+},{__index=function() return noop end})
+Spring.GetUnitPieceMap=function() return {center=12,explo1=1,glass=2} end
+Spring.GetUnitDefID=function(id) assert(id==7);return 1 end
+VFS.LoadFile=function(path) local f=assert(io.open(path));local src=f:read('*a');f:close();return src end
+local renderer=assert(dofile('luaui/widgets_mosaic/include/wreck_heat_renderer.lua')())
+renderer:Draw({{},restored[1],{}},2)
+renderer:Shutdown();renderer:Shutdown()
+assert(draws==1 and stack==0 and deleted==1)
+print('PASS: wreck cooling follows the burn clock through reloads, draws only the body and cleans up')
