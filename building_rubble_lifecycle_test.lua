@@ -187,7 +187,8 @@ local function fixture(rubbleName)
             return id
         end}
     env.Spring=S
-    env.GG.CityAreaState={IsPeaceful=function() return state.peaceful end}
+    env.GG.CityAreaState={IsPeaceful=function() return state.peaceful end,
+        PeacefulFor=function(_,x,z,frames) return state.peaceful and state.frame>=frames end}
     env.VFS={Include=function(path,scope) return loadEnv(path,scope or env) end}
     loadEnv('luarules/gadgets/game_spawnCity.lua',env)
     env.spawnInitialHouses=noop;env.regenerateRoutesTable=noop;env.setHouseStreetNameTooltip=noop
@@ -339,4 +340,15 @@ f.state.failRubble=false;f.tick(15)
 assert(lifecycle.plots[1].unitID and lifecycle.plots[1].rubbleSpawnAttempts==3)
 f.env.GG.GlobalGameState='anarchy';f.state.peaceful=true;f.tick(15)
 assert(lifecycle:GetStatus().plots[1].pauseReason=='anarchy' and lifecycle.plots[1].elapsed==0)
+f.env.GG.GlobalGameState='normal'
+f.tick(15)
+assert(lifecycle:GetStatus().plots[1].pauseReason=='waiting-for-peaceful-day')
+local day=f.env.getGameConfig().game.dayLengthFrames
+f.state.frame=day-30;f.tick(15);assert(lifecycle.plots[1].elapsed==0)
+f.tick(15);assert(lifecycle.plots[1].elapsed==15)
+local duration=lifecycle.plots[1].decayFrames
+assert(duration>=199*day and duration<299*day)
+f.house(61,'house_arab0',false).x=2400;f.S.DestroyUnit(61,false,false)
+assert(lifecycle.plots[2].decayFrames~=duration,'neighbouring plots recover in lockstep')
+f.tick(15);assert(lifecycle.plots[2].elapsed==0,'late loss skipped per-plot quiet day')
 print('PASS: spawn-failure retry, immutable diagnostic snapshots and global/local peace reasons')

@@ -99,6 +99,9 @@ c.stop(true);local before=runs[3];advance(40000);assert(runs[3]==before and not 
 c.start();advance(1000);assert(runs[3]==before+1 and s[4].spin[3],'reveal did not restart native spin')
 s[3].detached=true;c.detach({3});before=runs[3]
 c.stop(true);c.start();advance(40000);assert(runs[3]==before,'detached worker resurrected')
+c.reattach({3});advance(1000);assert(runs[3]==before,'unsupported machinery resumed')
+s[3].detached=nil;c.reattach({3});c.reattach({3});advance(1000)
+assert(runs[3]==before+1,'repaired worker should restart exactly once')
 c.stop(false,true);before=runs[4];c.start();advance(40000);assert(runs[4]==before,'dead building restarted')
 
 -- Persistent failures back off, and a pending retry cannot survive hide/death.

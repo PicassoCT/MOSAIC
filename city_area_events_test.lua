@@ -22,8 +22,18 @@ assert(e.GG.CityAreaState:IsDangerous(5100,4000),'blast radius ignored')
 e.gadget:UnitDamaged(10,1,0,0);e.gadget:UnitDamaged(11,1,0,100);assert(#calls==3)
 e.gadget:UnitDamaged(10,1,0,100);assert(#calls==4)
 e.gadget:UnitDestroyed(10);e.gadget:ProjectileCreated(5,10,1);assert(#calls==5)
+e.GG.GlobalGameState='normal'
 frame=3000;e.gadget:GameFrame(frame);assert(next(e.GG.CityAreaState.cells)==nil)
 print('PASS area event adapter: damage, firing, missed impacts, blast radius, utility filtering, expiry and single storage')
+
+local area=e.GG.CityAreaState
+frame=28800
+assert(area:PeacefulFor(8000,8000,28800) and not area:PeacefulFor(1000,1000,28800))
+frame=28815;assert(area:PeacefulFor(1000,1000,28800))
+e.GG.GlobalGameState='anarchy';e.gadget:GameFrame(frame)
+e.GG.GlobalGameState='normal';frame=frame+28800;e.gadget:GameFrame(frame)
+assert(not area:PeacefulFor(8000,8000,28800))
+frame=frame+1;assert(area:PeacefulFor(8000,8000,28800))
 
 -- Parade tolerance is absolute, decays, and does not weaken ordinary callers.
 do

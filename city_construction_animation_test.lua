@@ -42,12 +42,16 @@ for _=1,5 do if coroutine.status(c)~='dead' then assert(coroutine.resume(c)) end
 assert(shown[1] and shown[2] and shown[3] and coroutine.status(c)=='dead')
 -- Rubble reads exactly the lifecycle progress, with no autonomous deletion.
 execute(section('scripts/gCScrapHeap.lua','function waitForAnEnd()'),env)
-plot.elapsed=15;plot.paused=true
+env.GameConfig.city.rubble.excavationFrames=10
+plot.elapsed=15;plot.paused=false
 c=coroutine.create(env.waitForAnEnd);assert(coroutine.resume(c));assert(coroutine.resume(c))
+assert(#moves==0 and not destroyed and #threads==0,'premature rubble work')
+plot.elapsed=25;plot.paused=true
+assert(coroutine.resume(c));assert(#moves==0 and not excavatorStarted)
+plot.paused=false;assert(coroutine.resume(c))
 assert(moves[#moves]==-45 and not destroyed)
-assert(#threads==1 and threads[1].delay==60000 and not excavatorStarted,
- 'excavator arrival must wait independently of the rubble clock')
-assert(coroutine.resume(c));assert(moves[#moves]==-45 and not destroyed)
+assert(#threads==1 and not excavatorStarted and threads[1].delay==60000)
+assert(coroutine.resume(threads[1].thread));assert(excavatorStarted,'excavator absent from final cleanup')
+assert(coroutine.resume(c));assert(#moves==1 and #threads==1 and not destroyed)
 env.GG.CityRubble[1]=nil;assert(coroutine.resume(c));assert(not destroyed)
-assert(coroutine.resume(threads[1].thread));assert(excavatorStarted)
 print('PASS reconstruction animations: deterministic height sort, peace-gated partial assembly and clock-driven rubble decay')

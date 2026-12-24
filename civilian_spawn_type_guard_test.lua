@@ -91,7 +91,11 @@ local function fixture(culture)
             assert(live[carrier] and live[payload] and piece==4)
             live[payload].transporter=carrier
         end,
-        GetUnitHealth=function() return 100,100 end,
+        GetUnitHealth=function(id)
+            local u=live[id] or {}
+            return u.hp or 100,u.maxHP or 100,0,0,u.built or 1
+        end,
+        SetUnitHealth=function(id,value) live[id].hp=value.health end,
         GiveOrderToUnit=function(id,command,params,options)
             env._orders[#env._orders+1]={id,command,params,options}
         end,
@@ -101,6 +105,8 @@ local function fixture(culture)
         DestroyUnit=function(id) env._destroyed[id]=true; live[id]=nil end,
         RequestPath=function() return {} end,
         GetUnitRulesParam=function(id,key)
+            if key=='vehicle_profile' and live[id] then return live[id].profile end
+            if key=='raid_interior_hidden' and live[id] then return live[id].hidden end
             if id==102 and key=='city_street_name' then return 'Market Street' end
         end,
         UnitScript={GetScriptEnv=function() end},
@@ -141,6 +147,64 @@ local function fixture(culture)
     loadEnv((arg and arg[1]) or 'luarules/gadgets/game_civilians.lua',env)
     env.gadget:Initialize()
     return env, names, mobileNames, live, created, visible, pools, neutral
+end
+
+-- Use the real activity classifier and travel-arrival path, including
+-- profile overrides, destination identity, local quiet time and daily cap.
+do
+    local e,names,_,live=fixture('arabic')
+    local g=e.GG
+    local day=e.getGameConfig().game.dayLengthFrames
+    g.GlobalGameState='normal'
+    g.CityAreaState=dofile('luarules/gadgets/include/city_area_state.lua')(
+        dofile('luarules/configs/city_area.lua'),8192,8192,e.Spring.GetGameFrame)
+    local h=live[100]
+    h.hp,h.maxHP=3240,3500
+    local calls=0
+    e.Spring.UnitScript.GetScriptEnv=function(id)
+        if id==100 then return {BuildingBlockRepaired=function(old,new,maximum)
+            assert(old==h.hp and new==math.min(3500,old+100) and maximum==3500)
+            calls=calls+1
+            return true
+        end} end
+    end
+    e.Spring.UnitScript.CallAsUnit=function(_,fn,...) return fn(...) end
+    for id=10,11 do
+        live[id]={def=names.truck_arab6.id,x=210,z=220,team=0,profile='rigid'}
+        e.gadget:UnitCreated(id,live[id].def,0)
+    end
+    local function arrive(frame,id,dest,refugee)
+        e._setFrame(frame)
+        e.travelInPeaceTimes(1,frame,{unitID=id,isTruck=true,goalIndex=1,boolRefugee=refugee,
+            goalList={{x=210,y=0,z=220,trafficDestination=dest}}},0,id)
+    end
+    arrive(day-1,10,100)
+    live[10].profile='bus';arrive(day,10,100);live[10].profile='heavy'
+    arrive(day,10,nil);arrive(day,10,100,true)
+    g.DisguiseCivilianFor={[10]=99};arrive(day,10,100);g.DisguiseCivilianFor=nil
+    g.GlobalGameState='anarchy';arrive(day,10,100);g.GlobalGameState='normal'
+    h.built=0.5;arrive(day,10,100);h.built=1
+    h.hidden=1;arrive(day,10,100);h.hidden=0
+    h.team=1;arrive(day,10,100);h.team=0
+    assert(calls==0 and h.hp==3240)
+    arrive(day,10,100);arrive(day,11,100);arrive(2*day-1,11,100)
+    assert(h.hp==3340 and calls==1)
+    arrive(2*day,11,100);assert(h.hp==3440 and calls==2)
+    e._setFrame(3*day-1);g.CityAreaState:ReportIncident(h.x,h.z,0)
+    e._setFrame(3*day+3000);g.CityAreaState:Update()
+    arrive(4*day-2,10,100);assert(h.hp==3440)
+    arrive(4*day-1,10,100);arrive(6*day,10,100)
+    assert(h.hp==3500 and calls==3)
+
+    -- Even an uninterrupted stream of freight takes 35 days from 1 HP.
+    h.hp=1; calls=0
+    g.CityAreaState:ReportIncident(h.x,h.z,40)
+    for halfDay=1,70 do
+        arrive(6*day+halfDay*day/2,10,100)
+        assert(calls==math.floor(halfDay/2))
+        assert(h.hp==math.min(3500,1+calls*100))
+    end
+    assert(calls==35 and h.hp==3500)
 end
 
 local checked=0

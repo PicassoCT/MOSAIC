@@ -164,6 +164,14 @@ local function scenario(laterConstruction, selected, clockSelected)
             assert(not w.active or coroutine.status(w.co)=='dead',
                 'animation worker survived permanent detachment')
         end
+        detached[turn],detached[move]=nil,nil
+        local count=#workers
+        env.OnBuildingPiecesRestored({turn,move,hiddenTurn})
+        assert(#workers==count+2,'restarted workers outside the repaired selection')
+        first=#events+1;advance(3000)
+        local restored={}
+        for i=first,#events do restored[events[i].p]=true end
+        assert(restored[turn] and restored[move] and not restored[wind])
     end
 end
 

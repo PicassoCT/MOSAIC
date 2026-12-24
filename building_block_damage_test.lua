@@ -164,6 +164,39 @@ local function fixture(columnCount, floorCount, scale, id, baseHeight, ruinCount
     }
 end
 
+-- Deliveries restore the authored structure in whole sections, from the
+-- supports upward. Fractional progress should never trigger a cache rebuild.
+do
+    local h=fixture(2,3,1,42,0,1)
+    local e=h.env
+    local sign
+    e.moveCtrlHologramToUnitPiece=function(...) sign={...} end
+    e.StartThread=function(fn,...) fn(...) end
+    h.childUnits[77]=true
+    e.RegisterBuildingPieceAttachment(1002,77,'sign',90,8)
+    h.hit(400,2);h.tick(6);h.tick(12)
+    assert(not e.BuildingBlockRepaired(600,700,1000),'repaired a falling section')
+    h.tick(18);h.tick(600)
+    assert(not h.childUnits[77] and h.visible[2001] and h.rules.building_detached_blocks==2)
+    local dirty=h.dirty()
+    assert(e.BuildingBlockRepaired(600,700,1000) and h.dirty()==dirty)
+    assert(e.BuildingBlockRepaired(700,800,1000) and h.dirty()==dirty+1)
+    assert(h.positions[2][2]==10 and h.windows[2] and not h.windows[3] and not h.roofs[1])
+    assert(e.GetBuildingShadowColumns().columns[1][1]==2 and not sign and not h.visible[2001])
+    assert(h.rules.building_detached_blocks==1 and e.IsBuildingPieceDetached(3))
+    assert(e.BuildingBlockRepaired(800,900,1000) and h.dirty()==dirty+1)
+    assert(e.BuildingBlockRepaired(900,1000,1000) and h.dirty()==dirty+2)
+    assert(h.roofs[1]==3 and h.roofs.decor==1002 and #h.shown==8 and h.windows[1001])
+    assert(not h.visible[1003] and h.visible[1002] and h.positions[1002][2]==22)
+    assert(sign[1]==42 and sign[2]=='sign' and sign[3]==1002 and sign[4]==90 and sign[5]==8)
+    assert(h.rules.building_detached_blocks==0 and h.rules.building_remnant_blocks==0)
+    assert(e.GetBuildingShadowColumns().columns[1][1]==3)
+    h.health(1000);h.hit(400,2);h.tick(606);h.tick(612);h.tick(618)
+    assert(h.visible[2001] and h.rules.building_detached_blocks==2 and #h.shown==4)
+    assert(e.BuildingBlockRepaired(600,1000,1000) and #h.shown==8)
+    assert(h.dirty()==dirty+5,'multiple restored floors should publish only once')
+end
+
 -- Exactly 80% HP remains intact; threshold-crossing damage is clipped to its
 -- below-80% portion. Small impacts accumulate across updates on the same block.
 local a=fixture()

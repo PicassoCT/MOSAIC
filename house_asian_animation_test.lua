@@ -9,6 +9,31 @@ local function section(a,b)
     local first=assert(source:find(a,1,true))
     return source:sub(first,assert(source:find(b,first+#a,true))-1)
 end
+-- A section damaged in daylight can return many nights later. The other
+-- roof in the same model must stay untouched.
+do
+    local visible={[1]=true,[4]=true}
+    local dark=true
+    local e=setmetatable({
+        dayNightPieceNames={RoofDay='RoofNight',OtherDay='OtherNight'},
+        pieceNr_pieceName={'RoofDay','RoofNight','Lamp','OtherDay','OtherNight'},
+        pieceName_pieceNr={RoofNight=2,OtherNight=5},hideDuringDayPieces={3},
+        houseAnimations={reattach=function()end},getDayTime=function()return 22 end,
+        atNight=function()return dark end,
+        Show=function(p)visible[p]=true end,Hide=function(p)visible[p]=nil end,
+        IsBuildingPieceVisible=function(p)return visible[p]end,
+        SetRadiancePlaceables=function(parts,on)
+            assert(on)
+            for _,p in ipairs(parts) do assert(visible[p] and p<4) end
+        end,
+    },{__index=_G})
+    compile(section('function OnBuildingPiecesRestored','function rainAndFaultyPieces'),e)()
+    e.OnBuildingPiecesRestored({1,2,3})
+    assert(not visible[1] and visible[2] and visible[3] and visible[4] and not visible[5])
+    dark=false;e.OnBuildingPiecesRestored({1,2,3})
+    assert(visible[1] and not visible[2] and not visible[3] and visible[4] and not visible[5])
+end
+
 local function scenario(reconstruction, invisibleCrane)
     local rules, shadowUpdates={},0
     local names, states, children, groups, selected, events={}, {}, {}, {}, {}, {}
