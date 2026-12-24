@@ -1,6 +1,28 @@
 -- Bounded, client-side combat effects. Expiry never depends on a renderer.
 local M = {maxTransient=128, maxFires=128, maxProjectiles=64, maxLights=96}
 local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
+-- Reuse the tank's one budgeted flame and light. The jet peaks at about
+-- three turret lengths (Turret1 is 72 units long), with a narrow hot core.
+local function tankCookoff(light,id,frame)
+    local finish=Spring.GetUnitRulesParam(id,'mosaic_fire_cookoff_until')
+    if not finish or frame>=finish then return end
+    local start=Spring.GetUnitRulesParam(id,'mosaic_fire_started')
+    if not start or frame<start or finish<=start then return end
+    local t=(frame-start)/(finish-start)
+    local pressure=math.min(t/.12,(1-t)/.75,1)
+    pressure=pressure*pressure*(3-2*pressure)
+    local ribbon=light.ribbon
+    ribbon.length=ribbon.length+148*pressure
+    ribbon.width=ribbon.width-5*pressure
+    ribbon.curl=ribbon.curl-.5*pressure
+    ribbon.windInfluence=ribbon.windInfluence-.4*pressure
+    ribbon.emission[1]=ribbon.emission[1]+2*pressure
+    ribbon.colorStart[2]=ribbon.colorStart[2]+.24*pressure
+    ribbon.colorStart[3]=ribbon.colorStart[3]+.45*pressure
+    ribbon.sourceGlow[4]=ribbon.sourceGlow[4]+.35*pressure
+    light.strength=light.strength*(1+1.25*pressure)
+end
+
 -- Railgun light is spent during discharge; the detached wake owns its longer
 -- visual lifetime. These sources reuse the existing combat radiance captures.
 local railgunColor={.32,.82,1}
@@ -447,7 +469,9 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
                         local vx,vy,vz=Spring.GetUnitViewPosition(id)
                         if ux and vx then x,y,z=x+vx-ux,y+vy-uy,z+vz-uz end
                         local light=fire(x,y+4,z,scale,id,clamp((expires-frame)/15,0,1),scale>1 and Sfx.HIGH or Sfx.LOW)
-                        if light and Spring.GetUnitRulesParam(id,'mosaic_fire_broad')==1 then
+                        if light and scale>1 then
+                            tankCookoff(light,id,frame)
+                        elseif light and Spring.GetUnitRulesParam(id,'mosaic_fire_broad')==1 then
                             -- Car-only opt-in: one broad upward column at the
                             -- original anchor. Do not alter its radiance light.
                             local ribbon=light.ribbon

@@ -1,5 +1,5 @@
 function gadget:GetInfo()
-    return {name="LUPS advertising panels", desc="Close-up glow on signs, lights, objectives and standalone icons",
+    return {name="LUPS advertising panels", desc="Close-up glow on signs, lights, objectives, standalone icons and hot tank wrecks",
         author="MOSAIC contributors", license="GPL3", layer=1001, enabled=true}
 end
 if gadgetHandler:IsSyncedCode() then return false end
@@ -13,6 +13,8 @@ local spValidUnitID = Spring.ValidUnitID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spIsUnitInView = Spring.IsUnitInView
 local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitNoDraw = Spring.GetUnitNoDraw
+local spGetUnitTransporter = Spring.GetUnitTransporter
 local cloudConfig
 
 local function polePanels(id)
@@ -135,6 +137,7 @@ for name, pieces in pairs(standaloneIcons) do
         }
     end
 end
+local waitingForFire = {}
 local pending, effects = {}, {}
 local lups, fullView
 
@@ -241,7 +244,59 @@ local function attachPanels(id, artwork, profile)
     return handles
 end
 
+local hotSteel = {1, 0.21, 0.035}
+local function attachTank(id, _, profile)
+    local frame = spGetGameFrame()
+    local expires = spGetUnitRulesParam(id, "mosaic_fire_until")
+    if not expires then
+        -- The tank script sleeps through three explosions before publishing.
+        -- Underwater wrecks never ignite. Stop waiting after one second.
+        local deadline = waitingForFire[id] or frame + Game.gameSpeed
+        if frame < deadline then
+            waitingForFire[id] = deadline
+            return
+        end
+    end
+    waitingForFire[id] = nil
+    if not expires or expires <= frame then return {} end
+    local start = spGetUnitRulesParam(id, "mosaic_fire_cookoff_until")
+    if not start or start >= expires then return {} end
+    if not profile.lit then
+        local map = spGetUnitPieceMap(id)
+        if not map then return end
+        local lit = {}
+        for name, strength in pairs(profile.steel) do
+            if map[name] then lit[map[name]] = strength end
+        end
+        profile.lit = lit
+    end
+    local duration = expires - start
+    local rise = math.min(Game.gameSpeed * 0.25, duration * 0.2)
+    local heat
+    local function burningPieces(unit)
+        local age = spGetGameFrame() - start
+        if age <= 0 or age >= duration or spGetUnitNoDraw(unit)
+            or spGetUnitIsCloaked(unit) or spGetUnitTransporter(unit) then return end
+        heat = math.min(1, age / rise) * (1 - age / duration)
+        return profile.lit
+    end
+    local function steelStyle(_, strength) return strength * heat, hotSteel end
+    local handles = {}
+    add(handles, {
+        unit=id, colormap={{1,1,1,1}}, life=expires-frame, repeatEffect=false,
+        pieceSetSource=burningPieces, pieceStyle=steelStyle,
+    })
+    return handles
+end
+
+if UnitDefNames.tankcorpse then
+    profiles[UnitDefNames.tankcorpse.id] = {
+        create=attachTank, steel={Turret1=0.41, Body1=0.19, Cannon1=0.12},
+    }
+end
+
 local function remove(id)
+    waitingForFire[id] = nil
     pending[id] = nil
     if not effects[id] then return end
     for _,fx in ipairs(effects[id]) do lups.RemoveParticles(fx) end
@@ -283,10 +338,10 @@ function gadget:Update()
     if not next(pending) or not lups or not lups.HasParticleClass("UnitPieceLight") then return end
     for id,defID in pairs(pending) do
         if not spValidUnitID(id) then
-            pending[id] = nil
+            remove(id)
         else
             local profile = profiles[defID]
-            local create = profile.icon and attachIcon or profile.pieces and attachObjective or attachPanels
+            local create = profile.create or (profile.icon and attachIcon) or (profile.pieces and attachObjective) or attachPanels
             local handles = create(id, "%"..defID..":0", profile)
             if handles then effects[id], pending[id] = handles, nil end
         end

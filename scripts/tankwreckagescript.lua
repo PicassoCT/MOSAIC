@@ -40,12 +40,18 @@ function onFire(times, endtimes)
         EmitSfx(emitfire, 1024)
         Sleep(90)
     end
-    x, y, z = Spring.GetUnitPiecePosDir(unitID, emitfire)
-    -- One LOS-limited publication; rendering follows the animated emitter locally.
+    -- One simulation clock for the pressure jet, hot steel and ordinary
+    -- fire. Even a short burn leaves time for the jet to settle.
     local burningSteps = math.min(times, math.max(0, endtimes - 1))
-    Spring.SetUnitRulesParam(unitID, "mosaic_fire_piece", emitfire, {inlos=true})
-    Spring.SetUnitRulesParam(unitID, "mosaic_fire_until",
-        Spring.GetGameFrame() + math.ceil(burningSteps * 200 * (Game.gameSpeed or 30) / 1000), {inlos=true})
+    local fps = Game.gameSpeed or 30
+    local started = Spring.GetGameFrame()
+    local duration = math.ceil(burningSteps * 200 * fps / 1000)
+    local jetFrames = math.min(math.ceil(1.2 * fps), math.ceil(duration / 3))
+    local inLos = {inlos=true}
+    Spring.SetUnitRulesParam(unitID, "mosaic_fire_piece", emitfire, inLos)
+    Spring.SetUnitRulesParam(unitID, "mosaic_fire_started", started, inLos)
+    Spring.SetUnitRulesParam(unitID, "mosaic_fire_cookoff_until", started + jetFrames, inLos)
+    Spring.SetUnitRulesParam(unitID, "mosaic_fire_until", started + duration, inLos)
     for i = 1, times, 1 do
         if i < endtimes then
 
