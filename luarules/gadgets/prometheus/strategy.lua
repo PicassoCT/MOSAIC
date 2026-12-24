@@ -77,6 +77,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local home={x=Game.mapSizeX/2,z=Game.mapSizeZ/2}
     local economicNames={[safe]=true,propagandaserver=true,[assembly]=true,[materialPolicy.smuggler.name]=true}
     economicNames[ew.producer]=true
+    if side=='protagon' then
+        economicNames[helionPolicy.morphFrom]=true
+        economicNames[helionPolicy.name]=true
+    end
     for name in pairs(objectivePolicy.infrastructure) do economicNames[name]=true end
     local specialistNames={[operative]=true,operativeasset=true,civilianagent=true,air_copter_scoutlett=true}
     specialistNames[objectivePolicy.transport]=true
@@ -603,26 +607,67 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if batches>0 then return 'batches ordered '..batches end
         return status
     end
+    -- The base alone takes seven minutes. Start while still at peace and
+    -- keep the commitment if a production lead drops out of sight.
+    local airspaceCommitted=false
     local function wantsAirspaceDefense()
-        return side=='protagon' and UnitDefNames[helionPolicy.name]
-            and (spGetTeamRulesParam(teamID,'material_income_factor') or 1)>1
-            and count('propagandaserver')>0 and count(helionPolicy.name)==0
+        if side~='protagon' or not UnitDefNames[helionPolicy.name] then return false end
+        if count('propagandaserver')==0 and count(helionPolicy.morphFrom)==0 then return false end
+        airspaceCommitted=airspaceCommitted or count(helionPolicy.morphFrom)>0 or count(helionPolicy.name)>0
+            or (spGetTeamRulesParam(teamID,'material_income_factor') or 1)>1
+            or (count('propagandaserver')>=objectivePolicy.minimumServers and count(assembly)>0
+                and (frame>=objectivePolicy.airspaceFrames or diagnostics.productionLeads>0))
+        return airspaceCommitted and count(helionPolicy.name)==0
+    end
+    -- Citywide coverage makes a quiet location close to reinforcements more
+    -- valuable than a central firing position. Compare only free owned hubs.
+    local function chooseBase()
+        local best, danger, support
+        local reinforcements={}
+        for _,id in ipairs(owned) do
+            if ready[id] and definition(id).name==assembly then
+                reinforcements[#reinforcements+1]=position(id)
+            end
+        end
+        if #reinforcements==0 then reinforcements[1]=home end
+        for _,id in ipairs(owned) do
+            if definition(id).name==safe and available(id) and not busy(id) then
+                local pos=position(id)
+                if pos then
+                    local exposure=risk(pos,1000)
+                    local d=math.huge
+                    for _,point in ipairs(reinforcements) do d=math.min(d,distance(pos,point)) end
+                    if not best or exposure<danger or exposure==danger and d<support then
+                        best,danger,support=id,exposure,d
+                    end
+                end
+            end
+        end
+        return best
     end
     local function airspaceDefense()
         local cfg=helionPolicy
-        if side~='protagon' or not UnitDefNames[cfg.name] then return end
-        if wantsAirspaceDefense() then
+        if side~='protagon' or not UnitDefNames[cfg.name] then return 0,0 end
+        if wantsAirspaceDefense() and count(cfg.morphFrom)>0 then
             for _,id in ipairs(owned) do
-                if available(id) and definition(id).name==cfg.morphFrom
+                if definition(id).name==cfg.morphFrom and available(id)
                     and not productionBusy(id) and upgrade(id,cfg.name) then break end
             end
-        end
-        for _,id in ipairs(owned) do
-            if available(id) and definition(id).name==cfg.name
-                and (spGetUnitRulesParam(id,'helion_intercepts') or 0)<cfg.capacity then
-                build(id,cfg.product)
+            if count(cfg.name)==0 then
+                return cfg.buildMoney,materialCost(UnitDefNames[cfg.name],cfg.buildMaterial)
             end
         end
+        if count(cfg.name)==0 then return 0,0 end
+        local armed=false
+        for _,id in ipairs(owned) do
+            if definition(id).name==cfg.name then
+                local shots=spGetUnitRulesParam(id,'helion_intercepts') or 0
+                if shots>0 then armed=true end
+                if shots<cfg.capacity and available(id) then build(id,cfg.product) end
+            end
+        end
+        if not armed and count(cfg.product)==0 then return cfg.chargeMoney,cfg.chargeMaterial end
+        return 0,0
     end
     local function emergencySale()
         -- Use the ordinary safehouse queue and its deposit. Retain material
@@ -642,20 +687,25 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
         emergencySale()
+        local defenceM,defenceE=0,0
         if debt<=0 then
             if side=="antagon" then diagnostics.smuggling=smuggle() end
-            airspaceDefense()
+            defenceM,defenceE=airspaceDefense()
         else
             if side=="antagon" then diagnostics.smuggling="waiting: collateral debt" end
             diagnostics.economyBlocker="waiting: collateral debt"
         end
+        -- Hold the next defence payment out of the construction budget too.
+        -- A second assembly must not consume the Helion morph or first shot.
+        reserve(defenceM,defenceE)
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,caps.tier))
         local wantsAssembly=count(assembly)<caps.assemblies and count("propagandaserver")>=2
+        local wantsBase=wantsAirspaceDefense() and count(helionPolicy.morphFrom)==0
         local wantedUpgrade=launchProgram.Upgrade(count,frame)
+            or (wantsBase and helionPolicy.morphFrom)
             or (wantsAssembly and count(assembly)>=1 and assembly or nil)
             or count("propagandaserver")<desiredServers and "propagandaserver"
             or (wantsAssembly and assembly or nil)
-            or (wantsAirspaceDefense() and count(helionPolicy.morphFrom)==0 and helionPolicy.morphFrom or nil)
         -- Keep one active recruitment hub while another converts. Upgrades
         -- require separate city buildings, not stacking everything at home.
         local desiredSafe=wantedUpgrade and 2 or 1
@@ -721,8 +771,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             end
         end
         if debt<=0 and wantedUpgrade and recruitmentHubs>=2 then
-            for _,id in ipairs(owned) do
-                if available(id) and definition(id).name==safe and upgrade(id,wantedUpgrade) then break end
+            if wantsBase then
+                local id=chooseBase()
+                if id then upgrade(id,wantedUpgrade) end
+            else
+                for _,id in ipairs(owned) do
+                    if available(id) and definition(id).name==safe and upgrade(id,wantedUpgrade) then break end
+                end
             end
         end
         -- Train roles instead of an unbounded cheapest-unit queue. Respect the
@@ -754,6 +809,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
             end
         end
+        budgetM,budgetE=budgetM+defenceM,budgetE+defenceE
+        reserveMetal,reserveEnergy=reserveMetal+defenceM,reserveEnergy+defenceE
         local launchM,launchE=launchProgram.Update({frame=frame,teamID=teamID,owned=owned,ready=ready,
             count=count,definition=definition,available=available,canBuild=canBuild,build=build,
             position=position,send=send,funded=function(m,e) return budgetM-m>=reserveMetal and budgetE-e>=reserveEnergy end})
@@ -813,6 +870,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         or (name=="air_copter_scoutlett" and count(name)<1)
                     local funded=def and budgetM-(def.metalCost or 0)>=reserveMetal
                         and budgetE-materialCost(def)>=reserveEnergy
+                    if essential and defenceM>0 then
+                        essential=def and afford((def.metalCost or 0)+defenceM,materialCost(def)+defenceE)
+                    end
                     if essential or funded then
                         if build(id,name) then
                             if not specialistNames[name] then combatCount=combatCount+1 end
@@ -934,7 +994,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if pos then
                 if containmentPolicy.structureNames[def.name] then
                     context.structures[#context.structures+1]={id=id,name=def.name,pos=pos,ready=ready[id]}
-                elseif available(id) and not pending[id] then
+                elseif available(id) and not pending[id] and not security.Reserved(id) then
                     if def.name==operative and not productionBusy(id) then
                         context.builders[#context.builders+1]={id=id,pos=pos}
                     elseif containmentPolicy.guardNames[def.name] then

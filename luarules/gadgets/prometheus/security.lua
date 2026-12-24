@@ -1,6 +1,6 @@
 -- Persistent, single-entrance perimeters and bounded defensive assignments.
 -- Uses normal owned-unit commands and the strategy's visible threat snapshot.
-local policy = VFS.Include('luarules/configs/prometheus/security.lua')
+local config = VFS.Include('luarules/configs/prometheus/security.lua')
 local abs, floor, max = math.abs, math.floor, math.max
 local spGetUnitIsTransporting = Spring.GetUnitIsTransporting
 local spGetUnitDefID = Spring.GetUnitDefID
@@ -8,7 +8,10 @@ local function distance(a,b) return (a.x-b.x)^2+(a.z-b.z)^2 end
 local directions = {{x=0,z=1},{x=1,z=0},{x=0,z=-1},{x=-1,z=0}}
 
 return function(side)
-    local M = {status=side=='antagon' and 'waiting: launch sites' or 'not applicable'}
+    local airspace = side=='protagon'
+    local policy = airspace and setmetatable(config.protagon,{__index=config}) or config
+    local waitingForSite = airspace and 'waiting: Helion site' or 'waiting: launch sites'
+    local M = {status=waitingForSite}
     local plans, retries, reserved, jobs = {}, {}, {}, {}
     local sites, structures, builder = {}, {}, nil
     local construction
@@ -170,23 +173,29 @@ return function(side)
     function M.Reserved(id) return reserved[id]==true end
     function M.Prepare(c)
         reserved,sites,structures,builder={},{},{},nil
-        if side~='antagon' then return end
+        -- No perimeter work during Protagon's opening. Run cleanup once if
+        -- the last site was just lost, even when the owner no longer has it.
+        if airspace and c.count('armybase')+c.count('helion')==0 and not construction and not next(plans) then
+            M.status=waitingForSite
+            return
+        end
         local active,ownedSet,builders,workingBuilder={},{},{},false
         for _,id in ipairs(c.owned) do
             ownedSet[id]=true
             local def=c.definition(id)
-            local p=c.position(id)
             local pending=c.pending[id]
             local siteName=pending and pending.morph and pending.target or def.name
+            local p=(policy.siteNames[siteName] or policy.structureNames[def.name] or def.name==policy.builder)
+                and c.position(id)
             if p and policy.siteNames[siteName] then
                 sites[#sites+1]={id=id,name=siteName,pos=p}
             end
             if p and policy.structureNames[def.name] then
                 structures[#structures+1]={id=id,name=def.name,pos=p,ready=c.ready[id]}
             end
-            if p and def.name=='operativepropagator' and c.available(id)
+            if p and def.name==policy.builder and c.available(id)
                 and not c.productionBusy(id) then builders[#builders+1]={id=id,pos=p} end
-            if def.name=='operativepropagator' and c.available(id) and
+            if def.name==policy.builder and c.available(id) and
                 (pending and pending.security or c.busy(id) and
                     (c.job(id)=='produce brehmerwall' or c.job(id)=='produce checkpoint')) then
                 reserved[id]=true;workingBuilder=true
@@ -213,7 +222,7 @@ return function(side)
             or not c.busy(construction.builder) and not c.pending[construction.builder]) then
             construction=nil
         end
-        if #sites==0 then M.status='waiting: launch sites';return end
+        if #sites==0 then M.status=waitingForSite;return end
         if geometryEnabled then
             for _,site in ipairs(sites) do
                 if not plans[site.id] and c.frame>=(retries[site.id] or 0) then
@@ -237,7 +246,7 @@ return function(side)
             end
         end
         -- Leave at least one operative for recruitment, expansion and recovery.
-        if workingBuilder or c.count('operativepropagator')<2 then return end
+        if workingBuilder or c.count(policy.builder)<2 then return end
         local best
         for _,site in ipairs(sites) do
             local plan=plans[site.id]
@@ -256,7 +265,7 @@ return function(side)
         if builder then reserved[builder]=true end
     end
     function M.Recruitment(c)
-        if side~='antagon' or #sites==0 then return end
+        if #sites==0 then return end
         local wanted=#sites*policy.guardsPerSite+policy.convoyGuards
         local have=0
         for name in pairs(policy.guardNames) do have=have+c.count(name) end
@@ -299,7 +308,7 @@ return function(side)
         return reason or ('holding perimeter '..complete..'/'..total)
     end
     function M.Update(c,reserveM,reserveE,courier)
-        if side~='antagon' then return end
+        if airspace and #sites==0 and not next(jobs) then return end
         local oldJobs=jobs;jobs={}
         local force={}
         for _,id in ipairs(c.owned) do
@@ -344,15 +353,17 @@ return function(side)
         -- A loaded truck still needs protection if its launcher was destroyed
         -- or is not yet complete, before the launch logistics has a destination.
         local loaded=false
-        for _,id in ipairs(c.owned) do
-            if c.ready[id] and c.definition(id).name==policy.payload then
-                local carrier=Spring.GetUnitTransporter(id)
-                if carrier and c.available(carrier) and (not courier or courier==carrier) then
-                    courier=carrier;loaded=true;break
+        if not airspace then
+            for _,id in ipairs(c.owned) do
+                if c.ready[id] and c.definition(id).name==policy.payload then
+                    local carrier=Spring.GetUnitTransporter(id)
+                    if carrier and c.available(carrier) and (not courier or courier==carrier) then
+                        courier=carrier;loaded=true;break
+                    end
                 end
             end
         end
-        local convoy=courier and c.available(courier) and c.position(courier)
+        local convoy=not airspace and courier and c.available(courier) and c.position(courier)
         local escorts={}
         -- Cover each site before assigning its second sentry; first escort has
         -- priority so a scarce force cannot leave a moving warhead alone.
@@ -394,6 +405,10 @@ return function(side)
             end
         end
         if #sites>0 or convoy then
+            if airspace then
+                M.status='Helion '..construct(c,reserveM,reserveE)..'; guards='..assigned
+                return
+            end
             M.status=(#sites>0 and construct(c,reserveM,reserveE) or 'protecting stranded cargo')
                 ..'; guards='..assigned..'; escort='..(waiting and 'regrouping' or convoy and 'active' or 'idle')
         end

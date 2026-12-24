@@ -1,5 +1,17 @@
--- Antagon launch-site protection. Sizes are elmos, timers are game frames.
+-- Shared perimeter geometry. Sizes are elmos, timers are game frames.
 return {
+    -- Both morphs occupy the same site. Keep one perimeter through conversion.
+    protagon = {
+        builder = 'operativeinvestigator',
+        siteNames = {armybase=true, helion=true},
+        sitePriority = {helion=1, armybase=2},
+        checkpointSites = {armybase=true, helion=true},
+        maximumSites = 1,
+        guardNames = {ground_walker_mg=true, ground_truck_mg=true},
+        guardProduction = {'ground_walker_mg', 'ground_truck_mg'},
+        convoyGuards = 0,
+    },
+    builder = 'operativepropagator',
     siteNames = {warheadfactory=true, launcher=true},
     sitePriority = {warheadfactory=1, launcher=2},
     checkpointSites = {launcher=true},

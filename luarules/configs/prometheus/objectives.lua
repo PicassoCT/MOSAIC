@@ -2,6 +2,8 @@
 return {
     establishFrames = 5400,
     minimumServers = 2,
+    -- One minute after the opening economy, commit even with no enemy sightings.
+    airspaceFrames = 4*60*30,
     transport = 'truck_western0',
     payload = 'physicspayload',
     infrastructure = {warheadfactory=true, launcher=true},
