@@ -1,8 +1,11 @@
 -- One sparse spatial index for recent combat, civilian danger and damage heat.
 -- A touched cell is conservatively unsafe until the incident expires. Queries
--- never allocate cells; cost/storage depend on active incidents, not city size.
+-- never allocate cells. Only active incidents participate in heat updates.
 return function(config, sizeX, sizeZ, getFrame)
     local cells, generation = {}, 0
+    -- Keep just one timestamp per affected grid cell after its short-lived
+    -- tactical heat expires. No history scan or per-house timers.
+    local lastIncident = {}
     local service = {cells = cells, normalizationValue = 1}
     local size = config.cellSize
     local maxX, maxZ = math.ceil(sizeX / size) - 1, math.ceil(sizeZ / size) - 1
@@ -63,6 +66,14 @@ return function(config, sizeX, sizeZ, getFrame)
     end
     service.IsConflictNearby = service.IsDangerous
     function service:IsPeaceful(x, z) return not self:IsConflictNearby(x, z) end
+    function service:PeacefulFor(x, z, frames)
+        local ix, iz = coordinates(x, z)
+        if not ix then return false end
+        local key = ix*(maxZ+1)+iz
+        local cell = cells[key]
+        local since = cell and cell.frame or lastIncident[key] or 0
+        return getFrame() - math.max(since, self.peaceSince or 0) >= frames
+    end
     function service:getDangerAtLocation(x, z)
         local cell, frame = at(x, z), getFrame()
         if not cell or frame >= cell.untilFrame then return 0 end
@@ -82,7 +93,9 @@ return function(config, sizeX, sizeZ, getFrame)
     function service:Update()
         local frame, peak = getFrame(), 1
         for key, cell in pairs(cells) do
-            if frame >= cell.untilFrame then cells[key] = nil
+            if frame >= cell.untilFrame then
+                lastIncident[key] = cell.frame
+                cells[key] = nil
             else peak = math.max(peak, heat(cell, frame)) end
         end
         self.normalizationValue = peak

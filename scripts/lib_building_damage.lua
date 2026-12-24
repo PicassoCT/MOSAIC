@@ -19,6 +19,8 @@ local detached, retained, visible, offsets, rotations, attachments = {}, {}, {},
 local blocks, columns, owners, movable = {}, {}, {}, {}
 local ruinPool, columnRuins = {}, {}
 local selected, rooftop, windowPieces, pieceMap
+local recovery, spins
+local unpack = unpack or table.unpack
 local floorHeight, cellSize, modelScale = 1, 1, 1
 local ready, collapsing = false, false
 local failures, falling, overloadedPending = {}, {}, false
@@ -121,7 +123,7 @@ function IsBuildingPieceVisible(p)
     return not collapsing and visible[p] == true
 end
 
-function RegisterBuildingPieceAttachment(p, id)
+function RegisterBuildingPieceAttachment(p, id, name, orientation, height)
     if IsBuildingPieceDetached(p) then
         if Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) then
             Spring.DestroyUnit(id, false, true)
@@ -129,7 +131,7 @@ function RegisterBuildingPieceAttachment(p, id)
         return
     end
     attachments[p] = attachments[p] or {}
-    attachments[p][#attachments[p]+1] = id
+    attachments[p][#attachments[p]+1] = {id=id, name=name, orientation=orientation, height=height}
 end
 
 local nativeSetRadiancePiece = SetRadiancePiece
@@ -153,7 +155,14 @@ local function turnBuildingPiece(p, axis, goal, speed, ...)
     return nativeTurn(p, axis, goal, speed, ...)
 end
 local function spinBuildingPiece(p, ...)
-    if not collapsing and not detached[p] then return nativeSpin(p, ...) end
+    if collapsing or detached[p] then return end
+    -- Asian machinery has its own recovery supervisor. Retain the simple
+    -- native rotors and clocks on other houses only when they are used.
+    if not (unitEnv.BuildingAnimationOwns and unitEnv.BuildingAnimationOwns(p)) then
+        spins = spins or {}
+        spins[p] = {...}
+    end
+    return nativeSpin(p, ...)
 end
 
 -- Explicit environment writes reach every separately compiled script/include.
@@ -170,6 +179,11 @@ end
 
 local function position(p)
     return Spring.GetUnitPiecePosDir(unitID, p)
+end
+
+local function lowerFirst(a, b)
+    if a.y == b.y then return a.piece < b.piece end
+    return a.y < b.y
 end
 
 local function bind(p, block, inherited)
@@ -228,10 +242,7 @@ function M.initialize(levels, shown, roofs, windows, height, width, scale, cache
         end
     end
     for _, col in pairs(columns) do
-        table.sort(col, function(a, b)
-            if a.y == b.y then return a.piece < b.piece end
-            return a.y < b.y
-        end)
+        table.sort(col, lowerFirst)
     end
 
     -- Selected independent decorations are attached to the closest block in
@@ -278,9 +289,16 @@ function M.initialize(levels, shown, roofs, windows, height, width, scale, cache
     publishStats()
 end
 
-local function removeAttachments(p)
-    for _, id in ipairs(attachments[p] or {}) do
+local function removeAttachments(p, saved)
+    if not attachments[p] then return end
+    for _, attachment in ipairs(attachments[p]) do
+        local id = attachment.id
         if Spring.ValidUnitID(id) and not Spring.GetUnitIsDead(id) then
+            if saved and attachment.name then
+                saved.signs = saved.signs or {}
+                attachment.piece = p
+                saved.signs[#saved.signs+1] = attachment
+            end
             Spring.DestroyUnit(id, false, true)
         end
     end
@@ -302,12 +320,22 @@ local function refreshGeometry()
     if selected then
         local n = 0
         for i = 1, #selected do
-            if not detached[selected[i]] then n = n + 1; selected[n] = selected[i] end
+            local p = selected[i]
+            if not detached[p] then
+                n = n + 1
+                selected[n] = p
+            elseif not collapsing and owners[p] then
+                local saved = owners[p].saved
+                saved.selected[#saved.selected+1] = p
+            end
         end
         for i = #selected, n + 1, -1 do selected[i] = nil end
     end
     for i, p in pairs(rooftop or {}) do
-        if detached[p] then rooftop[i] = nil end
+        if detached[p] then
+            if not collapsing and owners[p] then owners[p].saved.roofs[i] = p end
+            rooftop[i] = nil
+        end
     end
     if GG.MarkBuildingShadowVolumeDirty then GG.MarkBuildingShadowVolumeDirty(unitID) end
     if unitEnv.OnBuildingGeometryChanged then unitEnv.OnBuildingGeometryChanged() end
@@ -383,6 +411,12 @@ local function detach(block, frame)
     block.keepVisible = not collapsing and visible[block.piece]
         and (block == bottom or keepUpperRemnant(block)) or false
     block.gone = true
+    if not collapsing then
+        -- Snapshot only failed sections. The shared lists are compacted by
+        -- refreshGeometry, so remember their original membership separately.
+        block.saved = {shown={}, selected={}, roofs={}, windows={}}
+        recovery = nil
+    end
     detachedCount = detachedCount + 1
     if block.keepVisible then remnantCount = remnantCount + 1 end
     publishStats()
@@ -393,8 +427,12 @@ local function detach(block, frame)
         -- Preserve only the pieces actually drawn at the moment of failure;
         -- hidden alternative meshes and decorations must remain hidden.
         retained[p] = block.keepVisible and visible[p] or nil
+        if block.saved then
+            block.saved.shown[p] = visible[p]
+            if windowPieces then block.saved.windows[p] = windowPieces[p] end
+        end
         if windowPieces then windowPieces[p] = nil end
-        removeAttachments(p)
+        removeAttachments(p, block.saved)
         if GG.SetObjectiveRadiancePieceVisible then
             GG.SetObjectiveRadiancePieceVisible(unitID, p, false)
         end
@@ -539,6 +577,79 @@ function M.update(hits, frame)
     end
     return overloaded or #failures > 0 or #falling > 0 or activeEffects > 0
 end
+
+local function restoreBlock(block)
+    local saved = block.saved
+    local cap = columnRuins[block.column]
+    if cap then
+        hidePiece(cap)
+        columnRuins[block.column] = nil
+        ruinPool[#ruinPool+1] = {piece=cap}
+    end
+    if block.keepVisible then remnantCount = remnantCount - 1 end
+    detachedCount = detachedCount - 1
+    block.gone, block.pending, block.keepVisible, block.saved = nil, nil, nil, nil
+    block.damage = 0
+    -- Undo exactly the transforms changed by settle, including sunken remnants.
+    for _, p in ipairs(block.roots) do
+        local rotation = rotations[p] or {}
+        nativeMove(p, HEIGHT_MOVE_AXIS, offsets[p] or 0, 0)
+        nativeTurn(p, x_axis, rotation[x_axis] or 0, 0)
+        nativeTurn(p, z_axis, rotation[z_axis] or 0, 0)
+    end
+    for _, p in ipairs(block.pieces) do
+        detached[p], retained[p] = nil, nil
+        if saved.shown[p] then
+            showBuildingPiece(p)
+            if spins and spins[p] then nativeSpin(p, unpack(spins[p])) end
+        end
+    end
+    for _, p in ipairs(saved.selected) do selected[#selected+1] = p end
+    for k, p in pairs(saved.roofs) do rooftop[k] = p end
+    for p, value in pairs(saved.windows) do windowPieces[p] = value end
+    if block.shadowRemoved and RestoreBuildingShadowPiece then
+        RestoreBuildingShadowPiece(block.piece)
+        block.shadowRemoved = nil
+    end
+    if unitEnv.OnBuildingPiecesRestored then unitEnv.OnBuildingPiecesRestored(block.pieces) end
+    if saved.signs then
+        for _, sign in ipairs(saved.signs) do
+            StartThread(moveCtrlHologramToUnitPiece, unitID, sign.name, sign.piece, sign.orientation, sign.height)
+        end
+    end
+end
+
+-- Keep fractional progress across deliveries. A second attack establishes a
+-- new baseline. A roof can only return after the floors that supported it.
+function M.repair(before, after, maximum)
+    if not ready or collapsing or unitEnv.boolHouseHidden or overloadedPending
+        or #failures > 0 or #falling > 0 or before >= after or after > maximum then return false end
+    local fraction = (maximum - after) / (maximum - before)
+    for _, block in ipairs(blocks) do
+        if not block.gone then block.damage = block.damage * fraction end
+    end
+    if detachedCount == 0 then return true end
+    -- Allow for float rounding when reading fractional engine HP back.
+    if not recovery or math.abs(recovery.last - before) > 0.001 or recovery.maximum ~= maximum then
+        local lost = {}
+        for _, block in ipairs(blocks) do
+            if block.gone then lost[#lost+1] = block end
+        end
+        table.sort(lost, lowerFirst)
+        recovery = {lost=lost, missing=maximum-before, maximum=maximum}
+    end
+    local lost = recovery.lost
+    local remaining = math.ceil(#lost * (maximum-after) / recovery.missing)
+    if remaining < detachedCount then
+        for i = #lost-detachedCount+1, #lost-remaining do restoreBlock(lost[i]) end
+        publishStats()
+        refreshGeometry()
+    end
+    recovery.last = after
+    if detachedCount == 0 then recovery = nil end
+    return true
+end
+unitEnv.BuildingBlockRepaired = M.repair
 
 function M.collapse(levels, shown)
     if collapsing then return 1 end

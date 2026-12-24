@@ -9,6 +9,9 @@ local watched, lastShot = {}, {}
 
 function gadget:Initialize()
     GG.CityAreaState = newState(config, Game.mapSizeX, Game.mapSizeZ, Spring.GetGameFrame)
+    -- A LuaRules reload loses the short-lived incident history. Start a
+    -- fresh quiet day rather than counting unknown frames as peaceful.
+    GG.CityAreaState.peaceSince = Spring.GetGameFrame()
     GG.DamageHeatMap = GG.CityAreaState
     for id, def in pairs(WeaponDefs) do
         -- Utility weapons (raids, markers, etc.) must not keep a district at war.
@@ -44,5 +47,7 @@ function gadget:Explosion(weapon, x, y, z)
 end
 function gadget:UnitDestroyed(id) lastShot[id] = nil end
 function gadget:GameFrame(frame)
-    if frame % 30 == 0 then GG.CityAreaState:Update() end
+    local area = GG.CityAreaState
+    if GG.GlobalGameState ~= "normal" then area.peaceSince = frame + 1 end
+    if frame % 30 == 0 then area:Update() end
 end

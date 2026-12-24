@@ -195,9 +195,14 @@ local function queueDestroyedPlot(id, defID)
     local x, y, z = spGetUnitPosition(id)
     if not x and data then x, z = data.x, data.z end
     if not x then return end
-    -- Preserve the exact building type, orientation and city plot metadata.
+    -- Use the city's stable per-plot roll. Simultaneous losses should not
+    -- all rebuild together or perturb the simulation's random stream.
+    local rubble = GameConfig.city.rubble
+    local delay = rubble.spreadFrames and mathFloor(rubble.spreadFrames *
+        cityRuins.PlotRoll(cityGeography.hash, x, z)) or 0
     local plot = reconstruction:Add({x=x, z=z, defID=defID,
-        originalUnitID=id, sourceUnitID=id,
+        decayFrames=rubble.decayFrames + delay,
+        originalUnitID=id, sourceUnitID=id, lostFrame=spGetGameFrame(),
         facing=spGetUnitBuildFacing(id) or 0,
         data=data or {x=x,z=z}, plan=GG.HouseAsianUnitPlans[id]})
     removeCityRoute(id)
@@ -863,14 +868,18 @@ function setupCityReconstruction()
         Exists = Spring.ValidUnitID,
         Peaceful = function(plot)
             local state = GG.GlobalGameState
-            if state == GameConfig.game.states.anarchy
-                or state == GameConfig.game.states.postLaunch
-                or state == GameConfig.game.states.gameOver then
-                return false, state
-            end
+            if state ~= GameConfig.game.states.normal then return false, state end
             if not GG.CityAreaState then return false, 'area-state-unavailable' end
             if not GG.CityAreaState:IsPeaceful(plot.x, plot.z) then
                 return false, 'combat-or-quiet-period'
+            end
+            -- Destroyed plots have no traffic destination. Apply the same
+            -- quiet day before advancing either stage of reconstruction.
+            local day = GameConfig.game.dayLengthFrames
+            if day and
+                (spGetGameFrame() - (plot.lostFrame or 0) < day or
+                 not GG.CityAreaState:PeacefulFor(plot.x, plot.z, day)) then
+                return false, 'waiting-for-peaceful-day'
             end
             return true, 'none'
         end,
@@ -880,6 +889,7 @@ function setupCityReconstruction()
             local id = spCreateUnit(rubbleDefID, plot.x,
                 spGetGroundHeight(plot.x, plot.z), plot.z, plot.facing, gaiaTeamID)
             if id then
+                plot.publishedUnit = nil
                 GG.CityRubble[id] = plot
                 -- All city houses are always visible. The replacement must
                 -- inherit that policy for every rubble model, including ruins
@@ -930,8 +940,16 @@ function setupCityReconstruction()
             routesDirty = true
         end,
         Publish = function(plot)
-            local duration = plot.stage == "rubble" and cfg.decayFrames or cfg.constructionFrames
+            local duration = plot.stage == "rubble" and (plot.decayFrames or cfg.decayFrames) or cfg.constructionFrames
             local progress = mathMin(1, plot.elapsed / duration)
+            -- Report rubble progress in 0.1% increments and pauses immediately.
+            -- The lifecycle and excavator still use exact frames.
+            if plot.stage == "rubble" then
+                local step = mathFloor(progress * 1000)
+                if plot.publishedUnit == plot.unitID and plot.publishedStep == step
+                    and plot.publishedPause == plot.paused then return end
+                plot.publishedUnit, plot.publishedStep, plot.publishedPause = plot.unitID, step, plot.paused
+            end
             spSetUnitRulesParam(plot.unitID, "city_rebuild_progress", progress, {public=true})
             spSetUnitRulesParam(plot.unitID, "city_rebuild_paused", plot.paused and 1 or 0, {public=true})
             if plot.stage == "construction" then

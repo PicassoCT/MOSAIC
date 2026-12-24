@@ -404,12 +404,13 @@ end
 -- Chance = 0..1, Percent = 0..100, OneIn = inverse odds. Engine metal/energy
 -- names are confined to resource API calls; gameplay calls them money/supply.
 function getGameConfig()
+    local dayLengthFrames = 28800
     return {
         -- Match identity, simulation clock and global phase transitions.
         game = {
             culture = getInstanceCultureOrDefaultToo(),
             version = GameVersion,
-            dayLengthFrames = 28800,
+            dayLengthFrames = dayLengthFrames,
             phaseTimers = {
                 interceptionFrames = 30 * 10,
                 panicSpreadFrames = 15 * 30,
@@ -455,9 +456,16 @@ function getGameConfig()
             streets = {
                 mainStreetModulo = 4,
             },
+            -- One freight delivery per house per day of uninterrupted peace.
+            repairs = {healthPerDelivery = 100, intervalDays = 1},
             rubble = {
                 disappearanceTimeMs = 5 * 60 * 1000,
-                decayFrames = 5 * 60 * 30,
+                -- A destroyed plot has no freight route. Keep its rubble
+                -- beyond a typical 35-delivery restoration, then stagger
+                -- the final construction work across different plots.
+                decayFrames = 199 * dayLengthFrames,
+                spreadFrames = 100 * dayLengthFrames,
+                excavationFrames = 5 * 60 * 30,
                 constructionFrames = 60 * 30,
             },
         },
@@ -1306,7 +1314,8 @@ end
     
     
     function moveCtrlHologramToUnitPiece(parentID, holoDefID, pieceID, orientation, heightOffset)
-        orientation =math.rad(orientation)
+        local degrees = orientation
+        orientation = math.rad(orientation)
 
         assert(pieceID)
         Sleep(10)
@@ -1318,7 +1327,9 @@ end
         if IsBuildingPieceDetached and IsBuildingPieceDetached(pieceID) then return end
         local id = createUnitAtUnit(Spring.GetUnitTeam(parentID), holoDefID, parentID, 0,0,0,0)
         if not id then return end
-        if RegisterBuildingPieceAttachment then RegisterBuildingPieceAttachment(pieceID, id) end
+        if RegisterBuildingPieceAttachment then
+            RegisterBuildingPieceAttachment(pieceID, id, holoDefID, degrees, heightOffset)
+        end
         if GG.CivilianLife and holoDefID == "house_western_hologram_brothel" then
             GG.CivilianLife:RegisterVenue(parentID, "brothel")
         end

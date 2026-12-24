@@ -13,6 +13,7 @@ local vehicleAssembly = include "lib_house_asian_vehicle_assembly.lua"
 local selectedSpins = {}
 local animationsReady = false
 function OnBuildingPiecesDetached(pieces) houseAnimations.detach(pieces) end
+BuildingAnimationOwns = houseAnimations.owns
 --include "lib_debug.lua"
 
 local splitPlanner = VFS.Include("scripts/lib_house_asian_split.lua")
@@ -1540,6 +1541,30 @@ local function registerDayNightPiece(pieceID)
         Spring.Echo("[house_asian day/night] Missing night cousin for " ..
             tostring(dayName) .. " expected " .. tostring(nightName))
     end
+end
+
+function OnBuildingPiecesRestored(pieces)
+    -- Many sunrises may have passed while these variants were detached.
+    local night = atNight(getDayTime())
+    local repaired, shown = {}, {}
+    for _, p in ipairs(pieces) do
+        repaired[p] = true
+        local other = dayNightPieceNames[pieceNr_pieceName[p]]
+        if other then
+            local alternative = pieceName_pieceNr[other]
+            if night then Hide(p); Show(alternative) else Hide(alternative); Show(p) end
+        end
+    end
+    for _, p in ipairs(hideDuringDayPieces or {}) do
+        if repaired[p] then
+            if night then Show(p) else Hide(p) end
+        end
+    end
+    houseAnimations.reattach(pieces)
+    for _, p in ipairs(pieces) do
+        if IsBuildingPieceVisible(p) then shown[#shown+1] = p end
+    end
+    SetRadiancePlaceables(shown, true)
 end
 
 function rainAndFaultyPieces(faulty, rainFaulty, hour)

@@ -160,14 +160,22 @@ local function turnWallDecoration(id)
     end
 end
 
-local function startWallRotations(prefix, count)
+local function startWallRotations(prefix, count, restored)
     for i = 1, count do
         local group = TablesOfPiecesGroups[prefix .. i .. "Sub"]
         local id = group and group[1]
-        if id and IsBuildingPieceVisible(id) then
+        if id and (not restored or restored[id]) and IsBuildingPieceVisible(id) then
             StartThread(turnWallDecoration, id)
         end
     end
+end
+
+function OnBuildingPiecesRestored(pieces)
+    if not decorationsStarted then return end
+    local restored = {}
+    for _, p in ipairs(pieces) do restored[p] = true end
+    startWallRotations("_Street_Wall_Deco", 5, restored)
+    startWallRotations("_StreetYard_Wall_Deco", 3, restored)
 end
 
 -- Both construction paths reveal the assembled pieces before starting motion.

@@ -291,24 +291,36 @@ end
 function waitForAnEnd()
     hideT(ExcavatorTable)
     Sleep(10)
-    -- Restore the original one-minute arrival without delaying the city's
-    -- rubble clock or taking ownership of reconstruction/removal.
-    StartThread(function()
+    local function sendExcavator()
         Sleep(60 * 1000)
+        while GG.CityRubble and GG.CityRubble[unitID] and GG.CityRubble[unitID].paused do
+            Sleep(1000)
+        end
         excavator()
-    end)
-    -- City rubble has one clock, owned by the plot lifecycle. Never self-delete
-    -- it or run an independent sink timer during combat/anarchy.
+    end
+    -- Leave rubble undisturbed for the long wait. Only animate machinery
+    -- and sink the mound during the final cleanup before construction.
     if GG.CityRubble and GG.CityRubble[unitID] then
+        local cfg = GameConfig.city.rubble
+        local cleanup = cfg.excavationFrames or cfg.decayFrames
+        local digging, lastProgress = false, 0
         while GG.CityRubble[unitID] do
             local plot = GG.CityRubble[unitID]
-            local progress = math.min(1, plot.elapsed / GameConfig.city.rubble.decayFrames)
-            Move(center, z_axis, -distanceToGoDown * progress, 0)
-            Sleep(500)
+            local remaining = (plot.decayFrames or cfg.decayFrames) - plot.elapsed
+            if remaining <= cleanup and not plot.paused then
+                if not digging then StartThread(sendExcavator); digging = true end
+                local progress = 1 - remaining / cleanup
+                if progress ~= lastProgress then
+                    Move(center, z_axis, -distanceToGoDown * progress, 0)
+                    lastProgress = progress
+                end
+            end
+            Sleep(remaining > cleanup + 300 and 10000 or 500)
         end
         return
     end
     -- Unmanaged decorative rubble keeps its finite lifetime.
+    StartThread(sendExcavator)
     local duration = GameConfig.city.rubble.disappearanceTimeMs
     Move(center, z_axis, -distanceToGoDown, distanceToGoDown / (duration / 1000))
     Sleep(duration)

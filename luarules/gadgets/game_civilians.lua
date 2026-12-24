@@ -37,6 +37,8 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitHealth = Spring.GetUnitHealth
+local spSetUnitHealth = Spring.SetUnitHealth
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetGameFrame = Spring.GetGameFrame
 local spGetGroundHeight = Spring.GetGroundHeight
 
@@ -121,6 +123,10 @@ local lastDangerReport = {}
 -- Only walkers lent to a faction by the anarchy script reserve a slot.
 -- Captures, recruited agents, traffic and disguises never enter this table.
 local crisisWalkers = {}
+local nextRepair = {}
+local repairPolicy = GameConfig.city.repairs
+local repairInterval = GameConfig.game.dayLengthFrames * repairPolicy.intervalDays
+local repairableHouses = getCivilianHouseTypeTable(UnitDefs)
 
 -- Cache API functions used by callbacks in this scope.
 local mathCeil = math.ceil
@@ -233,6 +239,7 @@ end
 
 function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
     trafficActivities:Remove(unitID)
+    nextRepair[unitID] = nil
     crisisWalkers[unitID] = nil
     civilianLife:UnitDestroyed(unitID, attackerID)
     -- Explicit parade carriers may be outside this culture's ordinary pool,
@@ -1267,6 +1274,26 @@ function moveToLocation(myID, pack)
     return pack
 end
 
+-- A route advances exactly once per curb arrival. Junctions, passengers,
+-- scripted convoys and passing vehicles do not count as deliveries.
+local function deliverRepairs(id, pack, house, frame)
+    if frame < (nextRepair[house] or 0) or not GG.BuildingTable or not GG.BuildingTable[house]
+        or not repairableHouses[spGetUnitDefID(house)] or spGetUnitTeam(house) ~= gaiaTeamID
+        or not trafficActivities:IsFreightDelivery(id, pack, frame) then return end
+    local hp, maximum, _, _, built = spGetUnitHealth(house)
+    if not hp or hp <= 0 or hp >= maximum or built ~= 1 then return end
+    local x, _, z = spGetUnitPosition(house)
+    if not x or not GG.CityAreaState or not GG.CityAreaState:PeacefulFor(x, z, GameConfig.game.dayLengthFrames)
+        or spGetUnitRulesParam(house, "raid_interior_hidden") == 1 then return end
+    local repaired = mathMin(maximum, hp + repairPolicy.healthPerDelivery)
+    local env = Spring.UnitScript.GetScriptEnv(house)
+    if env and env.BuildingBlockRepaired then
+        if not Spring.UnitScript.CallAsUnit(house, env.BuildingBlockRepaired, hp, repaired, maximum) then return end
+    end
+    spSetUnitHealth(house, {health=repaired})
+    nextRepair[house] = frame + repairInterval
+end
+
 function travelInPeaceTimes(evtID, frame, persPack, startFrame, myID)
     boolDone = false
 
@@ -1274,7 +1301,11 @@ function travelInPeaceTimes(evtID, frame, persPack, startFrame, myID)
     if distanceUnitToPoint(myID, persPack.goalList[persPack.goalIndex].x, persPack.goalList[persPack.goalIndex].y,
                            persPack.goalList[persPack.goalIndex].z) < 100 then
 
-        if civilianLife:Arrive(myID,persPack.goalList[persPack.goalIndex],frame) then
+        local goal = persPack.goalList[persPack.goalIndex]
+        if persPack.isTruck and goal.trafficDestination then
+            deliverRepairs(myID, persPack, goal.trafficDestination, frame)
+        end
+        if civilianLife:Arrive(myID,goal,frame) then
             return true, frame + 15, persPack
         end
 

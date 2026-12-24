@@ -97,6 +97,9 @@ return function(context)
         end
         return config.profiles[kind]
     end
+    function service:IsFreightDelivery(id, pack, frame)
+        return records[id] and profile(id).freight == true and not externallyOwned(id, pack, frame)
+    end
     local function parkingAvailable(id,goal)
         local limit=math.min(config.maxParked,math.max(1,math.floor(vehicleCount*config.maxParkedFraction)))
         if parkedCount>=limit then return false end

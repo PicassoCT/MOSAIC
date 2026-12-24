@@ -46,6 +46,7 @@ return function(config, adapter, retained)
                 originalUnitID=plot.originalUnitID, sourceUnitID=plot.sourceUnitID,
                 sourceWaiting=waiting, unitID=plot.unitID, defID=plot.defID,
                 rubbleDefID=plot.rubbleDefID, elapsed=plot.elapsed, paused=plot.paused,
+                decayFrames=plot.decayFrames or config.decayFrames,
                 pauseReason=plot.pauseReason,
                 rubbleSpawnAttempts=plot.rubbleSpawnAttempts or 0,
                 rubbleSpawnFailures=plot.rubbleSpawnFailures or 0,
@@ -84,7 +85,7 @@ return function(config, adapter, retained)
                 plot.paused = not peaceful
                 plot.pauseReason = reason or (peaceful and 'none' or 'combat-or-quiet-period')
                 if plot.unitID and peaceful then
-                    local duration = plot.stage == 'rubble' and config.decayFrames or config.constructionFrames
+                    local duration = plot.stage == 'rubble' and (plot.decayFrames or config.decayFrames) or config.constructionFrames
                     plot.elapsed = math.min(duration, plot.elapsed + frames)
                     if plot.elapsed >= duration then
                         if plot.stage == 'rubble' then

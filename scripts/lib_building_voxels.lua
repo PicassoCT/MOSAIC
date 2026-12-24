@@ -61,7 +61,6 @@ end
 function RemoveBuildingShadowPiece(pieceID)
     local entry = pieceCells[pieceID]
     if not entry then return end
-    pieceCells[pieceID] = nil
     local cell = entry.cell
     local level = gridIndex((entry.y - cell.base) / levelHeight)
     local bit = 2 ^ level
@@ -69,6 +68,17 @@ function RemoveBuildingShadowPiece(pieceID)
     while cell.levels > 0 and cell.mask < 2 ^ (cell.levels - 1) do
         cell.levels = cell.levels - 1
     end
+end
+
+-- A repaired support reuses the cell and height recorded at generation.
+function RestoreBuildingShadowPiece(pieceID)
+    local entry = pieceCells[pieceID]
+    if not entry then return end
+    local cell = entry.cell
+    local level = gridIndex((entry.y - cell.base) / levelHeight)
+    local bit = 2 ^ level
+    if math.floor(cell.mask / bit) % 2 == 0 then cell.mask = cell.mask + bit end
+    cell.levels = math.max(cell.levels, level + 1)
 end
 
 -- Normal case: 2D height array plus two dimensions. Optional sparse tables

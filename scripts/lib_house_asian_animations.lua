@@ -165,7 +165,7 @@ function M.stop(hide, permanent)
     for _, job in ipairs(jobs) do
         stop(job, hide)
         job.retry=nil
-        if permanent then job.retired = true end
+        if permanent then job.retired, job.detached = true, nil end
     end
 end
 
@@ -175,8 +175,26 @@ function M.detach(pieces)
         if job and not job.retired then
             stop(job, false)
             job.retry=nil
-            job.retired = true
+            job.retired, job.detached = true, true
         end
     end
+end
+
+function M.reattach(pieces)
+    local resumed = false
+    for _, p in ipairs(pieces) do
+        local job = byPiece[p]
+        if job and job.detached then
+            local intact = true
+            for _, pose in ipairs(job.poses) do
+                if IsBuildingPieceDetached(pose.piece) then intact = false; break end
+            end
+            if intact then
+                job.retired, job.detached, job.restart = nil, nil, true
+                if enabled then start(job); resumed = true end
+            end
+        end
+    end
+    if resumed and not supervising then supervising=true;StartThread(supervise) end
 end
 return M

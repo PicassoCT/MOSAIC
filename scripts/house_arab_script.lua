@@ -229,6 +229,18 @@ function rotations()
     for p, value in pairs(pericodicMovingZPieces) do
         if IsBuildingPieceVisible(p) then StartThread(periodicMovementFunc, p, value) end
     end
+    -- Detachment ended these workers. Resume only the selected pieces in
+    -- the repaired section, leaving existing motion and cranes alone.
+    function OnBuildingPiecesRestored(pieces)
+        for _, p in ipairs(pieces) do
+            if IsBuildingPieceVisible(p) then
+                if pericodicRotationYPieces[p] ~= nil then StartThread(periodicFunc, p) end
+                if windsolar[p] ~= nil then StartThread(windfunc, p) end
+                local value = pericodicMovingZPieces[p]
+                if value then StartThread(periodicMovementFunc, p, value) end
+            end
+        end
+    end
 end
 
 function buildHouse()
