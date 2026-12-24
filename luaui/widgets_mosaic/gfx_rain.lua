@@ -126,6 +126,7 @@ local uniformSunColor
 local uniformSkyColor
 local uniformSunPos
 local uniformEyePos
+local uniformRainAltitude
 local uniformProjection
 local uniformTime
 local uniformViewPortSize
@@ -283,6 +284,7 @@ local function init()
     cityCenterLoc                   = glGetUniformLocation(rainShader, "cityCenter")
     uniformTime                     = glGetUniformLocation(rainShader, "time")
     uniformEyePos                   = glGetUniformLocation(rainShader, "eyePos")
+    uniformRainAltitude             = glGetUniformLocation(rainShader, "rainAltitude")
     unformEyeDir                    = glGetUniformLocation(rainShader, "eyeDir")
 
     uniformViewPrjInv               = glGetUniformLocation(rainShader, 'viewProjectionInv')
@@ -448,6 +450,9 @@ local function updateUniforms()
     glUniform(uniformTime, diffTime )
     local eyePos = {spGetCameraPosition()}
     glUniform(uniformEyePos,eyePos[1],eyePos[2], eyePos[3] )
+    -- Height above the terrain or sea lets the entire view skip subpixel work.
+    local ground = Spring.GetGroundHeight(eyePos[1], eyePos[3]) or 0
+    glUniform(uniformRainAltitude, eyePos[2] - math.max(ground, 0))
     local eyeDir = {spGetCameraDirection()}
     glUniform(unformEyeDir,eyeDir[1], eyeDir[2], eyeDir[3] )
 

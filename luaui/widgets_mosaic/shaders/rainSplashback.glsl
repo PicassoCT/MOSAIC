@@ -1,195 +1,104 @@
-// Sparse, analytic impact droplets. No particles, history or additional targets.
-// One selected small ripple per coarse cell keeps the gather at 3x3 even as
-// ripple diameters shrink. The selected ring and splash share seed and phase.
-const float SPLASH_CELL = 3.0 / RAIN_RIPPLE_SCALE;
-const float SPLASH_GRAVITY = 64.0;
-
-float splashAge(vec3 seed) {
-    float speed = RAIN_RIPPLE_SPEED * 2.0;
-    return mod(time * speed - (seed.x + seed.y) * 5.0, 2.0 * PI) / speed;
+// Only the closest bead in each row can cover this point. Vary the launch
+// speed and size per sector, keeping each droplet stable as it travels.
+float splashBeads(vec2 offset, float radius, float count, float rotation) {
+    float angle = atan(offset.y, offset.x == 0.0 ? 0.00001 : offset.x);
+    float sector = fract(angle / (2.0 * PI) + rotation) * count;
+    vec2 seed = fract(floor(sector) * vec2(0.618, 0.382) + rotation * vec2(31.0, 17.0));
+    float reach = 0.76 + 0.38 * seed.x;
+    float radial = length(offset) / radius - reach;
+    float arc = (fract(sector) - 0.5) * (2.0 * PI / count) * reach;
+    float width = (PI / count) * reach * (0.87 + 0.13 * seed.y);
+    float d2 = (radial * radial + arc * arc) / (width * width);
+    return max(0.0, 1.0 - d2);
 }
 
-vec3 splashOffset(vec3 normal, vec3 tangent, float age, float speed) {
-    return (normal * speed + tangent * 1.5) * age
-           - vec3(0.0, 0.5 * SPLASH_GRAVITY * age * age, 0.0);
+// X is the rebounding spray. Y is the pale mist left on the surface.
+vec2 splashFlash(vec2 position, vec3 toEye, float pixel, float spacing, float clock) {
+    vec2 grid = position / spacing;
+    // Interpolating neighbouring start times synchronizes whole streets.
+    vec3 seed = textureLod(noisetex, (floor(grid) + 0.5) / 256.0, 0.0).rgb;
+    if (seed.r <= 0.60) return vec2(0.0);
+    float age = fract(clock * (0.77 + 0.33 * seed.b) + seed.g + 0.62);
+    float blur = smoothstep(0.06, 0.19, pixel / spacing);
+    if (age >= (blur < 1.0 ? 0.46 : 0.26)) return vec2(0.0);
+
+    // Reserve room for the expanding crown inside its own noise cell.
+    vec2 centre = 0.5 + (fract(seed.bg * vec2(17.0, 31.0)) - 0.5) * 0.32;
+    vec2 base = fract(grid) - centre;
+    float distanceFromHit = length(base);
+    if (distanceFromHit > 0.34) return vec2(0.0);
+
+    // The soft rim spreads along the ground and dissipates after the beads
+    // land. Fade it out as the hole in the centre becomes too small to see.
+    float strength = smoothstep(0.60, 0.88, seed.r);
+    float fog = 0.0;
+    if (blur < 1.0) {
+        float remaining = 1.0 - age / 0.46;
+        float rim = 0.23 - 0.16 * remaining * remaining * remaining;
+        float width = 0.11 - 0.05 * remaining;
+        fog = 1.0 - smoothstep(0.0, width, abs(distanceFromHit - rim));
+        fog *= 0.26 * (1.0 - blur) * smoothstep(0.01, 0.13, age)
+            * (1.0 - smoothstep(0.20, 0.46, age));
+        if (age >= 0.26) return vec2(0.0, strength * fog);
+    }
+
+    // Project a short rise and fall onto the existing wet surface. The mist
+    // stays close to the impact while the two rows rebound to different heights.
+    float t = age / 0.26;
+    float lift = 4.0 * t * (1.0 - t);
+    vec2 rise = toEye.xz * (0.085 * lift);
+    float radius = 0.055 + 0.13 * t * (2.0 - t);
+    float mist = 1.0 - smoothstep(0.0, radius + 0.12, length(base + 0.25 * rise));
+
+    // Blend unresolved beads into one soft glint before they start to alias.
+    float spray = 1.0 - smoothstep(0.05, 0.23, length(base + 0.5 * rise));
+    if (blur < 1.0) {
+        float high = splashBeads(base + rise, radius, 9.0, seed.b);
+        float low = splashBeads(base + 0.36 * rise, 0.88 * radius, 12.0, seed.g);
+        spray = mix(1.8 * high + 1.3 * low, spray, blur);
+    }
+    float pulse = smoothstep(0.0, 0.035, age) * (1.0 - smoothstep(0.075, 0.26, age));
+    // Limit overlapping highlights, including the shoreline alpha contribution.
+    return strength * vec2(min(2.0, pulse * spray + 0.44 * lift * mist), fog);
 }
 
-vec4 drawRainSplashback(vec3 surface, vec3 encodedNormal, vec3 rayDir,
-                       float sceneDistance, bool isSky) {
-    // Derivatives must be evaluated before divergent candidate tests.
-    float pixelAngle = max(length(dFdx(rayDir)), length(dFdy(rayDir)));
-    vec3 n = encodedNormal * 2.0 - 1.0;
-    n /= max(length(n), 0.00001);
-    float distanceToSurface = length(surface - eyePos);
-    float fade = (1.0 - smoothstep(1200.0, 2600.0, distanceToSurface));
-    fade *= smoothstep(0.8, 0.97, n.y);
-    // A bounded neighbourhood cannot cover arbitrarily grazing views. Fade
-    // before the expanded shell could reach outside the 3x3 cell neighbourhood.
-    float facing = dot(n, -rayDir);
-    fade *= smoothstep(0.3, 0.5, facing);
-    fade *= 1.0-smoothstep(1.0,2.0,pixelAngle*distanceToSurface);
-    if (isSky || rainPercent <= 0.0 || depthAtPixel.r >= 0.999999 || fade <= 0.0)
+vec2 rainSplashback(vec2 position, vec3 toEye, float pixel) {
+    if (rainPercent <= 0.001 || rainAltitude >= 4600.0) return vec2(0.0);
+
+    // Crossfade fixed world scales. Changing the UV scale during zoom would
+    // slide every flash across the pavement. Only the transition samples both.
+    float coarse = smoothstep(225.0, 650.0, rainAltitude);
+    vec2 flash = vec2(0.0);
+    if (coarse < 1.0) flash += (1.0 - coarse) * splashFlash(position, toEye, pixel, 0.87, time);
+    if (coarse > 0.0) flash += coarse * splashFlash(position, toEye, pixel, 6.0, time);
+    return flash * (1.0 - smoothstep(3200.0, 4600.0, rainAltitude));
+}
+
+// Whiten the mist up to the brightest available channel. A dark patch
+// stays dark and a monochromatic streetlight still tints the whole impact.
+vec3 splashLight(vec2 splash, vec3 light) {
+    float peak = max(light.r, max(light.g, light.b));
+    return splash.x * light + splash.y * min(1.7 * light, vec3(peak));
+}
+
+// Concentrated flows still flash where they hit the shore. Use the visible
+// bank's own slope and channel mask, without searching neighbouring depths.
+vec4 drawRunoffSpray(vec3 surface, vec3 normal) {
+    if (rainIsolation > 2.5 || terrainWetness <= 0.7 || rainAltitude >= 1100.0 ||
+        normal.y < 0.25 || surface.y <= TERRAIN_SHORE_CLEAR_HEIGHT || surface.y >= 6.0)
         return NONE;
 
-    // Centre the gather below the middle of the airborne shell. Looking at a
-    // 45-degree roof must not miss droplets simply because they project uphill.
-    vec3 shellBase = surface - rayDir*(0.56/max(facing,0.3)) - n*0.56;
-    vec2 cell = floor(shellBase.xz / SPLASH_CELL);
-    float sumAlpha = 0.0;
-    vec3 sumRGB = vec3(0.0);
-    for (int z = -1; z <= 1; ++z) for (int x = -1; x <= 1; ++x) {
-        vec2 candidate = cell + vec2(x, z);
-        vec2 rippleCell = candidate*3.0 + floor(hash3(candidate+vec2(17,43)).xy*3.0);
-        vec3 seed = hash3(rippleCell);
-        // Thin the impacts, not their opacity; the compositor applies rain once.
-        if (seed.z > 0.85 * clamp(rainPercent, 0.0, 1.0)) continue;
-        float age = splashAge(seed);
-        if (age <= 0.0 || age >= 0.375) continue;
+    float distanceToEye = length(surface - eyePos);
+    float fade = 1.0 - smoothstep(500.0, 1100.0, distanceToEye);
+    if (fade <= 0.0 || terrainImpactCue(surface, normal) <= 0.0) return NONE;
+    float strength = terrainRunoffSpray(surface, normal);
+    if (strength < 0.03) return NONE;
 
-        vec2 impactXZ = (rippleCell + seed.xy) / RAIN_RIPPLE_SCALE;
-        vec3 impact = vec3(impactXZ.x,
-            surface.y - dot(impactXZ - surface.xz, n.xz) / n.y, impactXZ.y);
-        vec4 projected = viewProjection * vec4(impact, 1.0);
-        if (projected.w <= 0.00001) continue;
-        vec3 ndc = projected.xyz / projected.w;
-        vec2 sourceUV = ndc.xy * 0.5 + 0.5;
-        vec2 margin = 1.5 / viewPortSize;
-        if (any(lessThan(sourceUV, margin)) || any(greaterThan(sourceUV, 1.0-margin)) ||
-            ndc.z < mix(-1.0, 0.0, clipZeroToOne) || ndc.z > 1.0) continue;
-        float sourceDepth = texture2D(dephtCopyTex, sourceUV).r;
-        if (sourceDepth >= 0.999999) continue;
-        bool ground, unit, puddle, sky;
-        vec3 sourceN = GetGroundVertexNormal(sourceUV, ground, unit, puddle, sky)*2.0-1.0;
-        sourceN /= max(length(sourceN), 0.00001);
-        if (sky || sourceN.y < 0.8 || dot(n, sourceN) < 0.95) continue;
-        vec3 sourcePosition = GetWorldPosAtUV(sourceUV, sourceDepth);
-        // Plane distance tolerates pixel quantisation on slopes, but rejects a
-        // hidden floor/roof or a foreground edge. Never expand an unseen surface.
-        float planeTolerance = 0.3 + min(pixelAngle*distanceToSurface,0.5);
-        if (abs(dot(sourcePosition-impact, sourceN)) > planeTolerance) continue;
-        impact.y = sourcePosition.y - dot(impactXZ-sourcePosition.xz, sourceN.xz)/sourceN.y;
-        vec3 tangentX = normalize(vec3(sourceN.y, -sourceN.x, 0.0));
-        vec3 tangentZ = cross(sourceN, tangentX);
-        for (int j = -1; j < 6; ++j) {
-            float angle = seed.z * 31.0 + float(j) * (2.0*PI/3.0);
-            vec3 tangent = tangentX*cos(angle) + tangentZ*sin(angle);
-            // -1: brief impact core; 0: rebound bead; 1..5: fine outward spray.
-            float speed = j == 0 ? 11.0 : 6.0+4.0*fract(seed.x+float(j)*0.37);
-            vec3 offset = splashOffset(sourceN, tangent*(j == 0 ? 0.1 : 1.5), age, speed);
-            if(j == -1) offset=sourceN*0.06;
-            float stage = j == -1 ? 1.0-smoothstep(0.015,0.085,age) : 1.0;
-            if(stage<=0.0) continue;
-            float height = dot(offset, sourceN);
-            if (height <= 0.0) continue;
-            vec3 drop = impact + offset;
-            // A short water column pinches off into the rebound bead.
-            // Closest ray/segment point keeps the jet three-dimensional.
-            if(j == 0 && age < 0.11) {
-                vec3 base=impact+sourceN*0.04;
-                vec3 axis=drop-base;
-                vec3 origin=eyePos-base;
-                float ar=dot(axis,rayDir);
-                float q=clamp((dot(axis,origin)-ar*dot(rayDir,origin)) /
-                              max(dot(axis,axis)-ar*ar,0.00001),0.0,1.0);
-                drop=mix(base,drop,q);
-            }
-            float t = dot(drop-eyePos, rayDir);
-            if (t <= 0.0 || t >= sceneDistance) continue;
-            float separation = length(eyePos + rayDir*t - drop);
-            float footprint = clamp(pixelAngle*t, 0.025, 0.8);
-            float radius = j == -1 ? 0.22 : (j == 0 ? 0.13 : 0.055+0.035*fract(seed.y+float(j)*0.41));
-            float coverage = (1.0-smoothstep(radius, radius+footprint, separation))
-                             * radius/(radius+footprint);
-            coverage *= 1.8 * fade * stage * (j == -1 ? 1.0 : smoothstep(0.0, 0.10, height))
-                        * smoothstep(0.0, 0.12, sceneDistance-t);
-            if (coverage <= 0.0001) continue;
-            vec3 tint = mix(sunCol*DAY_RAIN_HIGH_COL.rgb,
-                            sunCol*NIGHT_RAIN_HIGH_COL.rgb, getDayPercent());
-            tint = max(tint,vec3(0)) + max(skyCol,vec3(0))*0.35;
-            // Raise visibility without a per-channel grey floor bleaching the
-            // atmosphere's blue night/orange day tint. Zero light stays black.
-            float brightness = dot(tint,vec3(0.2126,0.7152,0.0722));
-            tint *= max(1.0,0.18/max(brightness,0.0001));
-            if (rainLightActive > 0.5) {
-                float glint = smoothstep(0.55, 0.95,
-                    0.5+0.5*sin(glitterTime*5.0 + seed.x*31.0 + float(j)));
-                tint += rainLocalLight(drop) * (0.15 + glint*0.7);
-            }
-            // Transparent body with a reflective rim, rather than a filled dot.
-            float rim=clamp(separation/(radius+footprint*0.25),0.0,1.0);
-            float facing=sqrt(max(1.0-rim*rim,0.0));
-            float fresnel=0.02+0.98*pow(1.0-facing,5.0);
-            sumRGB += tint*coverage*(j == -1 ? 2.0 : 0.16+0.44*fresnel);
-            sumAlpha += coverage*(j == -1 ? 0.12 : 0.18+0.25*fresnel);
-        }
-    }
-    return vec4(sumRGB/max(sumAlpha, 0.00001), min(sumAlpha, 0.22));
-}
-
-// Short ballistic spray at concentrated runoff entering the shoreline.
-// Bounded close-view gather, independent of the ordinary rain-impact droplets.
-vec4 drawRunoffSpray(vec3 surface,vec3 encodedNormal,vec3 rayDir,
-                     float sceneDistance,bool groundPixel) {
-    float pixelAngle=max(length(dFdx(rayDir)),length(dFdy(rayDir)));
-    vec3 n=normalize(encodedNormal*2.0-1.0);
-    float facing=dot(n,-rayDir);
-    float distanceToSurface=length(surface-eyePos);
-    float fade=(1.0-smoothstep(500.0,1100.0,distanceToSurface))
-        *(1.0-smoothstep(0.5,1.5,pixelAngle*distanceToSurface))
-        *smoothstep(0.35,0.6,facing);
-    if(!groundPixel || terrainWetness<0.7 || n.y<0.25 || fade<=0.0
-       || surface.y < -1.0 || surface.y>8.0) return NONE;
-    vec3 shellBase=surface-rayDir*(0.25/max(facing,0.35))-n*0.25;
-    vec2 cell=floor(shellBase.xz/2.0);
-    float alpha=0.0;
-    vec3 colour=vec3(0);
-    for(int z=-1;z<=1;++z) for(int x=-1;x<=1;++x) {
-        vec2 id=cell+vec2(x,z);
-        vec3 seed=hash3(id+vec2(231,719));
-        float age=fract(terrainFlowTime*(0.8+seed.x*0.3)+seed.y)/ (0.8+seed.x*0.3);
-        if(age>0.22) continue;
-        vec2 xz=(id+seed.xy)*2.0;
-        vec3 impact=vec3(xz.x,surface.y-dot(xz-surface.xz,n.xz)/n.y,xz.y);
-        vec4 projected=viewProjection*vec4(impact,1);
-        if(projected.w<=0.0) continue;
-        vec2 at=projected.xy/projected.w*0.5+0.5;
-        vec2 margin=2.0/viewPortSize;
-        if(any(lessThan(at,margin)) || any(greaterThan(at,1.0-margin))) continue;
-        bool g,u,w,s;
-        vec3 sourceEncoded=GetGroundVertexNormal(at,g,u,w,s);
-        if(!g || u || s) continue;
-        float depth=texture2D(mapDepthTex,at).r;
-        if(depth<=0.0 || depth>=0.999999) continue;
-        vec3 source=GetWorldPosAtUV(at,depth);
-        vec3 sourceN=rainGeometryNormal(at,false,normalize(sourceEncoded*2.0-1.0));
-        if(sourceN.y<0.25 || dot(n,sourceN)<0.9) continue;
-        if(abs(dot(source-impact,sourceN))>0.45) continue;
-        vec3 visible=GetWorldPosAtUV(at,texture2D(dephtCopyTex,at).r);
-        if(length(visible-eyePos)+0.6<length(source-eyePos)) continue;
-        impact.y=source.y-dot(xz-source.xz,sourceN.xz)/sourceN.y;
-        float strength=terrainRunoffSpray(impact,sourceN);
-        if(strength<0.03) continue;
-        vec3 downhill=normalize(vec3(0,-1,0)+sourceN*sourceN.y);
-        vec3 across=normalize(cross(sourceN,downhill));
-        for(int j=0;j<3;++j) {
-            float side=fract(seed.z+float(j)*0.381)*2.0-1.0;
-            vec3 offset=(sourceN*(4.0+2.0*seed.x)+downhill*2.0+across*side*2.0)*age
-                -vec3(0,32.0*age*age,0);
-            if(dot(offset,sourceN)<=0.0) continue;
-            vec3 drop=impact+offset;
-            float along=dot(drop-eyePos,rayDir);
-            if(along<=0.0 || along>=sceneDistance) continue;
-            float separation=length(eyePos+rayDir*along-drop);
-            float footprint=max(pixelAngle*along,0.02);
-            float radius=0.035+0.025*fract(seed.y+float(j)*0.29);
-            float a=(1.0-smoothstep(radius,radius+footprint,separation))
-                *radius/(radius+footprint)*strength*fade
-                *smoothstep(0.0,0.025,age)*(1.0-smoothstep(0.16,0.22,age));
-            vec3 light=max(sunCol,vec3(0))*0.65+max(skyCol,vec3(0))*0.7;
-            if(rainLightActive>0.5) light+=rainLocalLight(drop);
-            colour+=a*light/(vec3(1)+light);
-            alpha+=a;
-        }
-    }
-    return vec4(colour/max(alpha,0.00001),min(alpha,0.4));
+    vec3 toEye = (eyePos - surface) / max(distanceToEye, 0.001);
+    vec2 flash = splashFlash(surface.xz, toEye, distanceToEye / viewPortSize.y, 0.87, terrainFlowTime);
+    float total = flash.x + flash.y;
+    if (total <= 0.0) return NONE;
+    vec3 light = max(sunCol, vec3(0)) * 0.65 + max(skyCol, vec3(0)) * 0.7;
+    if (rainLightActive > 0.5) light += rainLocalLight(surface);
+    return vec4(splashLight(flash / total, light / (vec3(1) + light)), 0.4 * total * strength * fade);
 }
