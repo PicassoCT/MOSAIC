@@ -697,7 +697,10 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
 
     // Share the puddle rings' surface mask, lighting and depth visibility.
     float flash = rainSplashback(pixelPos.xz);
-    runoffEnergy += lighting * (0.32 * flash * ringWetness * puddle * rainPercent);
+    // Lift small highlights in dim streets while retaining the local light hue.
+    float peak = max(lighting.r, max(lighting.g, lighting.b));
+    vec3 flashLight = lighting * (4.8 / (1.0 + 5.0 * peak));
+    runoffEnergy += flashLight * (flash * ringWetness * rainPercent);
     vec4 flatWater=vec4(max(target,vec3(0)),coverage*0.65);
     if(NormalIsOnUnit) return flatWater;
     // Complementary slope masks preserve flat-ground impacts and the existing
