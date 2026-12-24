@@ -1,7 +1,9 @@
--- Four fixed-size 2D radiance cascades for one occupancy height band.
+-- Four equal-size 2D radiance cascades for one occupancy height band.
 -- RGB is radiance; alpha is transmittance. No previous-frame feedback.
 local PATH = "luaui/widgets_mosaic/shaders/radiancecascade/"
-local COUNT, PROBES, SIZE, RESOLVE_SIZE = 4, 128, 256, 512
+-- Keep the output aligned with occupancy and the mobile shadow source atlas.
+-- Only the directional tiles change size. Emission size still sets ray range.
+local COUNT, RESOLVE_SIZE = 4, 512
 local MAX_STEPS = 256
 local glCreateTexture, glDeleteTexture = gl.CreateTexture, gl.DeleteTexture
 local glRenderToTexture, glActiveFBO = gl.RenderToTexture, gl.ActiveFBO
@@ -16,8 +18,10 @@ local function fullscreen()
     gl.MatrixMode(GL.MODELVIEW)
 end
 
-return function(emissionSize, singleOutput, heightAware, pipeline)
+return function(emissionSize, singleOutput, heightAware, pipeline, probes)
     emissionSize = emissionSize or 1024
+    probes = probes or 128
+    local size = 2 * probes -- four direction tiles at the finest cascade
     -- The camera-local solver has its own paired source-position attachments.
     heightAware = heightAware and singleOutput and true or false
     if singleOutput or not (pipeline and pipeline.optimized) then pipeline = nil end
@@ -62,7 +66,7 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
     if not cascadeSource or not resolveSource or not emissionVertex or not emissionFragment then
         return fail("missing propagation shader source")
     end
-    local defines = string.format("#define BASE_PROBES %d\n#define CASCADE_COUNT %d\n#define MAX_TRACE_STEPS %d\n", PROBES, COUNT, MAX_STEPS)
+    local defines = string.format("#define BASE_PROBES %d\n#define CASCADE_COUNT %d\n#define MAX_TRACE_STEPS %d\n", probes, COUNT, MAX_STEPS)
     if heightAware then
         local pairsSource=source("light_pair.glsl")
         if not pairsSource then return fail("missing adaptive light shader") end
@@ -109,11 +113,11 @@ return function(emissionSize, singleOutput, heightAware, pipeline)
         return fbo
     end
     for i=1,COUNT do
-        local tex=target(SIZE)
+        local tex=target(size)
         if not tex then return fail("cascade FBO allocation failed") end
         self.textures[i]=tex
         if heightAware then
-            self.sourceTextures[i]=glCreateTexture(SIZE,SIZE,sourceOptions)
+            self.sourceTextures[i]=glCreateTexture(size,size,sourceOptions)
             if not self.sourceTextures[i] then return fail("cascade source texture allocation failed") end
             if not pairedFBO(tex,self.sourceTextures[i]) then return fail("cascade source framebuffer incomplete") end
         end

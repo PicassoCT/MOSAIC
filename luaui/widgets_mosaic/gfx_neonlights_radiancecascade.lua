@@ -62,7 +62,9 @@ local directRangeLoc
 local directLightReady = false
 local refreshAccumulator = ATLAS_REFRESH_SECONDS
 local vsx, vsy = gl.GetViewSizes()
-local propagation
+local radianceQuality = VFS.Include("luaui/widgets_mosaic/include/radiance_quality.lua")
+local qualityLevel = radianceQuality.read()
+local propagation, newPropagation
 local propagationView = true
 local propagationLayer = 1
 local previewSpan = 0 -- world elmos; zero shows the whole map
@@ -638,6 +640,35 @@ local function getFogLighting()
     return fogLighting
 end
 
+-- Replace just the two solvers. Other lighting systems own the city masks,
+-- window bake, live headlights and shadow records independently of probe count.
+local function setRadianceQuality(level)
+    local probes = radianceQuality.probes[level]
+    if not probes or level == qualityLevel then return qualityLevel end
+
+    local replacement, reason = newPropagation(probes)
+    if replacement and localDetail then
+        local ok
+        ok, reason = localDetail:SetProbes(probes)
+        if not ok then
+            replacement:Shutdown()
+            replacement = nil
+        end
+    end
+    if not replacement then
+        Spring.Echo("Radiance cascades keeping " .. radianceQuality.names[qualityLevel] .. ": " .. tostring(reason))
+        return qualityLevel
+    end
+
+    sceneReady, sceneRadiance = false, nil
+    propagation:Shutdown()
+    propagation, WG.NeonRadiance = replacement, replacement
+    refreshAccumulator = ATLAS_REFRESH_SECONDS
+    qualityLevel = level
+    radianceQuality.save(level)
+    return level
+end
+
 function widget:Initialize()
     WG.GetVehicleLightOcclusion = getVehicleLightOcclusion
     WG.IsVehicleHeadlightCascadeActive = vehicleHeadlightCascadeActive
@@ -736,8 +767,17 @@ function widget:Initialize()
         local ok, factory = pcall(VFS.Include, "luaui/widgets_mosaic/include/radiance_propagation.lua")
         if ok and type(factory) == "function" then
             local reason
-            local pipeline = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua").New()
-            propagation, reason = factory(ATLAS_SIZE, false, false, pipeline)
+            local pipeline = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua")
+            newPropagation = function(probes)
+                return factory(ATLAS_SIZE, false, false, pipeline.New(), probes)
+            end
+            propagation, reason = newPropagation(radianceQuality.probes[qualityLevel])
+            if not propagation and qualityLevel ~= radianceQuality.default then
+                Spring.Echo("Radiance cascades retrying at Low: " .. tostring(reason))
+                qualityLevel = radianceQuality.default
+                propagation, reason = newPropagation(radianceQuality.probes[qualityLevel])
+                if propagation then radianceQuality.save(qualityLevel) end
+            end
             if not propagation then Spring.Echo("Neon propagation disabled: " .. tostring(reason)) end
         else
             Spring.Echo("Neon propagation module could not load: " .. tostring(factory))
@@ -745,13 +785,15 @@ function widget:Initialize()
     end
     if propagation then
         WG.NeonRadiance = propagation
+        WG.SetMosaicRadianceQuality = setRadianceQuality
         local windowOK,windowFactory=pcall(VFS.Include,"luaui/widgets_mosaic/include/window_lighting.lua")
         if windowOK and type(windowFactory)=="function" then
             windowLighting=windowFactory()
             if windowLighting and windowLighting.RebuildHouses then windowLighting:RebuildHouses() end
         else Spring.Echo("Direct window prototype unavailable: "..tostring(windowFactory)) end
         local detailOK, detailModule=pcall(VFS.Include,"luaui/widgets_mosaic/include/radiance_local.lua")
-        if detailOK and type(detailModule)=="table" then localDetail=detailModule.New(Occupancy.Draw)
+        if detailOK and type(detailModule)=="table" then
+            localDetail=detailModule.New(Occupancy.Draw, radianceQuality.probes[qualityLevel])
         else Spring.Echo("Neon local detail module unavailable: "..tostring(detailModule)) end
         local ok, factory = pcall(VFS.Include,"luaui/widgets_mosaic/include/radiance_scene.lua")
         if ok and type(factory)=="function" then
@@ -1266,6 +1308,7 @@ function widget:DrawScreen()
 end
 
 function widget:Shutdown()
+    if WG.SetMosaicRadianceQuality == setRadianceQuality then WG.SetMosaicRadianceQuality = nil end
     if WG.GetMosaicFogRadiance==getFogLighting then WG.GetMosaicFogRadiance=nil end
     if fogHeights then fogHeights:Shutdown();fogHeights=nil end
     if windowLighting then windowLighting:Shutdown();windowLighting=nil end

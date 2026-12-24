@@ -129,6 +129,22 @@ local showOnceMore = false		-- used because of GUI shader delay
 local resettedTonemapDefault = false
 
 local rainQuality = VFS.Include("luaui/widgets_mosaic/include/rain_quality.lua")
+local radianceQuality = VFS.Include("luaui/widgets_mosaic/include/radiance_quality.lua")
+local function qualityOption(id, name, description, quality, setter)
+    return {
+        id=id, group="gfx", basic=true, name=name, type="select", description=description,
+        options=quality.names, value=quality.read(),
+        onload=function(i) options[i].value = quality.read() end,
+        onchange=function(i, value)
+            if WG[setter] then
+                options[i].value = WG[setter](value)
+            else
+                quality.save(value)
+            end
+        end,
+    }
+end
+
 local presetNames = {'lowest','low','medium','high','ultra'}	-- defined so these get listed in the right order
 local presets = {
 	lowest = {
@@ -238,9 +254,10 @@ local presets = {
 	},
 }
 -- Keep the five built-in tiers in sync. Custom presets save the actual
--- rain selection, which can differ from the other graphics options.
+-- selections, which can differ from the other graphics options.
 for level, name in ipairs(presetNames) do
     presets[name].rainquality = level
+    presets[name].radiancequality = level
 end
 local customPresets = {}
 
@@ -1967,18 +1984,13 @@ function init()
 		 end,
 		},
 
-		{id="rainquality", group="gfx", basic=true, name="Rain and wet reflections", type="select",
-		 options=rainQuality.names, value=rainQuality.read(),
-		 description="Lowest uses broad pools of light. Low adds adaptive screen-space reflections and textured splashbacks.\nMedium, High and Ultra add close-up 3D droplets and extend reflection detail further into the distance.",
-		 onload=function(i) options[i].value = rainQuality.read() end,
-		 onchange=function(i, value)
-			 if WG.SetMosaicRainQuality then
-				 options[i].value = WG.SetMosaicRainQuality(value)
-			 else
-				 rainQuality.save(value)
-			 end
-		 end,
-		},
+		qualityOption("rainquality", "Rain and wet reflections",
+			"Lowest uses broad pools of light. Low adds adaptive screen-space reflections and textured splashbacks.\nMedium, High and Ultra add close-up 3D droplets and extend reflection detail further into the distance.",
+			rainQuality, "SetMosaicRainQuality"),
+
+		qualityOption("radiancequality", "Radiance cascades",
+			"Controls how densely the map and close-up view sample indirect light. Low is the default.\nHigher settings capture finer lighting around small emitters and walls, with more GPU work per update.",
+			radianceQuality, "SetMosaicRadianceQuality"),
 
 		{id="ssao", group="gfx", basic=true, name="SSAO", type="select", options={'disabled', 'low', 'medium', 'high'}, value=1, description='SSAO quality level\nlow quality looks more grainy (when closeup and moving the camera orunits)',
 		 onchange = function(i, value)

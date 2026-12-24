@@ -12,7 +12,7 @@ function M.ChooseDomain(x,z,distance,previousSpan)
         x=math.max(0,math.min(Game.mapSizeX-span,math.floor((x-span*0.5)/step)*step)),
         z=math.max(0,math.min(Game.mapSizeZ-span,math.floor((z-span*0.5)/step)*step))}
 end
-function M.New(drawUpdates)
+function M.New(drawUpdates, probes)
     local self={ready=false,enabled=true,occupancySize=512}
     function self:Shutdown()
         self.ready=false
@@ -35,15 +35,36 @@ function M.New(drawUpdates)
         local distance=math.sqrt((cx-pos[1])^2+(cy-pos[2])^2+(cz-pos[3])^2)
         return M.ChooseDomain(pos[1],pos[3],distance,self.domain and self.domain.span)
     end
+    local function newSolver(heightAware, count)
+        local factory=VFS.Include("luaui/widgets_mosaic/include/radiance_propagation.lua")
+        return factory(1024, true, heightAware, nil, count)
+    end
+    -- A zoomed-out camera must not allocate a local field just to change
+    -- quality. Keep existing capture targets and the cached building mask.
+    function self:SetProbes(count)
+        if self.solver then
+            local replacement, reason = newSolver(self.solver.heightAware, count)
+            if not replacement then return false, reason end
+            self.solver:Shutdown()
+            self.solver = replacement
+            self.ready, self.texture, self.sourceTexture = false, nil, nil
+        end
+        probes = count
+        return true
+    end
     function self:Allocate()
         if self.solver then return true end
-        local factory=VFS.Include("luaui/widgets_mosaic/include/radiance_propagation.lua")
         local reason
-        self.solver,reason=factory(1024,true,true)
+        self.solver,reason=newSolver(true, probes)
+        if not self.solver and probes and probes > 128 then
+            -- A larger paired field may exceed the driver budget on first zoom.
+            self.solver,reason=newSolver(true, 128)
+            if self.solver then Spring.Echo("Neon local detail using Low: paired targets unavailable at selected quality") end
+        end
         if not self.solver then
             -- Keep local lighting on drivers without paired float32 targets.
             self.sourceFailure=reason
-            self.solver,reason=factory(1024,true)
+            self.solver,reason=newSolver(false, probes)
         end
         if self.solver then
             local opts={format=GL.RGBA16F or 0x881A,min_filter=GL.NEAREST,mag_filter=GL.NEAREST,
