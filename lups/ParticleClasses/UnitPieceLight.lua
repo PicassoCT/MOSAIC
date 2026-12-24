@@ -23,6 +23,10 @@ local spGetCameraDirection = Spring.GetCameraDirection
 local spGetCameraFOV = Spring.GetCameraFOV
 local spGetGameFrame = Spring.GetGameFrame
 local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+local spGetUnitPieceMatrix = Spring.GetUnitPieceMatrix
+local spGetUnitDrawPosition = Spring.GetUnitDrawPosition or Spring.GetUnitPosition
+local spGetUnitTeam, spGetTeamColor = Spring.GetUnitTeam, Spring.GetTeamColor
+local glTranslate = gl.Translate
 local spIsUnitIcon = Spring.IsUnitIcon
 local spIsSphereInView = Spring.IsSphereInView
 local spWorldToScreenCoords = Spring.WorldToScreenCoords
@@ -69,21 +73,29 @@ local function ensureShaders()
       #version 150 compatibility
       uniform sampler2D sceneDepth;
       uniform sampler2D artwork;
-      uniform bool useArtwork;
+      uniform sampler2D shading;
+      uniform int useArtwork;
       void main() {
         ivec2 pixel = ivec2(gl_FragCoord.xy * 2.0);
         if (texelFetch(sceneDepth, pixel, 0).r < gl_FragCoord.z - 0.0005) discard;
         vec3 glow = gl_Color.rgb * gl_Color.a;
-        if (useArtwork) {
+        if (useArtwork == 1) {
           // Bright ink emits its own colour. Keep dark print legible.
           vec3 ink = texture(artwork, gl_TexCoord[0].st).rgb;
           glow *= ink;
+        } else if (useArtwork == 2) {
+          // Holograms use diffuse alpha for team colour and shading alpha
+          // for coverage. Transparent atlas pixels must not leave a halo.
+          float coverage = texture(shading, gl_TexCoord[0].st).a;
+          if (coverage <= 0.04) discard;
+          vec4 ink = texture(artwork, gl_TexCoord[0].st);
+          glow = mix(ink.rgb, gl_Color.rgb, ink.a) * gl_Color.a * coverage;
         }
         // Retain coverage through both blur passes to protect printed details.
-        gl_FragColor = vec4(glow, useArtwork ? 0.85 : 0.0);
+        gl_FragColor = vec4(glow, useArtwork != 0 ? 0.85 : 0.0);
       }
     ]],
-    uniformInt = {sceneDepth = 0, artwork = 1},
+    uniformInt = {sceneDepth = 0, artwork = 1, shading = 2},
   })
   if maskShader then
     blurShader = gl.CreateShader({
@@ -157,21 +169,30 @@ local function drawMask(x, y)
   gl.LoadMatrix("projection")
   gl.MatrixMode(GL.MODELVIEW)
   gl.LoadMatrix("view")
-  local bound
+  local bound, shading
   for i = 1, count do
     local fx = queue[i]
-    if fx.artwork ~= bound then
+    if fx.artwork ~= bound or fx.shading ~= shading then
+      if fx.shading ~= shading then
+        shading = fx.shading
+        glTexture(2, shading or false)
+      end
       bound = fx.artwork
       glTexture(1, bound or false)
-      glUniformInt(useArtwork, bound and 1 or 0)
+      glUniformInt(useArtwork, shading and 2 or bound and 1 or 0)
     end
     glColor(fx.r, fx.g, fx.b, fx.a * fx.fade)
     glPushMatrix()
-    glUnitMultMatrix(fx.unit)
+    if fx.translateOnly then
+      glTranslate(fx.ox, fx.oy, fx.oz)
+    else
+      glUnitMultMatrix(fx.unit)
+    end
     glUnitPieceMultMatrix(fx.unit, fx.piecenum)
     glUnitPiece(fx.unit, fx.piecenum)
     glPopMatrix()
   end
+  if shading then glTexture(2, false) end
   if bound then
     glTexture(1, false)
     glUniformInt(useArtwork, 0)
@@ -273,7 +294,18 @@ function UnitPieceLight.EndDraw()
 end
 
 local function visiblePiece(self, focal, cx, cy, cz, fx, fy, fz)
-  local x, y, z = spGetUnitPiecePosDir(self.unit, self.piecenum)
+  local x, y, z
+  if self.translateOnly then
+    -- gfx_iconalphadraw draws these in model space without unit yaw. Use
+    -- the same animated matrix for the crop, including off-centre pieces.
+    local a,b,c,_, d,e,f,_, g,h,i,_, tx,ty,tz = spGetUnitPieceMatrix(self.unit, self.piecenum)
+    if not a then return false end
+    x = self.ox + tx + a*self.mx + d*self.my + g*self.mz
+    y = self.oy + ty + b*self.mx + e*self.my + h*self.mz
+    z = self.oz + tz + c*self.mx + f*self.my + i*self.mz
+  else
+    x, y, z = spGetUnitPiecePosDir(self.unit, self.piecenum)
+  end
   if not x then return false end
   local dx, dy, dz = x-cx, y-cy, z-cz
   local distanceSq = dx*dx + dy*dy + dz*dz
@@ -305,16 +337,27 @@ function UnitPieceLight:Visible()
 
   -- Only visit live emitters. Cache geometry once, but project each lamp at
   -- its own position, including moving pieces far from the unit origin.
+  local ox, oy, oz
+  if self.translateOnly then
+    ox, oy, oz = spGetUnitDrawPosition(self.unit)
+    if not ox then return false end
+  end
+  if self.shading then
+    local team = spGetUnitTeam(self.unit)
+    if not team then return false end
+    self.r, self.g, self.b = spGetTeamColor(team)
+  end
   local frame, n = spGetGameFrame(), 0
   for piece, record in pairs(active) do
     local strength, tint = self.pieceStyle(piece, record, frame)
     if strength and strength > 0 then
       local member = self.members[piece]
       if member == nil then
-        member = {unit=self.unit}
+        member = {unit=self.unit, translateOnly=self.translateOnly, shading=self.shading}
         if not UnitPieceLight.SetPiece(member, piece) then member = false end
         self.members[piece] = member
       end
+      if member and self.translateOnly then member.ox, member.oy, member.oz = ox, oy, oz end
       if member and visiblePiece(member, focal, cx, cy, cz, fx, fy, fz) then
         member.a = self.a * strength
         if tint then
@@ -354,7 +397,7 @@ end
 -- GetUnitPiecePosDir returns a vertex. Bound the full diagonal from that
 -- vertex, accounting for the model's inherited scale once at creation.
 local function pieceRadius(unit, piece, low, high)
-  local ax,ay,az,_, bx,by,bz,_, cx,cy,cz = Spring.GetUnitPieceMatrix(unit, piece)
+  local ax,ay,az,_, bx,by,bz,_, cx,cy,cz = spGetUnitPieceMatrix(unit, piece)
   local w, h, d = high[1]-low[1], high[2]-low[2], high[3]-low[3]
   return sqrt(w*w*(ax*ax + ay*ay + az*az)
             + h*h*(bx*bx + by*by + bz*bz)
@@ -365,6 +408,10 @@ function UnitPieceLight:SetPiece(piece)
   local info = Spring.GetUnitPieceInfo(self.unit, piece)
   if not info or info.isEmpty then return false end
   self.piecenum = piece
+  if self.translateOnly then
+    local lo, hi = info.min, info.max
+    self.mx, self.my, self.mz = (lo[1]+hi[1])/2, (lo[2]+hi[2])/2, (lo[3]+hi[3])/2
+  end
   self.radius = self.fixedRadius or pieceRadius(self.unit, piece, info.min, info.max)
   return true
 end

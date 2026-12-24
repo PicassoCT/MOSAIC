@@ -1,5 +1,5 @@
 function gadget:GetInfo()
-    return {name="LUPS advertising panels", desc="Close-up glow on signs, blimp lights and objective emitters",
+    return {name="LUPS advertising panels", desc="Close-up glow on signs, lights, objectives and standalone icons",
         author="MOSAIC contributors", license="GPL3", layer=1001, enabled=true}
 end
 if gadgetHandler:IsSyncedCode() then return false end
@@ -11,6 +11,8 @@ local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
 local spGetUnitDefID = Spring.GetUnitDefID
 local spValidUnitID = Spring.ValidUnitID
 local spGetSpectatingState = Spring.GetSpectatingState
+local spIsUnitInView = Spring.IsUnitInView
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local cloudConfig
 
 local function polePanels(id)
@@ -103,6 +105,36 @@ for name, profile in pairs(objectiveGlows) do
     local def = UnitDefNames[name]
     if def then profiles[def.id] = profile end
 end
+-- Keep the shared raid board, its markers and linked sleeper network out of
+-- the mask. Only light persistent details, never progress segments, blinking
+-- meshes, flying data or large area-of-effect circles. gl.UnitPiece ignores Hide.
+local standaloneIcons = {
+    deaddropicon = {Rotor1=0.24, Rotor2=0.22, Rotor5=0.26, Rotor9=0.28},
+    destroyedobjectiveicon = {Text1=0.20, Text2=0.20},
+    interrogationicon = {Ring1=0.26, Ring2=0.26, Ring3=0.20},
+    icon_investigation = {Ring1=0.26, Ring2=0.26, Ring3=0.20},
+    recruitcivilian = {civbodyup=0.25, civbodydown=0.25},
+    stealvehicleicon = {Rotor=0.28},
+    icon_bribe = {DollarSign=0.25, PercentCircle=0.20},
+    icon_socialengineering = {Rotor=0.20, PercentRing=0.24},
+    icon_blackout = {Spinner=0.28, PercentRing=0.24},
+    icon_cybercrime = {center=0.32},
+    icon_hijacksatellite = {center_ncl1_1=0.16},
+    icon_emc = {center=0.18},
+    icon_cameradeception = {center=0.22},
+    icon_honeypot = {rim=0.26, core=0.22},
+}
+local iconVersion = (Engine and Engine.version) or "0"
+local rawIcons = (tonumber(iconVersion:match("^(%d+%.?%d*)")) or 0) > 105
+for name, pieces in pairs(standaloneIcons) do
+    local def = UnitDefNames[name]
+    if def then
+        profiles[def.id] = {
+            icon=pieces, shading="%"..def.id..":1",
+            translateOnly=rawIcons and name ~= "icon_emc",
+        }
+    end
+end
 local pending, effects = {}, {}
 local lups, fullView
 
@@ -166,6 +198,34 @@ local function attachObjective(id, artwork, profile)
     return handles
 end
 
+local function iconStyle(_, strength) return strength end
+
+local function attachIcon(id, artwork, profile)
+    if not profile.source then
+        local map = spGetUnitPieceMap(id)
+        if not map then return end
+        local lit = {}
+        for name, strength in pairs(profile.icon) do
+            if map[name] then lit[map[name]] = strength end
+        end
+        if not next(lit) then return {} end
+        -- Recoil's transparent renderer sets NoDraw deliberately. Mirror its
+        -- visibility gates here, with LOS and strategic zoom handled by LUPS.
+        profile.source = function(unit)
+            if spIsUnitInView(unit) and not spGetUnitIsCloaked(unit)
+                and spGetUnitRulesParam(unit, "raid_interior_hidden") ~= 1 then
+                return lit
+            end
+        end
+    end
+    local handles = {}
+    add(handles, {
+        unit=id, artwork=artwork, shading=profile.shading, translateOnly=profile.translateOnly,
+        colormap={{1,1,1,1}}, pieceSetSource=profile.source, pieceStyle=iconStyle,
+    })
+    return handles
+end
+
 local function attachPanels(id, artwork, profile)
     local panels, source = profile.panels(id)
     if not panels then return end
@@ -226,7 +286,7 @@ function gadget:Update()
             pending[id] = nil
         else
             local profile = profiles[defID]
-            local create = profile.pieces and attachObjective or attachPanels
+            local create = profile.icon and attachIcon or profile.pieces and attachObjective or attachPanels
             local handles = create(id, "%"..defID..":0", profile)
             if handles then effects[id], pending[id] = handles, nil end
         end
