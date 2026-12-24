@@ -164,7 +164,7 @@ print('PASS: warhead/decoy walking pace, slower traffic factors, nested cargo, u
 -- Run the actual traffic ownership callbacks during native transfer, too.
 local holds={[10]=true}
 GG.CivilianTable={[10]={}};GG.UnitArrivedAtTarget={[10]=true}
-local trafficEnv={gadget={},GG=GG,gaiaTeamID=0,trafficActivities={
+local trafficEnv={gadget={},GG=GG,gaiaTeamID=0,crisisWalkers={},trafficActivities={
     Remove=function(_,id) holds[id]=nil end,Register=function() end}}
 callback('luarules/gadgets/game_civilians.lua','gadget:UnitTaken',trafficEnv)
 callback('luarules/gadgets/game_civilians.lua','gadget:UnitGiven',trafficEnv)
