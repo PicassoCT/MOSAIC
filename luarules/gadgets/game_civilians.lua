@@ -118,6 +118,9 @@ local civilianLife = newCivilianLife({gameConfig=GameConfig, walkers=civilianWal
     trucks=trafficVehicleTypes, raining=isRaining, trafficManaged=true})
 GG.CivilianLife = civilianLife
 local lastDangerReport = {}
+-- Only walkers lent to a faction by the anarchy script reserve a slot.
+-- Captures, recruited agents, traffic and disguises never enter this table.
+local crisisWalkers = {}
 
 -- Cache API functions used by callbacks in this scope.
 local mathCeil = math.ceil
@@ -230,6 +233,7 @@ end
 
 function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
     trafficActivities:Remove(unitID)
+    crisisWalkers[unitID] = nil
     civilianLife:UnitDestroyed(unitID, attackerID)
     -- Explicit parade carriers may be outside this culture's ordinary pool,
     -- so their records cannot rely on that pool's periodic population sweep.
@@ -265,6 +269,7 @@ function gadget:UnitCreated(unitID, unitDefID, teamID, attackerID)
 end
 
 function gadget:UnitTaken(unitID, unitDefID, oldTeam, newTeam)
+    if newTeam ~= gaiaTeamID then crisisWalkers[unitID] = nil end
     trafficActivities:Remove(unitID)
     if GG.CivilianTable[unitID] and GG.CivilianUnitInternalLogicActive then
         GG.CivilianUnitInternalLogicActive[unitID] = nil
@@ -540,8 +545,38 @@ end
 
 
 
+local function joinSide(id, team)
+    local data = GG.CivilianTable[id]
+    if not data or not civilianWalkingTypeTable[data.defID] or GG.DisguiseCivilianFor[id]
+        or team == gaiaTeamID or spGetUnitTeam(id) ~= gaiaTeamID then return end
+    -- TransferUnit synchronously revokes the old travel event via UnitTaken.
+    -- A new record prevents a stale callback from driving the return trip.
+    if Spring.TransferUnit(id, team) then
+        crisisWalkers[id] = {defID=data.defID, startID=data.startID}
+    end
+end
+
+local function countCrisisWalkers()
+    local reserved = 0
+    local peaceful = GG.GlobalGameState == GameConfig.game.states.normal
+    for id, data in pairs(crisisWalkers) do
+        if peaceful then
+            crisisWalkers[id] = nil
+            if spGetUnitTeam(id) == gaiaTeamID and spGetUnitDefID(id) == data.defID
+                and not GG.CivilianTable[id] and not GG.DisguiseCivilianFor[id] then
+                -- The arrival queue also recovers a home lost during fighting.
+                GG.CivilianTable[id] = data
+                GG.UnitArrivedAtTarget[id] = true
+            end
+        else
+            reserved = reserved + 1
+        end
+    end
+    return reserved
+end
+
 function checkReSpawnPopulation()
-    counter = 0
+    local counter = countCrisisWalkers()
     toDeleteTable = {}
     --assertTable(GG.CivilianTable)
     for id, data in pairs(GG.CivilianTable) do
@@ -864,6 +899,7 @@ function gadget:Initialize()
     setUpRefugeeWayPoints()
     GG.CivilianLife = civilianLife
     GG.CivilianTraffic = {
+        JoinSide = joinSide,
         GetRoutes = function() return RouteTabel end,
         Point = trafficPoint,
         Recovery = recovery,

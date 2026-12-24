@@ -1740,13 +1740,9 @@ normalBehavourStateMachine = {
 
             -- pick a side - depending on the money
             if fairRandom("JoinASide", 5) == true then
-                enemy = Spring.GetUnitNearestEnemy(unitID)
-                if enemy then
-                    targetTeamID = Spring.GetUnitTeam(enemy)
-                    if targetTeamID then
-                        Spring.TransferUnit(unitID, targetTeamID)
-                    end
-                end
+                local enemy = Spring.GetUnitNearestEnemy(unitID)
+                local team = enemy and spGetUnitTeam(enemy)
+                if team and GG.CivilianTraffic then GG.CivilianTraffic.JoinSide(unitID, team) end
             end
         end
         -- Peaceful bystanders can evacuate; keep armed/protesting anarchy jobs.
@@ -1761,8 +1757,8 @@ normalBehavourStateMachine = {
 
     end,
     [GameConfig.game.states.postLaunch] = function(lastState, currentState)
+        if spGetUnitTeam(unitID) ~= gaiaTeamID then Spring.TransferUnit(unitID, gaiaTeamID) end
         Spring.SetUnitNeutral(unitID, true)
-        Spring.TransferUnit(unitID, gaiaTeamID)
 
             setOverrideAnimationState(eAnimState.wailing, eAnimState.walking,
                                       true, nil, true)
@@ -1787,7 +1783,8 @@ normalBehavourStateMachine = {
     [GameConfig.game.states.pacification] = function(lastState, currentState)
         if lastState ~= currentState then
             dropLoot()
-            Spring.TransferUnit(unitID, gaiaTeamID)
+            -- Even Gaia-to-Gaia transfers revoke the pedestrian's route.
+            if spGetUnitTeam(unitID) ~= gaiaTeamID then Spring.TransferUnit(unitID, gaiaTeamID) end
             Spring.SetUnitNeutral(unitID, true)
             if bodyConfig.boolArmed == true then
                 Hide(myGun)
