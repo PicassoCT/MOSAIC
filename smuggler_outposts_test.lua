@@ -2,9 +2,21 @@ VFS={Include=function(path) return dofile(path) end}
 local policy=dofile('luarules/configs/material_economy.lua')
 local cfg=policy.smuggler
 local defs,names={},{}
-for i,name in ipairs({cfg.name,cfg.product,cfg.truck,cfg.payload,'ground_tank_day','air_copter_mg','operativeinvestigator','house_asian0'}) do
+for i,name in ipairs({cfg.name,cfg.product,cfg.carriers[1],cfg.payload,'ground_tank_day','air_copter_mg','operativeinvestigator','house_asian0',cfg.destination}) do
  defs[i]={id=i,name=name,speed=(i==5 or i==6) and 60 or 0,canFly=i==6}
  names[name]=defs[i]
+end
+local carriers={}
+for _,name in ipairs(cfg.carriers) do
+ assert(name:match('^truck_arab[0-5]$'), 'cargo must ride in an older pickup')
+ local f=assert(io.open('objects3d/'..name..'.dae'))
+ assert(f:read('*a'):find('name="attachPoint"',1,true))
+ f:close()
+ if not names[name] then
+  names[name]={id=#defs+1,name=name}
+  defs[#defs+1]=names[name]
+ end
+ carriers[names[name].id]=true
 end
 local u,pay,orders,nextID={},0,{},100
 local function add(id,def,team,x,z,built)
@@ -14,7 +26,13 @@ end
 local function all() local r={};for id,v in pairs(u) do if not v.dead then r[#r+1]=id end end;table.sort(r);return r end
 local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u[id]~=nil end,
  GetUnitIsDead=function(id) return not u[id] or u[id].dead end,GetUnitTeam=function(id) return u[id].team end,
- GetUnitDefID=function(id) return u[id] and u[id].def end,GetAllUnits=all,
+ GetUnitDefID=function(id) return u[id] and u[id].def end,GetAllUnits=function()error('departure scanned the whole city')end,
+ GetTeamUnitsByDefs=function(team,def)
+  assert(team==2 and def==9)
+  local r={}
+  for _,id in ipairs(all())do if u[id].team==team and u[id].def==def then table.insert(r,1,id)end end
+  return r
+ end,
  GetUnitHealth=function(id) if u[id] and not u[id].dead then return 100,100,u[id].stun or 0,0,u[id].built end end,
  GetUnitIsActive=function(id) return u[id].active end,GetUnitPosition=function(id) return u[id].x,0,u[id].z end,
  GetUnitRulesParam=function(id,k) return u[id].rules[k] end,SetUnitRulesParam=function(id,k,v) u[id].rules[k]=v end,
@@ -31,7 +49,7 @@ local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u
  DestroyUnit=function(id) u[id].dead=true end,
  AddTeamResource=function(team,res,v) assert(team==2 and res=='energy');pay=pay+v end}
 local G={MaterialEconomy={Side=function(t) return t==2 and 'antagon' or 'protagon' end}}
-local api=dofile('luarules/gadgets/include/smuggler_outposts.lua').New(S,G,{mapSizeX=4000,mapSizeZ=4000},defs,names,{MOVE=10},policy,{[8]=true})
+local api=dofile('luarules/gadgets/include/smuggler_outposts.lua').New(S,G,{mapSizeX=4000,mapSizeZ=4000},defs,names,{MOVE=10,STOP=0},policy)
 assert(api.CanCreate(1,99,2,100,1000));assert(not api.CanCreate(1,99,2,2000,2000))
 assert(not api.CanCreate(1,99,1,100,1000));assert(not api.CanCreate(1,99,2,-100,1000))
 assert(not api.CanCreate(2,99,2));assert(api.CanCreate(3,99,2))
@@ -42,8 +60,13 @@ assert(api.BuildStep(10,2,20,2,.1));assert(not api.BuildStep(11,2,20,2,.1))
 u[10].active=false;assert(not api.BuildStep(10,2,20,2,.1));u[10].active=true
 add(30,8,0,1800,1000)
 add(31,8,0,390,1000) -- just inland, too close to the departure area
+add(32,9,3,480,1000) -- wrong team
+add(33,9,2,520,1000,.83) -- still building
+add(34,9,2,1800,1000)
+add(35,9,2,2400,1000)
+add(36,9,2,100,2700) -- exact tie, higher ID visited first
 api.Frame(15)
-assert(#orders==1 and u[orders[1].id].def==3,'productive batch must send a refugee truck')
+assert(#orders==1 and carriers[u[orders[1].id].def],'productive batch must send a refugee truck')
 local truck=orders[1].id;assert(orders[1].p[1]==1800 and orders[1].p[3]==1000,'truck not going into city')
 local payload=truck+1;assert(u[payload].parent==truck and u[truck].team==0)
 local before=nextID
@@ -79,4 +102,24 @@ u[43].dead=true;api.Frame(495);assert(not api.Cloak(10),'discovered outpost recl
 -- Destroying the outpost does not magically remove trucks already en route.
 api.Remove(10);assert(not u[truck].dead)
 u[truck].x=1800;api.Frame(510);assert(u[truck].dead and u[payload].dead,'arriving convoy leaked units')
+-- Target changes after departure, including losing all eligible safehouses.
+local second=truck+2
+assert(carriers[u[second].def] and u[truck].def~=u[second].def)
+u[34].team=3
+api.Frame(525)
+assert(G.SmugglerTraffic[second].goal.id==36)
+u[35].dead=true;u[36].dead=true;api.Frame(540)
+assert(not G.SmugglerTraffic[second].goal and orders[#orders].cmd==0)
+-- A completed batch waits for a valid receiver, never the map centre.
+add(50,1,2);api.Track(50,1,2)
+add(51,2,2,100,1000,.1);api.Track(51,2,2,50);api.Finish(51,2,2)
+local last=nextID;api.Frame(555);assert(nextID==last)
+u[33].built=1
+api.Frame(585);assert(nextID==last+2)
+local r=G.SmugglerTraffic[nextID-1]
+assert(r and r.goal.id==33 and r.team==2 and carriers[u[nextID-1].def])
+assert((u[nextID-1].x-r.goal.x)^2+(u[nextID-1].z-r.goal.z)^2>160^2)
+api.Frame(630);assert(G.SmugglerTraffic[second].goal.id==33)
+api.Frame(9000);assert(not next(G.SmugglerTraffic))
+print('PASS: older pickups, nearest completed team safehouse, capture, rerouting and waiting')
 print('PASS: border and faction placement, paid production, stalls, bounded inbound traffic, one-time payout, captures, military-only discovery and convoy cleanup')
