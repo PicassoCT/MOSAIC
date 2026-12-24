@@ -934,8 +934,13 @@ function widget:Initialize()
 	hijacklayout()
 
 	iconTypesMap = {}
-	if Script.LuaRules('GetIconTypes') then
-		iconTypesMap = Script.LuaRules.GetIconTypes()
+	if Script.LuaRules and Script.LuaRules('GetIconTypes') then
+		iconTypesMap = Script.LuaRules.GetIconTypes() or {}
+	else
+		-- Some Recoil builds do not expose the LuaRules bridge to LuaUI.
+		for name, profile in pairs(VFS.Include("gamedata/IconTypes.lua")) do
+			iconTypesMap[name] = profile.bitmap
+		end
 	end
 
 	-- Get our starting unit
