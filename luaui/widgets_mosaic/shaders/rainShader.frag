@@ -488,9 +488,21 @@ bool reflectionDepthDelta(vec3 position, out vec2 screenUV, out float delta)
     return true;
 }
 
-vec4 rayMarchForReflection(vec3 reflectionPosition, vec3 reflectDir)
+float reflectionDetail(float pixel) {
+    // At a shallow viewing angle the far end of a street can already be
+    // under-resolved even though the camera is close to the ground.
+    float zoom = smoothstep(600.0, 1700.0, rainAltitude);
+    float footprint = smoothstep(0.75, 2.0, pixel);
+    return 1.0 - max(zoom, footprint);
+}
+
+vec4 rayMarchForReflection(vec3 reflectionPosition, vec3 reflectDir, float detail)
 {
+    // Keep the sample positions fixed during zoom. Fade the end of the
+    // ray before dropping probes so changes in budget cannot move a hit.
+    float reach = mix(128.0, REFLECTION_DISTANCE, detail * detail);
     float previousDistance = 0.0;
+    float lowDelta = 0.0;
     bool wasInFront = false;
     for (int i = 1; i <= REFLECTION_STEPS; ++i)
     {
@@ -512,36 +524,44 @@ vec4 rayMarchForReflection(vec3 reflectionPosition, vec3 reflectDir)
                 float middleDelta;
                 if (!reflectionDepthDelta(reflectionPosition + reflectDir * middle,
                                           middleUV, middleDelta)) return NONE;
-                if (middleDelta >= 0.0) high = middle;
-                else low = middle;
+                // Both bracket endpoints were already sampled. Keep their
+                // depths so that checking the silhouette costs no extra reads.
+                if (middleDelta >= 0.0) {
+                    high = middle;
+                    hitUV = middleUV;
+                    delta = middleDelta;
+                } else {
+                    low = middle;
+                    lowDelta = middleDelta;
+                }
             }
-            if (!reflectionDepthDelta(reflectionPosition + reflectDir * high,
-                                      hitUV, delta)) return NONE;
             if (delta < 0.0 || delta > REFLECTION_THICKNESS) return NONE;
             // A depth step can bracket zero without the ray hitting either
             // surface. Refinement must converge in depth as well as distance.
-            vec2 lowUV; float lowDelta;
-            if (!reflectionDepthDelta(reflectionPosition + reflectDir * low,
-                                      lowUV, lowDelta)) return NONE;
             float interval=max(high-low,0.0001);
             float continuity=max(0.10,interval*2.0);
             if(lowDelta < -1.0e10 || delta-lowDelta>continuity) return NONE;
             vec2 edgeDistance = min(hitUV, vec2(1.0) - hitUV);
             float fade = smoothstep(0.0, 0.05, min(edgeDistance.x, edgeDistance.y));
-            fade *= 1.0 - smoothstep(REFLECTION_DISTANCE * 0.8, REFLECTION_DISTANCE, high);
+            fade *= 1.0 - smoothstep(reach * mix(0.55, 0.8, detail), reach, high);
             return vec4(texture2D(screentex, hitUV).rgb * fade, fade);
         }
+        if (distanceAlongRay >= reach) break;
+        lowDelta = delta;
         wasInFront = delta < 0.0;
         previousDistance = distanceAlongRay;
     }
     return NONE;
 }
 
-vec4 getReflection(vec3 reflectionPosition, vec3 localLight, float detail)
+vec4 getReflection(vec3 reflectionPosition, vec3 localLight, float detail, float layerWeight)
 {
     if(rainIsolation>0.5 && rainIsolation<1.5) return NONE;
-    if (!NormalIsWaterPuddle) return NONE;
+    if (!NormalIsWaterPuddle || layerWeight <= 0.0) return NONE;
     float wetness = NormalIsOnUnit ? rainPercent : terrainWetness;
+    // Only spend depth reads on a reflection that can affect the final
+    // composite. Fade the weakest highlights into the local light field.
+    detail *= smoothstep(0.5 / 255.0, 2.0 / 255.0, layerWeight * wetness * detail);
     // At city scale the existing radiance field supplies broad pools of colour.
     // Keep both paths premultiplied so missed rays fade without dark edges.
     vec4 distant = NONE;
@@ -558,7 +578,7 @@ vec4 getReflection(vec3 reflectionPosition, vec3 localLight, float detail)
     vec3 normal = normalize(vertexNormal * 2.0 - 1.0);
     vec3 incidentDir = normalize(reflectionPosition - eyePos);
     vec3 reflectDir = normalize(reflect(incidentDir, normal));
-    vec4 hit = rayMarchForReflection(reflectionPosition + normal * 0.25, reflectDir);
+    vec4 hit = rayMarchForReflection(reflectionPosition + normal * 0.25, reflectDir, detail);
     return mix(distant, hit, detail);
 }
 
@@ -614,9 +634,9 @@ vec4 GetTerrainRainWater(vec3 p, vec3 n, float detail, float pixel) {
     float fresnel=0.08+0.55*pow(1.0-max(dot(n,toEye),0.0),3.0);
     vec3 target=scene*mix(0.96,0.99,clamp(water.w,0.0,1.0))
         +max(skyCol,vec3(0))*fresnel*0.08;
-    vec4 reflected=getReflection(p,localLight,detail);
-    target=mix(target,reflected.rgb/max(reflected.a,0.0001),
-        reflected.a*smoothstep(0.05,0.4,water.w)*(0.3+fresnel));
+    float reflectivity=smoothstep(0.05,0.4,water.w)*(0.3+fresnel);
+    vec4 reflected=getReflection(p,localLight,detail,reflectivity*water.x*0.72);
+    target=mix(target,reflected.rgb/max(reflected.a,0.0001),reflected.a*reflectivity);
     target*=1.0-0.65*max(-curvedLight,0.0);
     float foam=rainIsolation>2.5 ? 0.0 : clamp(water.z/max(water.x,0.0001),0.0,1.0);
     // Foam scatters the available light rather than depending on specular angle.
@@ -634,9 +654,8 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     vec3 n = normalize(vertexNormal*2.0-1.0);
     vec2 water = surfaceWaterWeights(n.y);
     // Evaluate the derivative-bearing runoff once, before the flat/roof branch.
-    // Keep the expensive ray branch uniform across the screen.
-    float detail = 1.0 - smoothstep(1100.0, 1700.0, rainAltitude);
     float pixel=max(length(dFdx(pixelPos)),length(dFdy(pixelPos)));
+    float detail=reflectionDetail(pixel);
     vec4 slopeWater=GetTerrainRainWater(pixelPos,n,detail,pixel);
     vec3 slopeEnergy=runoffEnergy;
     float slopeCoverage=runoffCoverage;
@@ -667,11 +686,11 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     lighting /= 1.0+max(luminance,0.22);
     vec3 toEye = normalize(eyePos-pixelPos);
     float fresnel = 0.08+0.55*pow(1.0-max(dot(n,toEye),0.0),3.0);
-    vec4 reflected = getReflection(pixelPos, localLight, detail);
+    float reflectivity = max(water.y*puddle,roofFilm)*(0.3+fresnel);
+    vec4 reflected = getReflection(pixelPos, localLight, detail, reflectivity*coverage*0.65);
     // Dark wet substrate + patchy reflection replaces the old uniform blue veil.
     vec3 target = scene*mix(0.68,0.86,water.y) + max(skyCol,vec3(0))*fresnel*0.08;
-    target = mix(target,reflected.rgb/max(reflected.a,0.0001),
-                 reflected.a*max(water.y*puddle,roofFilm)*(0.3+fresnel));
+    target = mix(target,reflected.rgb/max(reflected.a,0.0001),reflected.a*reflectivity);
     float ringWetness = water.x*water.y*(0.4+0.6*puddle);
     vec3 rippleNormal=normalize(n-vec3(rippleSlope.x,0,rippleSlope.y)*ringWetness);
     vec3 lightDirection=dot(sunPos,sunPos)>0.001 ? normalize(sunPos) : normalize(vec3(0.4,0.7,0.3));
@@ -910,7 +929,7 @@ void main(void)
 
     if (reflectionDebug > 0.5)
     {
-        gl_FragColor = vec4(getReflection(worldPos, vec3(0), 1.0).rgb, 1.0);
+        gl_FragColor = vec4(getReflection(worldPos, vec3(0), 1.0, 1.0).rgb, 1.0);
         return;
     }
 
@@ -923,13 +942,14 @@ void main(void)
         surfacePos=GetWorldPosAtUV(uv,surfaceDepth);
     // Keep derivatives in uniform control flow, including shoreline quads.
     if(NormalIsSky) vertexNormal=vec3(0.5,1.0,0.5);
-    vec4 surfaceFX=GetGroundReflectionRipples(surfacePos);
     float visibility=NormalIsSky ? 0.0
         : rainSurfaceVisibility(surfacePos,worldPos,surfaceDepth,depthAtPixel.r);
     // Fade the finished terrain contribution, after its relief derivatives.
     // Alpha, additive glints, foam and the diagnostic mask must agree; fading
     // only alpha leaves bright traces across the engine's shore-wave band.
     float surfaceVisibility=visibility*(NormalIsOnGround ? terrainShoreFade(surfacePos.y) : 1.0);
+    NormalIsWaterPuddle = NormalIsWaterPuddle && surfaceVisibility > 0.0;
+    vec4 surfaceFX=GetGroundReflectionRipples(surfacePos);
     surfaceFX.a*=surfaceVisibility;
     runoffEnergy*=surfaceVisibility;
     runoffCoverage*=surfaceVisibility;
