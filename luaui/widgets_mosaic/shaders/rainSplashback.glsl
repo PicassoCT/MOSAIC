@@ -21,7 +21,9 @@ vec4 drawRainSplashback(vec3 surface, vec3 encodedNormal, vec3 rayDir,
     vec3 n = encodedNormal * 2.0 - 1.0;
     n /= max(length(n), 0.00001);
     float distanceToSurface = length(surface - eyePos);
-    float fade = (1.0 - smoothstep(1200.0, 2600.0, distanceToSurface));
+    // Fade airborne drops before the wide view. Once invisible, skip the
+    // entire 3x3 impact search below, independently of streaks and puddles.
+    float fade = 1.0 - smoothstep(1200.0, SPLASH_END, max(distanceToSurface, rainAltitude));
     fade *= smoothstep(0.8, 0.97, n.y);
     // A bounded neighbourhood cannot cover arbitrarily grazing views. Fade
     // before the expanded shell could reach outside the 3x3 cell neighbourhood.
@@ -134,7 +136,7 @@ vec4 drawRunoffSpray(vec3 surface,vec3 encodedNormal,vec3 rayDir,
     vec3 n=normalize(encodedNormal*2.0-1.0);
     float facing=dot(n,-rayDir);
     float distanceToSurface=length(surface-eyePos);
-    float fade=(1.0-smoothstep(500.0,1100.0,distanceToSurface))
+    float fade=(1.0-smoothstep(500.0,1100.0,max(distanceToSurface,rainAltitude)))
         *(1.0-smoothstep(0.5,1.5,pixelAngle*distanceToSurface))
         *smoothstep(0.35,0.6,facing);
     if(!groundPixel || terrainWetness<0.7 || n.y<0.25 || fade<=0.0

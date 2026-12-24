@@ -79,6 +79,7 @@ uniform float reflectionDebug;
 uniform float rainIsolation;
 uniform float rainDetailDebug;
 uniform vec3 eyePos;
+uniform float rainAltitude;
 uniform vec3 eyeDir;
 uniform vec3 sunCol;
 uniform vec3 sunPos;
@@ -571,6 +572,8 @@ vec4 paintRainSky(vec2 rotatedUV)
 	}
 }
 
+const float SPLASH_END = 1800.0;
+
 // RAIN_LIGHT_GLITTER
 // SURFACE_WATER
 // Terrain water is composited by the existing rain pass from deferred ground
@@ -919,12 +922,15 @@ void main(void)
         vec4 distantRain=drawDistantRain(rayDir,sceneDistance);
         float rainAlpha=1.0-(1.0-rain.a)*(1.0-distantRain.a);
         rain=vec4((rain.rgb*rain.a+distantRain.rgb*distantRain.a)/max(rainAlpha,0.00001),rainAlpha);
-        splash = drawRainSplashback(worldPos, vertexNormal, rayDir, sceneDistance, NormalIsSky);
-        vec4 runoffSpray=drawRunoffSpray(surfacePos,vertexNormal,rayDir,sceneDistance,NormalIsOnGround);
-        if(rainIsolation>2.5) runoffSpray=NONE;
-        float combinedSplashAlpha=1.0-(1.0-splash.a)*(1.0-runoffSpray.a);
-        splash=vec4((splash.rgb*splash.a*(1.0-runoffSpray.a)+runoffSpray.rgb*runoffSpray.a)
-                    /max(combinedSplashAlpha,0.00001),combinedSplashAlpha);
+        // A uniform branch skips both impact searches across the whole view.
+        if (rainAltitude < SPLASH_END) {
+            splash = drawRainSplashback(worldPos, vertexNormal, rayDir, sceneDistance, NormalIsSky);
+            vec4 runoffSpray=drawRunoffSpray(surfacePos,vertexNormal,rayDir,sceneDistance,NormalIsOnGround);
+            if(rainIsolation>2.5) runoffSpray=NONE;
+            float combinedSplashAlpha=1.0-(1.0-splash.a)*(1.0-runoffSpray.a);
+            splash=vec4((splash.rgb*splash.a*(1.0-runoffSpray.a)+runoffSpray.rgb*runoffSpray.a)
+                        /max(combinedSplashAlpha,0.00001),combinedSplashAlpha);
+        }
     }
     if (rainDetailDebug > 2.5) {
         gl_FragColor = vec4(NormalIsSky ? vec3(0) : vertexNormal,1);
