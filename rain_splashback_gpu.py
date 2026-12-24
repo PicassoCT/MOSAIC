@@ -27,8 +27,9 @@ void main(){
     float visible = rainSurfaceVisibility(surface,scene,depth,texture2D(dephtCopyTex,uv).r);
     // Flat patch with a 3-unit pixel footprint eliminates subpixel ripple relief.
     vec2 at = perspective>0.5 ? surface.xz : (gl_FragCoord.xy+vec2(shift,0))*3.0;
-    vec4 wet = GetGroundReflectionRipples(vec3(at.x,12,at.y));
-    vec3 energy = NormalIsSky ? vec3(0) : runoffEnergy * visible;
+    GetGroundReflectionRipples(vec3(at.x,12,at.y));
+    vec4 layer = composeRainEffects(vec3(0), vec4(0,0,0,1), NONE, NONE, runoffEnergy);
+    vec3 energy = NormalIsSky ? vec3(0) : layer.rgb * layer.a * visible;
     gl_FragColor = showPuddles > 0.5 ? vec4(surfacePuddleMask(at))
                                      : vec4(energy, max(energy.r,max(energy.g,energy.b)));
 }
@@ -63,7 +64,9 @@ far = at_height(1900)
 assert near != far and near == at_height(225) and far == at_height(650)
 for h,expected in [(35,near),(437.5,at_height(437.5)),(1900,far)]:
     assert 4 < sum(a>.01 for a in expected[3::4]) < 450
-    assert all(v==0 for v,m in zip(expected,mask) if m==0), 'light on dry pavement'
+    # Outside deep puddles the wet film still gets 40% of the ripple signal.
+    thin = max(v for v,m in zip(expected[3::4],mask[3::4]) if m==0)
+    assert 0 < thin < max(expected), ('thin film lost splashes or overpowers deep puddles',h,thin)
     assert at_height(h)==expected
     sf('shift',1); shifted=render(splash); sf('shift',0)
     for y in range(64):
@@ -76,6 +79,7 @@ assert max(abs(c-.5*b) for b,c in zip(far,at_height(3900))) < .005
 assert max(at_height(4600))==0
 assert at_height(35)==near
 sf('rainPercent',0); off(); sf('rainPercent',1)
+sf('terrainWetness',0); off(); sf('terrainWetness',1)
 texture(0,wall); off(); texture(0,empty); texture(2,(1,0,0,0)); off()
 texture(0,up); texture(2,(.5,0,0,0))
 texture(1,up); texture(3,(.4,0,0,0)); assert render(splash)==near
@@ -88,3 +92,22 @@ lit=render(splash)
 assert max(lit[::4])>0 and max(lit[1::4])==max(lit[2::4])==0
 texture(6,(1,0,0,0)); off(); sf('rainLightActive',0)
 print('PASS: animated near/far flashes, stable pan, zoom blend, orbital fade, dry/vertical/sky/hidden surfaces, roofs and coloured radiance')
+
+# The midgame report freezes at t=15. Under linear filtering, interpolated
+# start times used to make almost every impact fade out together at this phase.
+# This fixture measures the added ground light, including the final wet blend.
+wetness=.627485
+sf('rainPercent',.635789); sf('terrainWetness',wetness)
+sv('sunCol',(.15,.15,.15)); sv('skyCol',(.12,.12,.12))
+for altitude in (88,515,1449,1887):
+    sf('rainAltitude',altitude)
+    energy=[]
+    for i in range(24):
+        sf('time',15+i/21.6)
+        light=render(splash)[3::4]
+        if i==0:
+            assert sum(v>12/255 for v in light)>=3, ('faint report frame',altitude,max(light))
+        energy.append(sum(light))
+    assert min(energy)>.25*max(energy), ('synchronized dimming',altitude,min(energy),max(energy))
+sf('terrainWetness',1); sf('rainPercent',1); sf('time',.2)
+print('PASS: visible impacts at the report phase and no synchronized dimming over a full pulse cycle')
