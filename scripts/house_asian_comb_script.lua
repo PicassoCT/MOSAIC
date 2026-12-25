@@ -133,11 +133,12 @@ function buildAnimation()
     if GG.MarkBuildingClearanceDirty then GG.MarkBuildingClearanceDirty(unitID) end
 end
 
+local waterfalls = {}
 function setupWaterfalls()
     -- Keep the authored meshes still. The unsynced waterfall shader supplies
     -- continuous downward flow instead of randomly flipping them every 35 ms.
     -- Publish exact pieces so clients/reloads use only this building's variant.
-    local waterfalls = {}
+    waterfalls = {}
     local function addGroup(name)
         for _, water in ipairs(TablesOfPieceGroups[name] or {}) do
             waterfalls[#waterfalls + 1] = water
@@ -270,18 +271,25 @@ function script.Activate() return 1 end
 
 function script.Deactivate() return 0 end
 
+local function setWaterfallsVisible(visible)
+    for _, water in ipairs(waterfalls) do
+        SetRadiancePiece(water, visible, "diffuse", "luxor_waterfall")
+    end
+    Spring.SetUnitRulesParam(unitID, "luxor_waterfall_visible", visible and 1 or 0, {inlos = true})
+end
+
 function showHouse()
     boolHouseHidden = false
     showT(ToShowTable)
     SetRadiancePlaceables(ToShowTable, true)
-    Spring.SetUnitRulesParam(unitID, "luxor_waterfall_visible", 1, {inlos = true})
+    setWaterfallsVisible(true)
 end
 
 function hideHouse()
     boolHouseHidden = true
     hideT(ToShowTable)
     SetRadiancePlaceables(ToShowTable, false)
-    Spring.SetUnitRulesParam(unitID, "luxor_waterfall_visible", 0, {inlos = true})
+    setWaterfallsVisible(false)
 end
 
 boolDoneShowing = false

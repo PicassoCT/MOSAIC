@@ -500,30 +500,41 @@ function findLowestPieceInTableFromWithSuggestion(suggestedIndex, candidates)
     return selected
 end
 
-local pieceList = Spring.GetUnitPieceList(unitID)
-function pieceToShowLightBlink(pieceToShow)
-    pieceName = pieceList[pieceToShow]
-    if pieceName then
-        lightName = pieceName.."Light"
-        if TablesOfPieceGroups[lightName] then
-            StartThread(lightPost, lightName, math.random(2,5)*500)
-        end
-    end
+-- One independent beacon pair per selected tower. Project5 has the bright
+-- UVs on its second mesh. The other paired roofs use the first mesh.
+local roofLights, registeredLights = {}, {}
+local function drawBeacon(light)
+    local visible = boolDoneShowing and not boolHouseHidden
+    local lit = visible and light.on
+    if lit then Show(light.bright) else Hide(light.bright) end
+    if visible and not light.on then Show(light.dark) else Hide(light.dark) end
+    SetObjectiveGlowSlot(light.slot, lit and light.bright or nil)
 end
 
-function lightPost(name, blinkTime)
+local function refreshBeacons()
+    for _,light in ipairs(roofLights) do drawBeacon(light) end
+end
 
+local function lightPost(light, blinkTime)
     while true do
-        Show(TablesOfPieceGroups[name][1])
-        Hide(TablesOfPieceGroups[name][2])
         Sleep(blinkTime)
-        Show(TablesOfPieceGroups[name][2])
-        Hide(TablesOfPieceGroups[name][1])
-        Sleep(blinkTime)
+        light.on = not light.on
+        if boolDoneShowing and not boolHouseHidden then drawBeacon(light) end
     end
 end
 
-boolBuildingShadowIsGameRelevant = false
+function pieceToShowLightBlink(pieceToShow)
+    local name = pieceNr_pieceName[pieceToShow]
+    local pair = name and TablesOfPieceGroups[name.."Light"]
+    if not pair or not pair[1] or not pair[2] or registeredLights[pieceToShow] then return end
+    registeredLights[pieceToShow] = true
+    local bright = name == "Project5" and 2 or 1
+    local light = {bright=pair[bright], dark=pair[3-bright], on=bright==1,
+        slot="roof_beacon_"..(#roofLights+1)}
+    roofLights[#roofLights+1] = light
+    StartThread(lightPost, light, math.random(2,5)*500)
+end
+
 function buildBuilding()
     hideAll(unitID)
     Show(Icon)
@@ -602,6 +613,7 @@ function buildBuilding()
     buildingClearanceReady = true
     if GG.MarkBuildingClearanceDirty then GG.MarkBuildingClearanceDirty(unitID) end
     Sleep(restSleep)
+    Spring.SetUnitRulesParam(unitID, "roof_beacon_count", #roofLights, {inlos=true})
     boolDoneShowing = true
     showHouse()
     Hide(Icon)
@@ -637,6 +649,7 @@ end
 function showHouse()
     boolHouseHidden = false
     showT(ToShowTable)
+    refreshBeacons()
     updateWindowGeometryRevision(false)
     SetRadiancePlaceables(ToShowTable, true)
     setArcologyLighting(true)
@@ -645,6 +658,7 @@ end
 function hideHouse()
     boolHouseHidden = true
     hideT(ToShowTable)
+    refreshBeacons()
     updateWindowGeometryRevision(true)
     SetRadiancePlaceables(ToShowTable, false)
     setArcologyLighting(false)

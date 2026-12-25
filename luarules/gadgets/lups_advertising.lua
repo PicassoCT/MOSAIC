@@ -300,6 +300,66 @@ local function attachHelion(id)
     return handles
 end
 
+-- These models swap their body for an engine-drawn, translucent Icon mesh
+-- on cloak. Allied vision is essential: a glow must never betray a hideout.
+local spGetUnitAllyTeam,spGetMyAllyTeamID=Spring.GetUnitAllyTeam,Spring.GetMyAllyTeamID
+local function attachCloakIcon(id,_,profile)
+    if not profile.source then
+        local map=spGetUnitPieceMap(id)
+        if not map then return end
+        local pieces={}
+        for name,piece in pairs(map) do
+            if name=="Icon" or (profile.multi and name:match("^Icon%d+$")) then
+                pieces[piece]=0.22
+            end
+        end
+        if not next(pieces) then return {} end
+        profile.source=function(unit)
+            if not spGetUnitIsCloaked(unit) or not spIsUnitInView(unit) or spGetUnitNoDraw(unit)
+                or spGetUnitRulesParam(unit,"raid_interior_hidden")==1
+                or (profile.multi and spGetUnitRulesParam(unit,"nimrod_fired")==1) then return end
+            if spGetUnitAllyTeam(unit)~=spGetMyAllyTeamID() then
+                local spectator,full=spGetSpectatingState()
+                if not spectator or not full then return end
+            end
+            return pieces
+        end
+    end
+    local handles={}
+    add(handles,{unit=id,teamTint=true,colormap={{1,1,1,1}},
+        pieceSetSource=profile.source,pieceStyle=pieceStrength})
+    return handles
+end
+for _,name in ipairs({"protagonassembly","antagonassembly","protagonsafehouse","antagonsafehouse",
+        "aicore","hivemind","propagandaserver","launcher","nimrod","warheadfactory",
+        "blacksite"}) do
+    if UnitDefNames[name] then
+        profiles[UnitDefNames[name].id]={create=attachCloakIcon,multi=name=="nimrod"}
+    end
+end
+
+local function attachRoofBeacons(id)
+    local count = spGetUnitRulesParam(id, "roof_beacon_count")
+    if not count then return end -- still choosing the towers
+    local handles = {}
+    for i=1,count do
+        local key = "roof_beacon_"..i
+        add(handles, {
+            unit=id, colormap={{1,0.07,0.035,0.65}},
+            pieceSource=function(unit)
+                if spGetUnitNoDraw(unit) or spGetUnitIsCloaked(unit)
+                    or spGetUnitRulesParam(unit, "raid_interior_hidden")==1 then return end
+                local piece=spGetUnitRulesParam(unit,key)
+                if piece and piece>=0 then return piece end
+            end,
+        })
+    end
+    return handles
+end
+for _,name in ipairs({"house_asian1","house_asian3"}) do
+    if UnitDefNames[name] then profiles[UnitDefNames[name].id]={create=attachRoofBeacons} end
+end
+
 if UnitDefNames.armybase then profiles[UnitDefNames.armybase.id] = {create=attachBase} end
 if UnitDefNames.helion then profiles[UnitDefNames.helion.id] = {create=attachHelion} end
 

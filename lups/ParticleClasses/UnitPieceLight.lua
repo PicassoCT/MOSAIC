@@ -342,7 +342,7 @@ function UnitPieceLight:Visible()
     ox, oy, oz = spGetUnitDrawPosition(self.unit)
     if not ox then return false end
   end
-  if self.shading then
+  if self.shading or self.teamTint then
     local team = spGetUnitTeam(self.unit)
     if not team then return false end
     self.r, self.g, self.b = spGetTeamColor(team)

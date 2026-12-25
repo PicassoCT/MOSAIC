@@ -956,6 +956,11 @@ local function drawNeonPieces(captureLayer, domain)
                         or not ObjectiveSources.PlaceableEligible(unitID, tonumber(placeable))) then
                         strength=0
                     end
+                elseif descriptor and descriptor.preset=='luxor_waterfall' then
+                    -- A dim area source on the actual falling water, independent
+                    -- of the building atlas and outside the direct lamp budget.
+                    strength=ObjectiveSources.PlaceablesVisible(unitID) and 0.16 or 0
+                    color, textured={0.10,0.44,1.0},0
                 elseif mode=='lamp' then
                     lamps=ObjectiveSources.AttachedLights(unitID,pieceID,descriptor.preset,frame)
                     lamp=lamps[1]
