@@ -55,7 +55,7 @@ local api=controller.New(Spring,{mapSizeX=4000,mapSizeZ=4000},
     {[1]={maxWeaponRange=650}},{ground_tank_day={id=1}},CMD,
     function(index) return exits[index][1],exits[index][2] end,
     function(id) return protected[id] end,
-    function(guard,id,line) calls[#calls+1]=line end,
+    function(guard,id,line,clip) assert(line and clip);calls[#calls+1]=clip end,
     function(id)return disguise[id]end)
 
 local function tick(frame)
@@ -78,6 +78,7 @@ tick(193);assert(#calls==0,"warn only once the patrol is in place");tick(195);as
 tick(255);assert(#calls==2 and not units[first].target)
 tick(314);assert(not units[first].target)
 tick(315);assert(units[first].target==1 and api.CanEngage(1) and not api.CanEngage(3))
+assert(table.concat(calls,",")=="closed,final,fire")
 units[1].vx=1;assert(not api.CanEngage(1));tick(330)
 assert(units[first].target==2 and api.TurningBack(1),'turning back cancels fire')
 protected[2]=true;tick(345);assert(not units[first].target and not api.CanEngage(2))
