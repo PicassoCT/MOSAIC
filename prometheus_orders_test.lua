@@ -31,7 +31,7 @@ local function definitions()
         'units/antagon/OperativePropagator.lua','units/protagon/operativeInvestigator.lua',
         'units/antagon/antagonSafehouse.lua','units/protagon/protagonSafehouse.lua',
         'units/shared/house_expansions/propagandaserver.lua','units/shared/house_expansions/Assembly.lua',
-        'units/shared/house_expansions/hivemind.lua','units/neutral/house_vtol.lua',
+        'units/shared/house_expansions/hivemind.lua','units/neutral/house_vtol.lua','units/neutral/spycam.lua',
         'units/shared/human/OperativeAsset.lua','units/shared/human/CivilianAgent.lua',
         'units/shared/chasis/air/copter/air_copter_scoutlett.lua',
         'units/shared/chasis/ground/walker/ground_walker_mg.lua',
@@ -125,6 +125,7 @@ local function world(side)
         GetUnitIsDead=function(id) return not w.units[id] end,
         ValidUnitID=function(id) return w.units[id]~=nil end,
         GetUnitTeam=function(id) return w.units[id] and w.units[id].team end,
+        GetUnitIsBuilding=function(id) return w.units[id] and w.units[id].product end,
         GetUnitHealth=function(id) local u=w.units[id];if u then return u.hp,u.maxHP,0,0,u.built end end,
         GetUnitPosition=function(id) local u=w.units[id];if u then return u.x,0,u.z end end,
         GetUnitRulesParam=function(id,k) return w.units[id] and w.units[id].rules[k] end,
@@ -1138,6 +1139,8 @@ do
     assert(not w.has(base),'duplicate military base during long morph')
     local gate=assert(w.has(-names.checkpoint.id),'build a gated perimeter during conversion')
     assert(gate.id==30 or gate.id==31)
+    local gateX,gateZ=math.abs(gate.params[1]-3072),math.abs(gate.params[3]-3072)
+    assert(gate.params[4]==(gateX>gateZ and 0 or 1),'Helion checkpoint rotated across the access lane')
     for _,id in ipairs({40,41}) do
         assert(w.has(50,id) and w.has(50,id).params[1]==0,'missing dedicated Helion guard')
         assert(w.has(10,id) or w.has(0,id),'guard sent away on a raid')
@@ -1460,3 +1463,70 @@ for _,scenario in ipairs({'wealthy','debt','lowMaterials'}) do
     eq(w.server.gadget.commandAudit[1].rejected,0,'growth orders must pass the real command bridge')
 end
 print('PASS: funded undefeated AI expands real assembly production; debt and low materials block growth; diagnostic ceilings and income priority verified')
+
+do
+ local function offers(builder,product)
+    for _,id in ipairs(names[builder].buildOptions) do if id==names[product].id then return true end end
+ end
+ assert(offers('operativeinvestigator','spycam') and offers('operativepropagator','spycam'))
+ assert(offers('operativepropagator','icon_field_material') and not offers('operativeinvestigator','icon_field_material'))
+ local w=world('antagon');w.energy=3000;w.metal=73000;w.rules.material_income_factor=.1
+ w.add(10,'operativepropagator',1,2200,2100)
+ w.add(11,'house_asian1',0,2300,2100)
+ w.add(12,'armsdealersmuggleroutpost',1,100,500)
+ w.add(13,'warheadfactory',1,1000,1000)
+ w.add(14,'launcher',1,6800,3000)
+ w.add(15,'propagandaserver',1);w.add(16,'propagandaserver',1)
+ w.add(17,'antagonsafehouse',1);w.add(18,'antagonsafehouse',1)
+ w.tick(6002)
+ assert(w.has(-names.icon_field_material.id,10),'Propagator should supplement blocked supply')
+ assert(not w.has(-names.truck_western0.id),'do not buy a second truck while waiting for an unfunded payload')
+ w.orders={};w.tick(6092)
+ assert(w.has(-names.icon_smuggledmaterial.id,12),'outpost stopped below the warhead budget')
+ assert(not w.has(-names.icon_field_material.id,10),'do not duplicate active purchase')
+ print('PASS: Argus menus, field delivery and continued outpost funding')
+end
+
+do
+ local w=world('protagon')
+ w.add(20,'armybase',1,800,800);w.tick(2)
+ assert(w.has(1000+names.helion.id,20))
+ w.add(21,'protagon_morph_armybase_helion',1,800,800,.45)
+ w.units[20].product=21
+ w.orders={};w.tick(4502);w.tick(4592)
+ assert(not w.has(0,20),'do not cancel a progressing Helion when resources run low')
+ w.tick(6392)
+ assert(w.has(0,20),'a truly stalled upgrade must still time out')
+end
+do
+ local w=world('antagon')
+ w.add(20,'launcher',1,4096,2048)
+ w.add(32,'truck_western0',1,3000,2048)
+ w.add(33,'physicspayload',1,3000,2048);w.units[33].carrier=32
+ -- The first candidate is blocked. A retry should skip the approach
+ -- actually attempted, not repeat it after skipping the blocked one.
+ w.client.Spring.TestMoveOrder=function(_,x,_,z) return z~=2048 end
+ w.tick(6002)
+ local first=assert(w.has(10,32))
+ w.orders={}
+ for i=1,11 do
+    w.units[32].z=2048+(i%2)*100
+    w.tick(6002+i*90)
+ end
+ assert(w.has(0,32),'sideways movement must not reset a stalled delivery')
+ local new=assert(w.has(10,32))
+ assert(new.params[1]~=first.params[1] or new.params[3]~=first.params[3],'try a different approach')
+ print('PASS: upgrade deadlines and stalled courier recovery')
+end
+
+do
+ local w=world('antagon')
+ w.add(20,'launcher',1,4096,2048)
+ w.add(32,'truck_western0',1,3000,2048)
+ w.add(33,'physicspayload',1,3000,2048)
+ w.add(34,'truck_western0',2,3000,2048)
+ w.units[33].carrier=34
+ w.tick(6002);w.tick(6992)
+ assert(not w.has(0,32) and not w.has(75,32) and not w.has(10,32),'leave idle truck alone while payload is on a foreign carrier')
+ assert(not w.has(10,34),'never command a foreign carrier')
+end

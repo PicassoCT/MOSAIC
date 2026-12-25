@@ -8,6 +8,7 @@ local function world(transpose,side)
     local names={checkpoint={id=1,xsize=16,zsize=16,metalCost=100,energyCost=500},
         brehmerwall={id=2,xsize=4,zsize=8,metalCost=50,energyCost=100},
         house={id=3,xsize=16,zsize=16}}
+    names.spycam={id=5,xsize=2,zsize=2,metalCost=50,energyCost=100}
     local defs={names.checkpoint,names.brehmerwall,names.house}
     names.ground_truck_mg={id=4};defs[4]=names.ground_truck_mg
     local function pos(x,z) return transpose and {x=z,z=x} or {x=x,z=z} end
@@ -17,7 +18,8 @@ local function world(transpose,side)
         if not w.flat and x>=960 and x<1088 and not (z>=384 and z<768 or z>=1280 and z<1664) then return -20 end
         return 10
     end
-    local spring={GetGroundHeight=height,GetUnitDefID=function()return 3 end,
+    local spring={GetGameRulesParam=function(key)return w.roadData and w.roadData[key] end,
+        GetGroundHeight=height,GetUnitDefID=function()return 3 end,
         GetUnitBlocking=function(id)return not w.noAnchors and id~=w.destroyedAnchor end,GetUnitBuildFacing=function()return 0 end,
         Pos2BuildPos=function(_,x,_,z)return math.floor(x/16+.5)*16,10,math.floor(z/16+.5)*16 end,
         TestBuildOrder=function(_,x,_,z)
@@ -66,6 +68,10 @@ for _,transpose in ipairs({false,true}) do
     local plan=assert(w.findPlan(),'two-bridge city must admit a complete boundary')
     assert(plan.axis==(transpose and 2 or 1) and plan.cut>=960 and plan.cut<1088)
     assert(#plan.gates==2 and #plan.walls>0)
+    for _,gate in ipairs(plan.gates) do
+        assert(gate.slot.facing==(transpose and 1 or 0),'gate lane must cross the partition')
+    end
+    assert(w.orders[1].site.facing==(transpose and 1 or 0),'builder lost the gate facing')
     assert(#w.orders==1 and w.orders[1].name=='checkpoint')
     for i=1,5 do w.tick()end
     assert(#w.orders==1,'pending checkpoint was submitted twice')
@@ -87,6 +93,12 @@ for _,transpose in ipairs({false,true}) do
     w.tick();local reserved=0
     for _,u in ipairs(w.context.guards) do if w.manager.Reserved(u.id)then reserved=reserved+1 end end
     assert(reserved==2 and #w.moves==2,'one guard per crossing, no more than half the force')
+    for _,move in ipairs(w.moves) do
+        local along=transpose and move.pos.x or move.pos.z
+        for _,gate in ipairs(plan.gates) do
+            assert(math.abs(along-gate.center)>=64,'guard parked in vehicle lane')
+        end
+    end
     w.context.emergency=true;w.tick()
     for _,u in ipairs(w.context.guards) do assert(not w.manager.Reserved(u.id),'home defence must take priority')end
     -- Loss, transfer, or destruction removes a structure from the owned inventory.
@@ -98,7 +110,43 @@ assert(not w.manager.GetPlan() and #w.orders==0 and w.reads==0,'Antagon must rem
 w=world();w.context.home=w.pos(256,1600);w.context.builders[1].pos=w.pos(512,1600)
 assert(w.findPlan());assert(w.orders[1].site.pos.z>1000,'start at the reachable nearby crossing, not fixed north-to-south order')
 w=world();w.flat=true;w.noAnchors=true;assert(not w.findPlan() and #w.orders==0,'do not build an unanchored wall across open fields')
-assert(w.manager.status=='waiting: four blocking city anchors','missing anchors must not keep an obsolete income status')
+assert(w.manager.status=='waiting: no affordable anchored dividing line','open fields must not masquerade as barriers')
+w.context.targets={{kind='production',pos=w.pos(760,680)}}
+w.context.emergency=true
+for i=1,20 do w.tick()end
+assert(#w.orders==0,'home under attack')
+w.context.emergency=false
+w.tick();assert(#w.orders==1 and w.orders[1].name=='checkpoint')
+w.finish()
+for i=1,20 do w.tick()end
+assert(#w.orders==2 and w.orders[2].name=='spycam')
+w.finish()
+for i=1,20 do w.tick()end
+assert(#w.orders==2,'do not carpet the same district')
+-- Local checkpoints use the public road bearing, independent of which
+-- side of the house it lies on. A perpendicular road would lead into a wall.
+for _,case in ipairs({{'640,800;1280,800',0},{'960,544;960,1184',1},
+        {'1280,800;640,800',0},{'960,1184;960,544',1}}) do
+    local v=world()
+    v.context.houses={}
+    v.context.targets={{kind='production',pos={x=816,z=656}}}
+    v.roadData={city_roads_revision=1,city_roads_chunks=1,
+        city_roads_chunk_1='1|map\n61|62|32|'..case[1]}
+    v.tick()
+    local o=assert(v.orders[1],'no street checkpoint')
+    assert(o.name=='checkpoint' and o.site.facing==case[2],'lane runs across the street')
+    assert(case[2]==0 and o.site.pos.z==800 or case[2]==1 and o.site.pos.x==960,'missed road centre')
+    local blocked=world()
+    blocked.context.houses={}
+    blocked.context.targets=v.context.targets
+    blocked.roadData=v.roadData
+    blocked.impassable=true
+    blocked.tick()
+    assert(#blocked.orders==0,'no checkpoint without a passable approach')
+end
+w=world();w.noAnchors=true
+local rivers=assert(w.findPlan(),'passable buildings should still permit water-anchored crossings')
+assert(#rivers.geometry.houses==0 and #rivers.gates==2 and w.orders[1].name=='checkpoint')
 w=world();w.context.metal=2050;assert(w.findPlan());assert(#w.orders==0,'essential economic reserves were consumed')
 w.context.metal=10000;w.tick();assert(#w.orders==1)
 w=world();w.context.servers=1;for i=1,50 do w.tick()end

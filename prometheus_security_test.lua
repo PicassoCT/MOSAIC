@@ -109,6 +109,8 @@ for _,offset in ipairs({{0,1800},{1800,0},{0,-1400},{-1400,0}}) do
     for _,slot in ipairs(plan.slots) do assert(slot.name=='brehmerwall','no factory checkpoint') end
     local launcher=assert(w.manager.GetPlans()[21],'launcher perimeter planned')
     assert(launcher.slots[1].name=='checkpoint','launcher retains its checkpoint policy')
+    assert(launcher.slots[1].facing==(launcher.dir.x~=0 and 0 or 1),
+        'checkpoint lane must run from launcher to the perimeter exit')
     for across=-plan.radius,plan.radius,4 do
         for _,forward in ipairs({-plan.radius,plan.radius}) do
             local x=plan.pos.x+plan.dir.z*across+plan.dir.x*forward

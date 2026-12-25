@@ -1,7 +1,7 @@
 VFS={Include=function(path) return dofile(path) end}
 local policy=dofile('luarules/configs/material_economy.lua')
 local defs,names={},{}
-for i,name in ipairs({'protagonsafehouse','antagonsafehouse','propagandaserver','ground_walker_mg','operativepropagator','operativeinvestigator',policy.trade.buy,policy.trade.sell,'launcher'}) do
+for i,name in ipairs({'protagonsafehouse','antagonsafehouse','propagandaserver','ground_walker_mg','operativepropagator','operativeinvestigator',policy.trade.buy,policy.trade.sell,'launcher',policy.fieldTrade.product}) do
  defs[i]={id=i,name=name,energyCost=100,customParams={}}
  names[name]=defs[i]
 end
@@ -117,3 +117,23 @@ assert(balances[1].metal==money+101,'mobilization changed sell rate')
 label,text=describe('mobilization')
 assert(label:find('200%%') and text:find('2000') and text:find('completion') and not text:find('Smuggler'))
 print('PASS: Protagon mobilization income, live purchase prices, phase restoration, unchanged sales and HUD guidance')
+
+-- Operatives have no activation switch. Payment belongs only to the actual
+-- Antagon builder, once, and must never inherit the mobilization multiplier.
+do
+ local cfg=policy.fieldTrade
+ local id=names[cfg.product].id
+ assert(cfg.material*policy.smuggler.batchMoney<cfg.money*policy.smuggler.batchMaterial)
+ add(150,5,2);u[150].active=false
+ add(151,5,1)
+ assert(api.CanCreate(id,150,2) and not api.CanCreate(id,151,1))
+ assert(not api.CanCreate(id,10,1) and not api.CanCreate(7,150,2))
+ local before=balances[2].energy
+ add(152,id,2,.1);api.Track(152,id,2,150)
+ assert(api.BuildStep(150,2,152,id,.1) and not api.BuildStep(11,2,152,id,.1))
+ u[152].built=1;api.Finish(152,id,2);api.Finish(152,id,2)
+ assert(balances[2].energy==before+cfg.material)
+ add(153,id,2,.1);api.Track(153,id,2,150);api.Remove(153);api.Finish(153,id,2)
+ assert(balances[2].energy==before+cfg.material)
+ print('PASS: field exchange builder, faction, rate, cancellation and single credit')
+end

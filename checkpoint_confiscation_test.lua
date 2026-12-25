@@ -5,7 +5,7 @@ local defs,names={},{}
 for _,name in ipairs({'checkpoint','truck_arab6','truck_western3','ground_truck_mg','policetruck',
     'truckpayload','truckpayloadrefugee','truckpayloadservice','truckpayloadparade','truckpayloadfortnox','civilianloot',
     'physicspayload','operativeasset','civilian_arab0','protagonsafehouse','antagonsafehouse',
-    'propagandaserver','operativepropagator','operativeinvestigator',policy.trade.buy,policy.trade.sell}) do
+    'propagandaserver','operativepropagator','operativeinvestigator','launcher',policy.fieldTrade.product,policy.trade.buy,policy.trade.sell}) do
  local def={id=#defs+1,name=name,customParams={}}
  defs[def.id]=def;names[name]=def
 end
@@ -29,6 +29,7 @@ local function world()
   GetUnitSeparation=function(a,b,flat) assert(flat);return math.abs(w.units[a].x-w.units[b].x) end,
   GetUnitRulesParam=function(id,k) return w.units[id].rules[k] end,
   SetUnitRulesParam=function(id,k,v) w.units[id].rules[k]=v end,
+  GetTeamList=function() return {0,1,2,3} end,
   GetTeamInfo=function(id) return id,0,false,false,teams[id] end,
   GetTeamRulesParam=function() end,GetGameRulesParam=function() return w.standoff end,
   AddTeamResource=function(team,res,value) assert(res=='energy');w.balances[team]=w.balances[team]+value end,
