@@ -149,3 +149,36 @@ if os.environ.get('SHORE_TEST_IMAGE'):
     from PIL import Image
     pic=np.clip(surface_render(6.4)[:,:,:3]*4,0,1)
     Image.fromarray((pic[::-1]*255).astype('uint8')).resize((768,768)).save(os.environ['SHORE_TEST_IMAGE'])
+
+# The world pass must tolerate a small difference between the fixed shore grid
+# and the rendered terrain, while still passing the hardware depth test.
+depth=U()
+fn(G,'glGenRenderbuffers',None,I,P)(1,C.byref(depth))
+fn(G,'glBindRenderbuffer',None,U,U)(0x8D41,depth.value)
+fn(G,'glRenderbufferStorage',None,U,U,I,I)(0x8D41,0x81A6,128,128)
+fn(G,'glFramebufferRenderbuffer',None,U,U,U,U)(0x8D40,0x8D00,0x8D41,depth.value)
+target(out)
+fn(G,'glEnable',None,U)(0x0B71)
+fn(G,'glDepthFunc',None,U)(0x0203)
+for mode,matrix in [
+    (0x1701,[[2/256,0,0,-1],[0,2/256,0,-1],[0,0,-.002,0],[0,0,0,1]]),
+    (0x1700,[[1,0,0,0],[0,0,1,0],[0,1,0,0],[0,0,0,1]])]:
+    fn(G,'glMatrixMode',None,U)(mode)
+    fn(G,'glLoadMatrixf',None,P)(np.ascontiguousarray(np.array(matrix).T,dtype='f4').ctypes.data)
+level=texture(np.zeros_like(heights))
+def world_render(scene_depth,terrain_depth,fit):
+    terrain=texture(np.full((128,128,1),terrain_depth))
+    bindings(history[0],mask,level,terrain)
+    fn(G,'glClearDepth',None,C.c_double)(scene_depth)
+    fn(G,'glClear',None,U)(0x4100)
+    uniforms(surface_p,ints={'capture':0,'mapDepthTex':3,'fitTerrain':fit,'clipZeroToOne':0},
+             viewOrigin=(0,0),shoreTime=6,intensity=1,gain=1.5)
+    quad(world=True)
+    return read()
+reference=world_render(1,1,0)
+assert reference.max()>.1
+assert world_render(.498,.498,0).max()==0, 'test setup failed to reproduce clipped shore'
+assert np.array_equal(world_render(.498,.498,1),reference), 'terrain cuts holes in glow'
+assert world_render(.497,.498,1).max()==0, 'glow covers a foreground object'
+assert world_render(.42,.42,1).max()==0, 'glow projects through a nearer hill'
+print('PASS: shore follows local terrain depth, remains behind foreground objects and distant ridges')

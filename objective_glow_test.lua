@@ -13,6 +13,9 @@ local models = {
     artificialglacier={Logo=1,ArtificialGlacier=2},
 }
 UnitDefNames={advert_billboard={id=11},advert_signpost={id=12},innercitydeco_inter1={id=13},innercitydeco_inter5={id=14}}
+UnitDefNames.armybase={id=21}
+UnitDefNames.helion={id=22}
+local hidden={}
 local ids,maps={},{}
 for name,map in pairs(models) do
     local id=#maps+1
@@ -42,6 +45,7 @@ Spring={
     GetUnitPieceMatrix=function()return 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1 end,
     IsUnitIcon=function()return icon end, IsSphereInView=function()return true end,
     WorldToScreenCoords=function()return 400,400 end,
+    GetUnitNoDraw=function(id)return hidden[id]end,
     GetUnitPieceMap=function(id)return maps[id]end,
     GetUnitRulesParam=function(id,key)return slots[id][key]end,
     GetTeamList=function()return {}end,ValidUnitID=function(id)return maps[id]~=nil end,
@@ -95,7 +99,6 @@ icon=true;batch();icon=false;los=false;batch();los=true;distance=8000;batch()
 assert(copies==2)
 for id=1,#maps do gadget:UnitDestroyed(id) end
 assert(not next(effects))
-light.Finalize()
 print("PASS: eight objectives, live blink phases, heat curves, texture changes, zoom, LOS and shared depth copy")
 
 -- Drive the actual animation workers through their transitions as coroutines.
@@ -142,3 +145,86 @@ assert(cycle(3,9,3000,function(lit)pump.SetObjectiveGlowSlot("pump_signal",lit)e
 assert(slots[p].pump_signal==3 and pump.shown[3] and not pump.shown[9])
 assert(cycle()==3000 and slots[p].pump_signal==-1 and not pump.shown[3] and pump.shown[9])
 print("PASS: plane navigation change and stop, pump daybreak and blinking beacon")
+
+-- Read the actual mixed padded/unpadded piece names, including the crane lights.
+local function modelMap(path)
+    local f=assert(io.open("objects3d/"..path))
+    local xml=f:read("*a");f:close()
+    local map,index={},65535
+    for node in xml:gmatch("<node%s+([^>]+)>") do
+        index=index+1
+        map[assert(node:match('name="([^"]+)"'))]=index
+    end
+    return map
+end
+distance=250
+local base,lens=#maps+1,#maps+2
+local lamps,optics=modelMap("armybase.DAE"),modelMap("helion.dae")
+maps[base],maps[lens],slots[base],slots[lens]=lamps,optics,{},{}
+local groups,shown,moved={LightOn={},LightOff={}},{},{}
+for name,piece in pairs(lamps) do
+    local family,index=name:match("^(Light%a+)(%d+)$")
+    if family then groups[family][tonumber(index)]=piece end
+    shown[piece]=true
+end
+assert(#groups.LightOn==7 and #groups.LightOff==7)
+local army,loadArmy=worker(base)
+army.include,army.Signal,army.SetSignalMask=noop,noop,noop
+army.Spring.SetUnitNanoPieces=noop
+army.Spring.SetUnitRulesParam=function(unit,key,v,access)
+    assert(unit==base and key=='armybase_signal_mask' and access.inlos)
+    slots[unit][key]=v
+end
+army.piece=function(name)return assert(lamps[name])end
+army.getPieceTableByNameGroups=function()return groups end
+army.StartThread=noop
+army.Show=function(p)shown[p]=true end
+army.Hide=function(p)shown[p]=false end
+army.showT=function(t,a,b)for j=a,b do army.Show(t[j]) end end
+army.hideT=function(t,a,b)for j=a,b do army.Hide(t[j]) end end
+army.Move=function(p,axis,x)moved[p]=x end
+loadArmy("armybasescript.lua")
+army.script.Create()
+local stance
+army.COB={INBUILDSTANCE=1}
+army.SetUnitValue=function(key,v)assert(key==army.COB.INBUILDSTANCE);stance=v end
+army.script.Activate()
+assert(stance==1,'Recoil waits for build stance before calling StartBuilding')
+army.script.StartBuilding()
+army.script.StopBuilding()
+assert(stance==1,'keep the open factory ready between queued builds')
+army.script.Deactivate()
+assert(stance==0)
+local chase=coroutine.wrap(army.blinkLights)
+local before=n
+gadget:UnitCreated(base,21);gadget:UnitCreated(lens,22);gadget:Update()
+assert(n==before+2,'expected one effect per building')
+batch();assert(not next(drawn[base]) and not next(drawn[lens]))
+for tick=1,16 do
+    assert(chase()==600)
+    slots[lens].helion_lens_lit=tick%2
+    batch()
+    for j,on in ipairs(groups.LightOn) do
+        local off=groups.LightOff[j]
+        assert(shown[on]~=shown[off] and (drawn[base][on]~=nil)==shown[on])
+        assert(not positions[base][off] and not drawn[base][off])
+        if shown[on] then assert(drawn[base][on].color[1]==1) end
+    end
+    for _,runner in ipairs({lamps.Race1,lamps.Race002}) do
+        assert(moved[runner]==tick%13*275 and drawn[base][runner])
+    end
+    assert(not positions[base][lamps.Base] and not positions[base][lamps.Crane])
+    assert(not positions[lens][optics.Emitor] and not positions[lens][optics.HelionLaser])
+    local glow=drawn[lens][optics.Lens]
+    assert((glow~=nil)==(tick%2==1))
+    if glow then assert(glow.color[3]==1 and glow.color[2]==.8) end
+end
+slots[lens].helion_lens_lit=1
+hidden[base],hidden[lens]=true,true
+batch();assert(not next(drawn[base]) and not next(drawn[lens]))
+hidden[base],hidden[lens]=false,false
+gadget:UnitDestroyed(base);batch()
+assert(not next(drawn[base]) and drawn[lens][optics.Lens])
+gadget:UnitDestroyed(lens);assert(not next(effects))
+light.Finalize()
+print("PASS: base chase, seven lamp groups, two runners, Helion lens, hidden units and morph cleanup")

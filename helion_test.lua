@@ -107,6 +107,8 @@ local pieces={};for node in xml:gmatch('<node%s+([^>]+)>') do
 end
 local turns,threads,signals={}, {}, {}
 local scriptFrame=0
+assert(pieces.Lens,'missing Helion lens')
+local lensLit=0
 local emitterHidden=false
 local env=setmetatable({script={},unitID=10,x_axis=1,y_axis=2,z_axis=3,COB={YARD_OPEN=1,INBUILDSTANCE=2},
  piece=function(name) return assert(pieces[name],name..' missing from model') end,
@@ -123,6 +125,10 @@ local env=setmetatable({script={},unitID=10,x_axis=1,y_axis=2,z_axis=3,COB={YARD
  Spring={UnitScript={IsInTurn=function() return false end},GetGameFrame=function() return scriptFrame end,
  GetUnitPiecePosDir=function() return 0,70,0 end,
  GetUnitVectors=function() return {0,0,1},{0,1,0},{-1,0,0} end,
+ SetUnitRulesParam=function(id,key,value,access)
+  assert(id==10 and key=='helion_lens_lit' and access.inlos)
+  lensLit=value
+ end,
  SetUnitNanoPieces=function(_,t) assert(t[1]=='BuildingBase') end}}, {__index=_G})
 setfenv(assert(loadfile('scripts/helionscript.lua')),env)();env.script.Create()
 assert(emitterHidden,'beam origin helper was visible after creation')
@@ -130,11 +136,11 @@ assert(#threads==0 and env.script.QueryBuildInfo()=='BuildingBase')
 assert(not env.AimHelion(100,300,800),'closed cupola fired')
 assert(#threads==1 and turns['CamHead1:3'] and turns['CamSwivel1:1'])
 for i=1,23 do assert(coroutine.resume(threads[1])) end
-assert(not env.AimHelion(100,300,800),'cupola fired before final turn completed')
-assert(coroutine.resume(threads[1]));assert(env.AimHelion(100,300,800))
+assert(lensLit==0 and not env.AimHelion(100,300,800),'cupola lit or fired before final turn completed')
+assert(coroutine.resume(threads[1]));assert(env.AimHelion(100,300,800) and lensLit==1)
 local oldHeading=turns['CamHead1:3'][1];scriptFrame=3;env.AimHelion(-500,400,700)
 assert(turns['CamHead1:3'][1]~=oldHeading and #threads==1,'tracking failed or spawned duplicate threads')
-scriptFrame=100;for i=1,3 do assert(coroutine.resume(threads[1])) end;assert(turns['CupolaPetal01:1'][1]==0,'idle cupola did not close')
+scriptFrame=100;for i=1,3 do assert(coroutine.resume(threads[1])) end;assert(lensLit==0 and turns['CupolaPetal01:1'][1]==0,'idle cupola did not go dark and close')
 assert(not env.AimHelion(100,300,800));assert(#threads==2,'closing was not interrupted by new launch')
 print('PASS: hidden beam origin, visible base, no idle threads, petal-before-fire gate, sensor tracking and interrupted closing')
 

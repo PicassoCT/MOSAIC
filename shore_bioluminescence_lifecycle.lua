@@ -17,6 +17,7 @@ local function exercise(failAllocation)
     local allocated,deleted,bound,passes={},{},{},{}
     local serial,active,draws=0,0,0
     local uniforms={}
+    local depthBinds=0
     local function alloc(kind)
         serial=serial+1;if serial==failAllocation then return nil end
         local id=kind..serial;allocated[id]=true;return id
@@ -27,7 +28,14 @@ local function exercise(failAllocation)
         CreateList=function() return alloc('list') end,
         DeleteShader=delete,DeleteTexture=delete,DeleteList=delete,
         GetUniformLocation=function(_,name) return name end,GetShaderLog=function() return 'test failure' end,
-        Texture=function(unit,id) bound[unit]=id end,
+        Texture=function(unit,id)
+            if unit==3 and id then
+                assert(id=='$map_gbuffer_zvaltex')
+                depthBinds=depthBinds+1
+            end
+            bound[unit]=id
+            return true
+        end,
         UseShader=function(id) active=id end,
         Uniform=function(name,...) uniforms[name]={...} end,
         UniformInt=function(name,...) uniforms[name]={...} end,
@@ -50,6 +58,19 @@ local function exercise(failAllocation)
         local previous=f.previous
         f:Step(1,1);assert(f.previous==previous,'paused history changed')
         f:Draw(true,0,128);assert(uniforms.capture[1]==1)
+        f:Draw(false);assert(uniforms.fitTerrain[1]==0)
+        env.Spring.GetConfigInt=function() return 1 end
+        env.Spring.GetViewGeometry=function() return 960,540,960,0 end
+        env.Platform={glSupportClipSpaceControl=true}
+        gl.TextureInfo=function() return {xsize=960,ysize=540} end
+        f:Draw(false)
+        assert(uniforms.fitTerrain[1]==1 and uniforms.viewOrigin[1]==960 and uniforms.clipZeroToOne[1]==1)
+        assert(depthBinds==1 and not bound[3])
+        f:Draw(true,0,128)
+        assert(uniforms.fitTerrain[1]==0 and depthBinds==1,'capture touched screen depth')
+        env.Spring.GetViewGeometry=function() return 1280,720,0,0 end
+        f:Draw(false)
+        assert(uniforms.fitTerrain[1]==0 and depthBinds==1,'used stale depth after resize')
         before=draws;f:Draw(true,128,256);assert(draws==before,'light escaped ground band')
         f:Step(2,0);assert(f.dormant)
         before=#passes;f:Step(3,0);assert(#passes==before,'dormant work continued')
