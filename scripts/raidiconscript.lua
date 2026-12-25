@@ -80,6 +80,7 @@ function script.Create()
     Spring.MoveCtrl.Enable(unitID, true)
   
     showAll(unitID)
+    hideT(TablesOfPiecesGroups["RaidLayout"])
     Hide(DefenderWin)
     Hide(RaidSuccess)
     Hide(RaidAborted)
