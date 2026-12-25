@@ -976,31 +976,14 @@ function showOneOrAllOfTablePieceGroup(name)
     end
 end
 
-function getRotationFromPiece(pieceID)
-    px,py,pz = Spring.GetUnitPiecePosDir(unitID, pieceID)
-    ox,oy,oz = Spring.GetUnitPosition(unitID)
-    tx, tz =  px-ox, pz-oz
-  
-    norm = math.max(math.abs(tx),math.abs(tz))
-    tx,tz = tx/norm, (tz/norm)
-
-    if tx >= 0.99  then
-        return 0
-    end
-
-    if tx <= -0.99  then
-        return 180
-    end
-
-    if tz >= 0.99 then
-        return 90
-    end  
-
-    if tz <= -0.99 then
-        return -90
-    end
-
-    return nil
+function getRotationFromPiece(pieceID, fallback)
+    local px, _, pz = Spring.GetUnitPiecePosDir(unitID, pieceID)
+    local ox, _, oz = Spring.GetUnitPosition(unitID)
+    if not px or not ox then return fallback or 0 end
+    local tx, tz = px - ox, pz - oz
+    if tx == 0 and tz == 0 then return fallback or 0 end
+    if math.abs(tx) >= 0.99 * math.abs(tz) then return tx > 0 and 0 or 180 end
+    return tz > 0 and 90 or -90
 end
 
 function showSubsAnimateSpins(pieceGroupName, nr)
@@ -1096,7 +1079,7 @@ function addRoofDeocrate(Level, buildMaterial, materialColourName)
                 Turn(element, _z_axis, math.rad(rotation), 0)
                 LevelPieces = houseAddDestructionTable(LevelPieces, Level + 1, element, xRealLoc, zRealLoc, Level * cubeDim.heigth)
                 ToShowTable[#ToShowTable + 1] = element
-                decoPieceUsedOrientation[element] = getRotationFromPiece(element)
+                decoPieceUsedOrientation[element] = getRotationFromPiece(element, rotation)
 
                 if countElements == 24 then break end
                 showSubsAnimateSpinsByPiecename(pieceNr_pieceName[element])
@@ -1139,7 +1122,7 @@ function addRoofDeocrate(Level, buildMaterial, materialColourName)
                 WaitForMoves(element)
                 RoofTopPieces[i]= element
                 Turn(element, _z_axis, math.rad(rotation), 0)
-                decoPieceUsedOrientation[element] = getRotationFromPiece(element)
+                decoPieceUsedOrientation[element] = getRotationFromPiece(element, rotation)
                 if not logoPiecesToHide[element] then
                     showSubsAnimateSpinsByPiecename(pieceNr_pieceName[element])
                 end

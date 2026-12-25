@@ -84,18 +84,15 @@ function script.Create()
     StartThread(robot)
 end
 
-function turnCraneTowardsPos(index, angle, turret, maxAngle, omega,  pot, hook)
-    t= 0
-    factor = 1.0
+local function turnCraneTowardsPos(angle, turret, maxAngle, omega, pot, hook)
+    -- WTurn yields. Each of the three cranes needs its own swing clock.
     Turn(turret, rotationAxis, math.rad(angle), 0.25)
-    while factor > 0.0 do 
-        local angle = maxAngle * math.sin(omega * t)*factor           
-        Turn(pot, x_axis, -angle, math.rad(10)) -- fast response, smooth motion
-        WTurn(hook, x_axis, angle, math.rad(10)) -- fast response, smooth motion            
-        t = t + 250
-        factor = factor - (250/maxtime)
+    for t = 0, 24750, 250 do
+        local swing = maxAngle * math.sin(omega * t) * (1 - t / 25000)
+        Turn(pot, x_axis, -swing, math.rad(10))
+        WTurn(hook, x_axis, swing, math.rad(10))
     end
-    WTurn(hook, x_axis, 0, math.rad(90)) 
+    WTurn(hook, x_axis, 0, math.rad(90))
 end
 
 function Cranes(index)
@@ -108,8 +105,6 @@ function Cranes(index)
     local g = 9.81
     local omega = math.sqrt(g / ropeLength) -- angular frequency
     local maxAngle = math.rad(18)            -- visual amplitude
-    local t = 0
-    maxtime = 25000
     local one
     if index == 2 then
         one = showOnePiece(TablesOfPiecesGroups["CoolDown"])
@@ -123,24 +118,11 @@ function Cranes(index)
         local hook = TablesOfPiecesGroups["Crane"][index]
         local turret = TablesOfPiecesGroups["Turret"][index]
         local val = math.random(-360,360)
+        -- Zero is a valid heading. Keep the existing swing direction and
+        -- amplitude when returning to zero, including subsequent unloads.
         local sign = Signum(val)
-        if index == 1 then
-            local val = 0
-        end
-
-        Turn(turret, rotationAxis, math.rad(val), 0.25)
-        maxAngle = sign * maxAngle * -1
-        -- pendulum swing loop (~5 seconds)
-        t= 0
-        factor = 1.0
-        while factor > 0.0 do 
-            local angle = maxAngle * math.sin(omega * t)*factor           
-            Turn(pot, x_axis, -angle, math.rad(10)) -- fast response, smooth motion
-            WTurn(hook, x_axis, angle, math.rad(10)) -- fast response, smooth motion            
-            t = t + 250
-            factor = factor - (250/maxtime)
-        end
-        WTurn(hook, x_axis, 0, math.rad(90)) 
+        if sign ~= 0 then maxAngle = -sign * maxAngle end
+        turnCraneTowardsPos(val, turret, maxAngle, omega, pot, hook)
         WTurn(turret, rotationAxis, math.rad(val), 0.25)
 
         if index == 1 then 
@@ -160,7 +142,7 @@ function Cranes(index)
                 WaitForMoves(TablesOfPiecesGroups["Metal"][i])
             end
             boolTruckLoaded= false
-            turnCraneTowardsPos(index, 180 + 20*randSign(), turret, maxAngle, omega, pot, hook)
+            turnCraneTowardsPos(180 + 20*randSign(), turret, maxAngle, omega, pot, hook)
             for i=1, #TablesOfPiecesGroups["Metal"] do
                 Move(TablesOfPiecesGroups["Metal"][i], rotationAxis, 0, 900)                  
                 Sleep(750)

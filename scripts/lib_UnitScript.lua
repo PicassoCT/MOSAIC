@@ -274,12 +274,10 @@ function isUnitFlying(unitID)
 
 end
 
-function setUnitRotationToPoint(id, x,y,z)
-    ux,uy,uz=Spring.GetUnitPosition(id)
-    ux, uy, uz = ux- x, uy-y, uz-z
-    norm = absNormMax(ux,uz)
-    radresult = math.atan2(ux/norm, uz/norm) 
-    Spring.SetUnitRotation(id, 0, radresult, 0)
+function setUnitRotationToPoint(id, x, y, z)
+    local ux, _, uz = Spring.GetUnitPosition(id)
+    if not ux or (ux == x and uz == z) then return end
+    Spring.SetUnitRotation(id, 0, math.atan2(ux - x, uz - z), 0)
 end
 
 function setUnitHeadingFromUnit(id, ad)
@@ -2509,8 +2507,8 @@ end
 
 -- > finds the radian in a triangle where only the lenght of two sides are known
 function triAngleTwoSided(LowerSide, OpposingSide)
-    norm = math.sqrt(LowerSide * LowerSide + OpposingSide * OpposingSide)
-    return math.atan2(LowerSide / norm, OpposingSide / norm)
+    if LowerSide == 0 and OpposingSide == 0 then return 0 end
+    return math.atan2(LowerSide, OpposingSide)
 end
 
 function getCubeSphereRad(x, y, z)
@@ -3543,7 +3541,10 @@ end
 -- ======================================================================================
 
 -- >gets Signum of a number
-function Signum(val) return math.abs(val) / val end
+function Signum(val)
+    if val == 0 then return 0 end
+    return val < 0 and -1 or 1
+end
 
 -- > takes the average over a number of argument
 function average(...)
@@ -3846,7 +3847,8 @@ end
 
 
 function normVector(v)
-    l = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    local l = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    if l == 0 then return {x = 0, y = 0, z = 0} end
     return {x = v.x / l, y = v.y / l, z = v.z / l}
 end
 
@@ -4132,25 +4134,29 @@ end
 
 -- > move away from another unit by distance*scalingfactor
 function runAwayFrom(id, horrorID, distanceToRun)
-    x, y, z = Spring.GetUnitPosition(id)
-    hx, hy, hz = Spring.GetUnitPosition(horrorID)
-
+    local hx, hy, hz = Spring.GetUnitPosition(horrorID)
     runAwayFromPlace(id, hx, hy, hz, distanceToRun)
 end
 
--- > move away from another unit by distance*scalingfactor
 function runAwayFromPlace(id, px, py, pz, distanceToRun)
-    x, y, z = Spring.GetUnitPosition(id)
-    hx, hy, hz = px, py, pz
-
-    -- Compute Offset
-    hx, hz = (x - hx), (z - hz)
-    maX = math.max(math.abs(hx), math.max(hz))
-    hx, hz = hx / maX, hz / maX
-    hx, hz = (hx * distanceToRun), ( hz * distanceToRun)
-    hx, hz = x + hx, z + hz
-
-    Spring.SetUnitMoveGoal ( id, hx, hy, hz)
+    local x, y, z = Spring.GetUnitPosition(id)
+    if not x or not px or not pz then return end
+    local dx, dz = x - px, z - pz
+    local length = math.sqrt(dx * dx + dz * dz)
+    if length == 0 then
+        -- Scatter coincident units deterministically without advancing the shared RNG.
+        local angle = (id % 16) * math.pi / 8
+        dx, dz, length = math.cos(angle), math.sin(angle), 1
+    end
+    local scale = distanceToRun / length
+    -- Clip the entire ray at the first map edge. Clamping X and Z independently
+    -- used to funnel a whole quadrant into the same corner.
+    local margin = 32
+    if dx > 0 then scale = math.min(scale, (Game.mapSizeX - margin - x) / dx)
+    elseif dx < 0 then scale = math.min(scale, (margin - x) / dx) end
+    if dz > 0 then scale = math.min(scale, (Game.mapSizeZ - margin - z) / dz)
+    elseif dz < 0 then scale = math.min(scale, (margin - z) / dz) end
+    if scale > 0 then Spring.SetUnitMoveGoal(id, x + dx * scale, py or y, z + dz * scale) end
 end
 
 function sampleKeyFromDicct(T, ...)
@@ -4566,54 +4572,28 @@ function getEngineVersion()
 end
 
 function find_closest_position(positions, vector_start, vector_direction)
-    local closest_position = nil
-    local min_distance = math.huge
-
-    -- Calculate the direction vector
-
-    for _, position in ipairs(positions) do
-        -- Calculate the vector from vector_start to the position
-        local position_vector = {
-            position[1] - vector_start[1],
-            position[2] - vector_start[2],
-            position[3] - vector_start[3]
-        }
-
-        -- Calculate the dot product to project the position vector onto the direction vector
-        local dot_product = position_vector[1] * vector_direction[1] + position_vector[2] * vector_direction[2] + position_vector[3] * vector_direction[3]
-
-        -- Calculate the closest point on the line
-        local closest_point = {
-            vector_start[1] + (dot_product / (vector_direction[1]^2 + vector_direction[2]^2 + vector_direction[3]^2)) * vector_direction[1],
-            vector_start[2] + (dot_product / (vector_direction[1]^2 + vector_direction[2]^2 + vector_direction[3]^2)) * vector_direction[2],
-            vector_start[3] + (dot_product / (vector_direction[1]^2 + vector_direction[2]^2 + vector_direction[3]^2)) * vector_direction[3]
-        }
-
-        -- Calculate the distance between the position and the closest point on the line
-        local distance = math.sqrt((position[1] - closest_point[1])^2 + (position[2] - closest_point[2])^2 + (position[3] - closest_point[3])^2)
-
-        if distance < min_distance then
-            min_distance = distance
-            closest_position = position
-        end
+    local dx, dy, dz = vector_direction[1], vector_direction[2], vector_direction[3]
+    local lengthSq = dx*dx + dy*dy + dz*dz
+    if lengthSq == 0 then return nil end
+    local closest, best = nil, math.huge
+    for _, pos in ipairs(positions) do
+        local x, y, z = pos[1]-vector_start[1], pos[2]-vector_start[2], pos[3]-vector_start[3]
+        local t = (x*dx + y*dy + z*dz) / lengthSq
+        local distSq = (x-t*dx)^2 + (y-t*dy)^2 + (z-t*dz)^2
+        if distSq < best then closest, best = pos, distSq end
     end
-
-    return closest_position
+    return closest
 end
 
 function GetRayIntersectPiecesPosition(unitID, RoofTopPieces, vector_position, vector_direction)
-	local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
-	positions = {}
-	foreach(RoofTopPieces,
-			function (pieceID)
-				x,y,z = spGetUnitPiecePosDir(unitID, pieceID)
-				positions[#positions+1] = {x,y,z, pieceID}
-			end
-			) 
-
-    resultPos= find_closest_position(positions, vector_position, vector_direction)
-
-	return resultPos[4]
+    local positions = {}
+    local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
+    foreach(RoofTopPieces, function(pieceID)
+        local x, y, z = spGetUnitPiecePosDir(unitID, pieceID)
+        if x then positions[#positions+1] = {x, y, z, pieceID} end
+    end)
+    local result = find_closest_position(positions, vector_position, vector_direction)
+    return result and result[4]
 end
 
 function holdsForAllBool(T, state)

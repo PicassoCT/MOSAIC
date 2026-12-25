@@ -1,5 +1,5 @@
 
-return {
+return { paperflying = {
     paperwhirl = {
             air = true,
             class = [[CSimpleParticleSystem]],
@@ -37,4 +37,4 @@ return {
             }
         }
     }
-
+}

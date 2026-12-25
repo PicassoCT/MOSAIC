@@ -296,19 +296,19 @@ end
 
 -- > synTurns a Piece to arrive at times on all axis
 function syncTurn(unitID, piecename, x_val, y_val, z_val, speed)
-    speed = math.max(speed, 0.0001)
-    maxv = math.max(math.abs(x_val), math.max(math.abs(z_val), math.abs(y_val)))
-    if maxv == 0 then
-        x_deg, y_deg, z_deg = Spring.GetUnitPieceDirection(unitID, piecename)
-        turnSyncInSpeed(piecename, x_val, y_val, z_val, speed, x_deg, y_deg,
-                        z_deg)
-        return
+    -- Rotation is reported in engine axis order. The logical axes can be remapped.
+    local current = {Spring.UnitScript.GetPieceRotation(piecename)}
+    local targets = {[x_axis]=math.rad(x_val), [y_axis]=math.rad(y_val), [z_axis]=math.rad(z_val)}
+    local longest = 0
+    for axis = 1, 3 do
+        local delta = math.abs((targets[axis] - current[axis] + math.pi) % (2 * math.pi) - math.pi)
+        current[axis] = delta
+        longest = math.max(longest, delta)
     end
-    times = math.abs(maxv / speed)
-
-    Turn(piecename, x_axis, math.rad(x_val), (times / x_val) * speed)
-    Turn(piecename, y_axis, math.rad(y_val), (times / y_val) * speed)
-    Turn(piecename, z_axis, math.rad(z_val), (times / z_val) * speed)
+    local rate = longest > 0 and math.abs(speed) / longest or 0
+    for axis = 1, 3 do
+        Turn(piecename, axis, targets[axis], current[axis] * rate)
+    end
 end
 
 function swing(Table, axis, value, reducefactor, endfactor)
@@ -1456,12 +1456,14 @@ function TurnPieceTowardsPoint(piecename, x, y, z, Speed, lox, loy, loz, limVec)
 
     px, py, pz, pvec.x, pvec.y, pvec.z =
         Spring.GetUnitPiecePosDir(unitID, piecename)
+    if not px or (x == px and y == py and z == pz) then return end
     pvec = normVector(pvec)
 
     vec = {}
     vec.x, vec.y, vec.z = x - px, y - py, z - pz
     vec = normVector(vec)
     vec = subVector(vec, pvec)
+    if vec.x == 0 and vec.y == 0 and vec.z == 0 then return end
     vec = normVector(vec)
 
     tPrad(piecename, limVec.x * (math.atan2(vec.y, vec.z) + ox),
