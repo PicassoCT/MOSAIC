@@ -11,7 +11,7 @@ if not gadgetHandler:IsSyncedCode() then
         local ally=Spring.GetMyAllyTeamID()
         if not fullView and not Spring.IsPosInLos(x,y,z,ally) and not Spring.IsPosInLos(tx,ty,tz,ally) then return end
         beams[#beams+1]={x,y,z,tx,ty,tz,expires=spGetGameFrame()+12}
-        Spring.PlaySoundFile('sounds/weapons/laser/laser.ogg',.65,x,y,z)
+        Spring.PlaySoundFile('sounds/weapons/laser/helion.ogg',.65,x,y,z)
     end
     function gadget:Initialize() gadgetHandler:AddSyncAction('helion_beam',receive) end
     function gadget:Shutdown() gadgetHandler:RemoveSyncAction('helion_beam') end

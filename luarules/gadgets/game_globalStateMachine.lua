@@ -134,10 +134,16 @@ local GameStateMachine = {
     end,
 
     ["postlaunch"] = function(frame)
+        local inFlight = false
         if LaunchedRockets then
             for teamID, launchedT in pairs(LaunchedRockets) do
                 for id, launchedFrame in pairs(launchedT) do
-                    if id and doesUnitExistAlive(id) == true and launchedFrame +
+                    if not doesUnitExistAlive(id) then
+                        launchedT[id] = nil
+                    else
+                        inFlight = true
+                    end
+                    if launchedT[id] and launchedFrame +
                         GameConfig.game.phaseTimers.interceptionFrames < frame then
                         -- Launch records are keyed by team, but GameOver takes
                         -- ally-team IDs. Resolve the launching team's alliance
@@ -152,13 +158,15 @@ local GameStateMachine = {
             end
         end
 
-        return GameConfig.game.states.postLaunch
+        if inFlight then return GameConfig.game.states.postLaunch end
+        -- An interception ends the alert only if no other launcher is close to firing.
+        return GG.GameStateMachine.anarchy(frame)
     end,
 
     ["anarchy"] = function(frame)
 
         if GG.Launchers then
-            boolNoReadyLaunchers = true
+            local boolNoReadyLaunchers = true
             for teamID, launchersT in pairs(GG.Launchers) do
                 if teamID and launchersT then
                     for launcherID, data in pairs(launchersT) do
@@ -365,6 +373,8 @@ function constantCheck(frame)
                             end
                             LaunchedRockets[teamID] = LaunchedRockets[teamID] or {}
                             LaunchedRockets[teamID][rocketID] = frame
+                            -- Removing the host can synchronously run the launcher's Killed script.
+                            launchersT[launcherID] = nil
                             -- Clear launch debris without accidentally destroying
                             -- the new missile or detonating the consumed launcher.
                             foreach(getAllNearUnit(launcherID, 200), function(nearbyID)
@@ -377,7 +387,6 @@ function constantCheck(frame)
                             if doesUnitExistAlive(launcherID) then
                                 spDestroyUnit(launcherID, false, true)
                             end
-                            GG.Launchers[teamID][launcherID] = nil
                             GG.GameStateMachine.Timer = frame
                             setGlobalGameState(GameConfig.game.states.postLaunch)
                         end
@@ -423,6 +432,8 @@ function holdSpeach(transition)
     speaches = {
         [GameConfig.game.states.normal .. ">" .. GameConfig.game.states.launchLeak] = "Transition from normal to launchleakpanic",
         [GameConfig.game.states.launchLeak .. ">" .. GameConfig.game.states.anarchy] = "Transition from launchleak to anarchy",
+        [GameConfig.game.states.postLaunch .. ">" .. GameConfig.game.states.pacification] = "Transition from postlaunch to pacification",
+        [GameConfig.game.states.postLaunch .. ">" .. GameConfig.game.states.anarchy] = "Transition from postlaunch to anarchy",
         [GameConfig.game.states.anarchy .. ">" .. GameConfig.game.states.postLaunch] = "Transition from anarchy to postlaunch",
         [GameConfig.game.states.anarchy .. ">" ..
             GameConfig.game.states.pacification] = "Transition from anarchy to pacification",
@@ -505,7 +516,7 @@ end
 gadget.UnitGiven = gadget.UnitCreated
 gadget.UnitCaptured = gadget.UnitCreated
 
-function gadget:UnitDestroyed(unitID, unitDefID, unitTeamID)
+local function removeUnit(self, unitID, unitDefID, unitTeamID)
     if unitTeamID == gaiaTeamID and ignoreGaia ~= 0 then
         -- skip gaia
         return
@@ -523,4 +534,12 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeamID)
     end
 end
 
-gadget.UnitTaken = gadget.UnitDestroyed
+gadget.UnitTaken = removeUnit
+
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeamID)
+    -- Clear records before the engine can recycle an ID. Transfers keep their launch team.
+    if unitDefID == UnitDefNames.launchedicbm.id then
+        for _, rockets in pairs(LaunchedRockets) do rockets[unitID] = nil end
+    end
+    removeUnit(self, unitID, unitDefID, unitTeamID)
+end

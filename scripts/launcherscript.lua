@@ -242,63 +242,36 @@ function workCycle()
 end
 
 function script.Killed(recentDamage, _)
-    myTeamID = spGetUnitTeam(unitID)
-    x,y,z = Spring.GetUnitPosition(unitID)
-    if GG.Launchers[teamID][unitID] then 
-        if GG.Launchers[teamID][unitID].payload then
-            name = UnitDefs[GG.Launchers[teamID][unitID].payload ].name
-            if name == "biopayload" then  --infect all nearby
-                foreach(getAllNearUnit(unitID, GameConfig.military.payloads.bioWeaponKillRadius, gaiaTeamID),
-                        function(id)
-                            defID= Spring.GetUnitDefID(id)
-                            if civilianTypeTable[defID] or truckTypeTable[defID] then
-                                Spring.DestroyUnit(id, true, false)
-                            end
-                        end
-                        )
-            end
-
-            if name == "physicspayload" then   --blow up this part of town
-              
-                weaponDefID = WeaponDefs["godrod"].id
-                local params = {
-                    pos = { x,  y,  z},
-                   ["end"] = { x,  y,  z},
-                speed = {0,0,0},
-                spread = {0,0,0},
-                error = {0,0,0},
-                owner = unitID,
-                team = myTeamID,
-                ttl = 1,
-                gravity = 1.0,
-                tracking = unitID,
-                maxRange = 9000,
-                startAlpha = 0.0,
-                endAlpha = 0.1,
-                model = "emptyObjectIsEmpty.s3o",
-                cegTag = ""
-
-                }
-
-                xOff,  zOff = math.random(0, 125)*randSign(), math.random(0, 125)*randSign()
-                param.pos.x,param.pos.y, param.pos.z = x+xOff, y, z+zOff
-                id=Spring.SpawnProjectile ( weaponDefID, param) 
-                Spring.SetProjectileAlwaysVisible (id, true)
-
-
-            end
-
-            if name == "informationpayload" then
-                --create social engineering and anarchy
-                for i=1, 3 do 
-                   id=  createUnitAtUnit(gaiaTeamID, "icon_socialengineering", unitID)
-                   Command(id, "go",{x= x + math.random(512,1024)*randSign(), y= y, z= z + math.random(512,1024)*randSign()})
+    local launchers = GG.Launchers and GG.Launchers[teamID]
+    local data = launchers and launchers[unitID]
+    if data then launchers[unitID] = nil end
+    local payload = data and data.payload and UnitDefs[data.payload]
+    if payload then
+        local x, y, z = Spring.GetUnitPosition(unitID)
+        if payload.name == "biopayload" then
+            local civilians = getMobileCivilianDefIDTypeTable(UnitDefs)
+            foreach(getAllNearUnit(unitID, GameConfig.military.payloads.bioWeaponKillRadius, gaiaTeamID),
+                function(id)
+                    if civilians[Spring.GetUnitDefID(id)] then Spring.DestroyUnit(id, true, false) end
+                end)
+        elseif payload.name == "physicspayload" and WeaponDefNames.godrod then
+            local xOff, zOff = math.random(0, 125)*randSign(), math.random(0, 125)*randSign()
+            local projectile = Spring.SpawnProjectile(WeaponDefNames.godrod.id, {
+                pos = {x+xOff, y, z+zOff}, ["end"] = {x, y, z},
+                speed = {0,0,0}, owner = unitID, team = spGetUnitTeam(unitID) or teamID,
+                ttl = 1, gravity = 1.0, maxRange = 9000,
+                startAlpha = 0.0, endAlpha = 0.1, model = "emptyObjectIsEmpty.s3o", cegTag = "",
+            })
+            if projectile then Spring.SetProjectileAlwaysVisible(projectile, true) end
+        elseif payload.name == "informationpayload" then
+            for i = 1, 3 do
+                local id = createUnitAtUnit(gaiaTeamID, "icon_socialengineering", unitID)
+                if id then
+                    Command(id, "go", {x=x+math.random(512,1024)*randSign(), y=y, z=z+math.random(512,1024)*randSign()})
                 end
-                GG.SetGameStateTo = GameConfig.game.states.anarchy -- instigate chaos (add random social engineering)
             end
+            GG.SetGameStateTo = GameConfig.game.states.anarchy
         end
-
-        GG.Launchers[teamID][unitID] = nil 
     end
     if doesUnitExistAlive(buildID) == true then
         GG.UnitsToKill:PushKillUnit(buildID, true, false)
