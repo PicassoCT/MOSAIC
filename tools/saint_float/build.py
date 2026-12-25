@@ -33,8 +33,8 @@ def palette():
     return {k:{'uv_rect':[a/4096,1-d/4096,c/4096,1-b/4096]} for k,(a,b,c,d) in RECTS.items()}
 
 
-def generate():
-    model=saint.build(); pal=palette(); records=[];ranges=[]
+def mesh_data(model, pal):
+    records=[];ranges=[]
     light=np.array([-.55,.55,1.0]);light/=np.linalg.norm(light)
     for part in model['parts']:
         vertices,faces=evaluate(part)
@@ -59,6 +59,13 @@ def generate():
                 records.append(tuple(p)+tuple(normal)+tuple(uv))
         ranges.append({'name':part['name'],'material':part['material'],'first_triangle':start,'triangles':len(records)//3-start})
     data={'records':records,'indices':list(range(len(records)))}
+    return data, ranges
+
+
+def generate():
+    model=saint.build(); pal=palette()
+    data,ranges=mesh_data(model,pal)
+    records=data['records']
     doc=writer.make_document([],{'paradesaintmother':data})
     scene=doc.find('c:library_visual_scenes/c:visual_scene',{'c':writer.NS})
     scene.remove(scene[0]);writer.node(scene,'paradesaintmother',writer.PREFIX+'paradesaintmother_mesh')

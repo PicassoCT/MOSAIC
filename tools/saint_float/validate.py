@@ -3,6 +3,7 @@
 from pathlib import Path
 from collections import Counter
 import sys,json,hashlib,re
+import runpy,tempfile
 import numpy as np
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[2]
@@ -58,7 +59,16 @@ def main():
         patch=mask[b:d+1,a:c+1];colour=diffuse[b:d+1,a:c+1]
         assert patch[:,:,0].min()>=245 and patch[:,:,3].min()==255
         assert colour[:,:,3].max()<=12
-    script=(HERE/'Build_Saint.ms').read_text(encoding='utf-8-sig')
+    builder=HERE/'Build_Saint.ms'
+    if builder.is_file():
+        script=builder.read_text(encoding='utf-8-sig')
+    else:
+        # Validate a fresh checkout without writing over any artist exports.
+        data,_=runpy.run_path(str(HERE/'build.py'))['mesh_data'](model,pal)
+        with tempfile.TemporaryDirectory() as temp:
+            output=Path(temp)/builder.name
+            runpy.run_path(str(HERE/'maxscript.py'))['write'](model,data,output)
+            script=output.read_text(encoding='utf-8-sig')
     # Check emitted mesh buffers independently of the writer.
     def triples(name,following):
         text=script.split('local '+name+' = ',1)[1].split('local '+following+' = ',1)[0]

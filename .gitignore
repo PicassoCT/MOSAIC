@@ -144,3 +144,7 @@ __pycache__/
 !luarules/gadgets/game_vtol_hijack.lua
 !weapons/ecmvtolhack.lua
 !luarules/gadgets/prometheus/electronic_warfare.lua
+
+# Local 3ds Max builders and authoring links
+/tools/parade_holograms/Build_Parade_Hologram_Cages.ms
+/tools/saint_float/Build_Saint.ms

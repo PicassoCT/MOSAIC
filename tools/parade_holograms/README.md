@@ -53,7 +53,7 @@ historical six-float exporter.
 | --- | --- |
 | [`../../objects3d/truckPayloadParade.dae`](../../objects3d/truckPayloadParade.dae) | Existing game payload with the new hidden scenery pieces embedded |
 | [`../../objects3d/paradeHologramScenery.dae`](../../objects3d/paradeHologramScenery.dae) | Artist-edited source export; kept intact |
-| [`Build_Parade_Hologram_Cages.ms`](Build_Parade_Hologram_Cages.ms) | Self-contained 3ds Max 2018 builder for the original editable cages |
+| `Build_Parade_Hologram_Cages.ms` | Self-contained 3ds Max 2018 builder for the original editable cages |
 | [`source/cages.json`](source/cages.json) | Complete control nets, spline paths, semantic groups and figure descriptions |
 | [`figures.py`](figures.py), [`props.py`](props.py) | Authoring recipes used by deterministic regeneration |
 | [`manifest.json`](manifest.json) | Per-model dimensions, triangle counts, material use and preservation fingerprints |
@@ -180,6 +180,10 @@ exclusive. The new renderer is `gfx_parade_scenery.lua`; its own distance and
 missing-mesh fallback remains available.
 
 ## Editable cages in 3ds Max
+
+The local builder lives in `~/MosaicDev/Tools/maxscripts/model_generation/parade_holograms/`.
+The `build.py` generator writes it through a local link in this directory.
+On a fresh checkout, the generator creates an ignored file here instead.
 
 Run `Build_Parade_Hologram_Cages.ms` from this directory. It creates real
 SplineShapes and renderable spline contours. Surface, Shell where needed,

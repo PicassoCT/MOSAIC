@@ -9,12 +9,16 @@ triangles**. Internal cage elements share that mesh; this is not a single welded
 watertight statue. No existing float or parade selection is replaced.
 
 - [Exported COLLADA model](../../objects3d/paradeSaintMother.dae)
-- [3ds Max builder](Build_Saint.ms)
+- 3ds Max builder `Build_Saint.ms`
 - [Front, three-quarter and back preview](../../docs/images/saint-float/preview.png)
 - [Face and hands detail](../../docs/images/saint-float/detail.png)
 - [Turntable](../../docs/images/saint-float/turntable.webp)
 
 ## 3ds Max
+
+The local builder lives in `~/MosaicDev/Tools/maxscripts/model_generation/saint_float/`.
+The `build.py` generator writes it through a local link in this directory.
+On a fresh checkout, the generator creates an ignored file here instead.
 
 Run `Build_Saint.ms` with **Scripting → Run Script**. It offers two independent
 builds, each creating one object:
