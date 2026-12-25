@@ -1,0 +1,127 @@
+-- Run the real ground crews and launch controller on a virtual clock.
+-- Match the script header's axes and the SpaceHarbour model's pivot offsets.
+local noop = function() end
+unitID, script, x_axis, y_axis, z_axis = 42, {}, 1, 3, 2
+local groups, shown, pos, turns, jobs, drops = {}, {}, {}, {}, {}, {}
+local time, cycles, arrivals, rounds = 0, 0, 0, 0
+local function vec(t, id)
+    if not t[id] then t[id]={0,0,0} end
+    return t[id]
+end
+piece=function(name) return name end
+for name,count in pairs({Forklift=3,ForkLiftCargoUp=3,ForkLiftCargoDown=3,GroundFrontDoor=4,
+    GroundRearDoor=5,CrawlerBooster=3,LandedBooster=3,RocketThrustPillar=3}) do
+    groups[name]={}
+    for i=1,count do groups[name][i]=name..i end
+end
+getPieceTableByNameGroups=function() return groups end
+getScrapheapTypeTable=function() return {} end
+getGameConfig=function() return {game={states={normal='normal'}}} end
+GG={GlobalGameState='normal'}
+Spring={GetGameFrame=function() return math.floor(time*30) end,PlaySoundFile=noop}
+include=function(name)
+    if name=='lib_civilian_crisis.lua' then return dofile('scripts/'..name) end
+    return function() return {Start=noop,Stop=noop} end
+end
+local function doorAt(name,x)
+    for _,p in ipairs(groups[name]) do if vec(pos,p)[1]~=x then return false end end
+    return true
+end
+local function truckClear()
+    assert(arrivals==3 and doorAt('GroundRearDoor',-600),'truck entered an active pad or closed gate')
+end
+local function move(id,axis,target,speed)
+    if id=='FireTruckRotator' and speed>0 then
+        truckClear()
+        if target==-3000 then rounds=rounds+1 end
+    elseif id:match('GroundRearDoor') and target==0 then
+        assert(vec(pos,'FireTruckRotator')[3]==300,'gate closed before truck returned')
+    end
+    local v=vec(pos,id)
+    if speed and speed>0 then Sleep(1000*math.abs(target-v[axis])/speed) end
+    v[axis]=target
+end
+WMove=move
+local pending={}
+Move=function(id,axis,target,speed)
+    if speed==0 then move(id,axis,target,0) else pending[id]={axis,target} end
+end
+WaitForMove=function(id,axis)
+    local p=assert(pending[id])
+    assert(p[1]==axis)
+    vec(pos,id)[axis]=p[2]
+    pending[id]=nil
+end
+WTurn=function(id,axis,target,speed)
+    if id=='FireTruckRotator' then truckClear() end
+    local v=vec(turns,id)
+    Sleep(1000*math.abs(target-v[axis])/speed)
+    v[axis]=target
+end
+WaitForTurn=noop
+Turn=function(id,axis,target) vec(turns,id)[axis]=target end
+local origins={-8101.55,-7985.33,-7985.33}
+local downOrigins={-8105,-7993,-7982}
+local function checkCargo(i)
+    local lift=vec(pos,'Forklift'..i)
+    local ground=vec(pos,'ForkLiftCargoDown'..i)
+    assert(ground[1]==lift[1] and math.abs(ground[3]+downOrigins[i]-lift[3]-origins[i])<1,'pallet shifted on handoff')
+    assert(ground[2]==vec(pos,'ForkLiftCargoUp'..i)[2],'pallet height mismatch')
+    assert(math.abs(lift[1])<=750 and math.abs(lift[3])<=6000)
+    if math.abs(lift[3])>2600 and (i~=1 or lift[3]>4000) then
+        assert(doorAt(i==1 and 'GroundFrontDoor' or 'GroundRearDoor',-600))
+        drops[i]=(drops[i] or 0)+1
+    end
+end
+Show=function(id)
+    shown[id]=true
+    local i=id:match('^ForkLiftCargoDown(%d)$') or id:match('^ForkLiftCargoUp(%d)$')
+    if i then checkCargo(tonumber(i)) end
+end
+Hide=function(id) shown[id]=nil end
+ShowRadiancePiece,HideRadiancePiece,hideAll,hideT,showT,Spin,foreach=noop,noop,noop,noop,noop,noop,noop
+Sleep=function(ms) return coroutine.yield(ms/1000) end
+StartThread=function(fn,...)
+    local args={...}
+    jobs[#jobs+1]={at=time,co=coroutine.create(function() fn(unpack(args)) end)}
+end
+dofile('scripts/objective_spaceportscript.lua')
+initialSetup=function() cycles=cycles+1 end
+vtolLoop,traffic,foldFuelTowers,unfoldFuelTowers,openClaw,closeClaw=noop,noop,noop,noop,noop,noop
+spinUpTurbine,plattFormFireBloom,destroyUnitsNearby,plattformFireBloomCleanup=noop,noop,noop,noop
+cloudFallingDown,UnloadBooster,ShowRocket,HideRocket=noop,noop,noop,noop
+getRandomizedPlumageTable=function() return {} end
+randSign=function() return 1 end
+liftRocketShowStage=function()
+    assert(doorAt('GroundRearDoor',0) and doorAt('GroundFrontDoor',0),'ignition before closure')
+    for i=1,3 do
+        assert(shown['ForkLiftCargoDown'..i] and not shown['ForkLiftCargoUp'..i])
+        local z=origins[i]+pos['Forklift'..i][3]
+        assert(z > -6805 and z < -4500,'forklift still on apron')
+    end
+    arrivals=0
+end
+landBooster=function(i)
+    -- Third return deliberately outlasts the old 90-second watchdog.
+    Sleep(i==3 and 180000 or 1000)
+    boosterArrivedTravelIntoHangar(i)
+    arrivals=arrivals+1
+end
+math.randomseed(812)
+script.Create()
+for step=1,20000 do
+    local k=1
+    for i=2,#jobs do if jobs[i].at<jobs[k].at then k=i end end
+    local job=assert(table.remove(jobs,k))
+    time=job.at
+    local ok,delay=coroutine.resume(job.co)
+    assert(ok,delay)
+    if coroutine.status(job.co)~='dead' then
+        job.at=time+delay
+        jobs[#jobs+1]=job
+    end
+    if cycles==4 then break end
+end
+assert(cycles==4 and rounds==3,'recovery stalled or truck patrol missing')
+for i=1,3 do assert(drops[i] and drops[i]>=6,'missing cargo transfers') end
+print('PASS: three launch cycles, loaded/empty transfers, delayed boosters, gate and truck interlocks')

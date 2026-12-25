@@ -59,7 +59,7 @@ local env=setmetatable({unitID=42,unitDefID=1,UnitDefs={[1]={name='Spaceport',cu
 env._G=env
 local realIncludes={['lib_UnitScript.lua']=true,['lib_Animation.lua']=true,['lib_radiance_emitters.lua']=true,
     ['lib_cloud_pieces.lua']=true,['lib_objective_ribbon_flames.lua']=true,
-    ['lib_spaceport_landing_flames.lua']=true,['lib_spaceport_cold_vapor.lua']=true}
+    ['lib_spaceport_landing_flames.lua']=true,['lib_spaceport_cold_vapor.lua']=true,['lib_civilian_crisis.lua']=true}
 env.include=function(name)
     if not realIncludes[name] then return end
     return setfenv(assert(loadstring(header..'\n'..read('scripts/'..name),name)),env)()
