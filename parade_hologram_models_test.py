@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import sys
 import xml.etree.ElementTree as ET
 
@@ -237,7 +238,22 @@ def check_assimp(path, pieces):
 
 def check_editable_source(root):
     script = root / "tools/parade_holograms/Build_Parade_Hologram_Cages.ms"
-    require(script.is_file(), "Missing editable MAXScript cage builder")
+    if script.is_file():
+        return check_builder(root, script)
+    # Clean checkouts have the source data and generator, without local Max links.
+    folder = script.parent
+    spec = importlib.util.spec_from_file_location("parade_builder", folder / "maxscript.py")
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    models = json.loads((folder / "source/cages.json").read_text())["models"]
+    palette = json.loads((folder / "palette.json").read_text())
+    with tempfile.TemporaryDirectory() as temp:
+        output = Path(temp) / script.name
+        generator.write_maxscript(models, palette, output)
+        return check_builder(root, output)
+
+
+def check_builder(root, script):
     text = script.read_text(encoding="utf-8")
     # The builder may load a small runtime; inspect its local .ms dependencies too.
     scripts = [script] + [path for path in script.parent.rglob("*.ms") if path != script]
