@@ -201,7 +201,7 @@ local function attachObjective(id, artwork, profile)
     return handles
 end
 
-local function iconStyle(_, strength) return strength end
+local function pieceStrength(_, strength) return strength end
 
 local function attachIcon(id, artwork, profile)
     if not profile.source then
@@ -224,7 +224,7 @@ local function attachIcon(id, artwork, profile)
     local handles = {}
     add(handles, {
         unit=id, artwork=artwork, shading=profile.shading, translateOnly=profile.translateOnly,
-        colormap={{1,1,1,1}}, pieceSetSource=profile.source, pieceStyle=iconStyle,
+        colormap={{1,1,1,1}}, pieceSetSource=profile.source, pieceStyle=pieceStrength,
     })
     return handles
 end
@@ -243,6 +243,65 @@ local function attachPanels(id, artwork, profile)
     end
     return handles
 end
+
+-- Each base can be at a different point in the chase. Cache the eight
+-- active sets by mask across all bases, including spectators joining mid-cycle.
+local function attachBase(id, _, profile)
+    if not profile.source then
+        local map = spGetUnitPieceMap(id)
+        if not map then return end
+        local signals, runners, phases = {}, {}, {}
+        for name, piece in pairs(map) do
+            local index = name:match("^LightOn(%d+)$")
+            if index then
+                signals[piece] = 2 ^ (tonumber(index) - 1)
+            elseif name:match("^Race%d+$") then
+                runners[piece] = 0.55
+            end
+        end
+        profile.source = function(unit)
+            if spGetUnitNoDraw(unit) then return end
+            local mask = spGetUnitRulesParam(unit, "armybase_signal_mask")
+            if not mask then return end
+            if phases[mask] then return phases[mask] end
+            local lit = {}
+            for piece, strength in pairs(runners) do lit[piece] = strength end
+            for piece, flag in pairs(signals) do
+                if mask % (2 * flag) >= flag then lit[piece] = 1 end
+            end
+            phases[mask] = lit
+            return lit
+        end
+    end
+    local handles = {}
+    add(handles, {
+        unit=id, colormap={{1,0.09,0.045,1}},
+        pieceSetSource=profile.source, pieceStyle=pieceStrength,
+    })
+    return handles
+end
+
+local function litLens(unit, piece)
+    if spGetUnitRulesParam(unit, "helion_lens_lit") == 1 and not spGetUnitNoDraw(unit) then
+        return piece
+    end
+end
+
+local function attachHelion(id)
+    local map = spGetUnitPieceMap(id)
+    if not map then return end
+    local handles = {}
+    if map.Lens then
+        -- Match the beam. The hidden Emitor is only a firing origin.
+        add(handles, {
+            unit=id, piecenum=map.Lens, pieceSource=litLens, colormap={{0.2,0.8,1,1}},
+        })
+    end
+    return handles
+end
+
+if UnitDefNames.armybase then profiles[UnitDefNames.armybase.id] = {create=attachBase} end
+if UnitDefNames.helion then profiles[UnitDefNames.helion.id] = {create=attachHelion} end
 
 local hotSteel = {1, 0.21, 0.035}
 local function attachTank(id, _, profile)

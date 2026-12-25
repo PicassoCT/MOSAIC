@@ -20,6 +20,8 @@ local sensors = {
     {piece('CamHead004'), piece('CamSwivel004'), math.pi / 2},
 }
 local spGetGameFrame = Spring.GetGameFrame
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local inLos = {inlos = true}
 local spGetUnitPiecePosDir = Spring.GetUnitPiecePosDir
 local spGetUnitVectors = Spring.GetUnitVectors
 local spIsInTurn = Spring.UnitScript.IsInTurn
@@ -47,9 +49,11 @@ local function cupolaCycle()
     SetSignalMask(SIG_CUPOLA)
     foldPetals(true)
     cupolaState = 'open'
+    spSetUnitRulesParam(unitID, 'helion_lens_lit', 1, inLos)
     -- One finite job per engagement, never an idle per-building poller.
     repeat Sleep(250) until spGetGameFrame() - lastTargetFrame > 90
     cupolaState = 'closing'
+    spSetUnitRulesParam(unitID, 'helion_lens_lit', 0, inLos)
     Turn(laser, z_axis, 0, math.pi)
     Turn(turret, z_axis, 0, math.pi * 2)
     WaitForTurn(laser, z_axis)

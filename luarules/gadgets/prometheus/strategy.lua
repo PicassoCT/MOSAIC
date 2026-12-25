@@ -19,6 +19,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local coast=VFS.Include("luarules/gadgets/prometheus/operative_coast.lua")(terrain)
     local expansion=VFS.Include("luarules/gadgets/prometheus/expansion.lua")(teamID,gaia,terrain,expansionPolicy)
     local spGetUnitCommands=Spring.GetUnitCommands
+    local spGetUnitIsBuilding=Spring.GetUnitIsBuilding
     local spGetUnitPosition=Spring.GetUnitPosition
     local spGetUnitTeam=Spring.GetUnitTeam
     local spGetUnitIsStunned=Spring.GetUnitIsStunned
@@ -219,7 +220,21 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     end
                 end
                 local p=pending[id]
-                if p and def.id~=p.source then pending[id]=nil end -- completed morph or recycled ID
+                if p and def.id~=p.source then
+                    pending[id]=nil -- completed morph or recycled ID
+                elseif p and p.morph and spGetUnitIsBuilding then
+                    -- A resource shortage can stretch an upgrade beyond its nominal
+                    -- duration. Only progress on the requested product buys more time.
+                    local product=spGetUnitIsBuilding(id)
+                    local upgradeDef=product and definition(product)
+                    if upgradeDef and upgradeDef.name==p.morph then
+                        local _,_,_,_,progress=Spring.GetUnitHealth(product)
+                        if progress and progress>(p.progress or 0) then
+                            p.progress=progress
+                            p.expires=math.max(p.expires,frame+1800)
+                        end
+                    end
+                end
             end
         end
         for id,p in pairs(pending) do
@@ -475,7 +490,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         if not command then diagnostics.economy="waiting: morph menu for "..name;diagnostics.economyBlocker=diagnostics.economyBlocker or diagnostics.economy;return false end
         if send(id,command,{},"upgrade "..name) then
-            pending[id]={target=name,source=definition(id).id,morph=true,expires=frame+(spec.time+60)*30}
+            pending[id]={target=name,source=definition(id).id,expires=frame+(spec.time+60)*30,
+                morph=side..'_morph_'..sourceName..'_'..name}
             counts[name]=count(name)+1
             counts[sourceName]=math.max(0,count(sourceName)-1) -- conversion consumes its source building
             reserve(spec.metal,energy)

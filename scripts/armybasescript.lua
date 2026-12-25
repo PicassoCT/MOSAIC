@@ -4,6 +4,8 @@ include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 
 local TablesOfPiecesGroups = {}
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local inLos = {inlos = true}
 boolBuilding = false
 
 function script.HitByWeapon(x, z, weaponDefID, damage) end
@@ -38,32 +40,35 @@ racerSize = 275
 function blinkLights()
     Signal(SIG_BLINK)
     SetSignalMask(SIG_BLINK)
-    k= 0
-    n = 0
+    local on, off = TablesOfPiecesGroups.LightOn, TablesOfPiecesGroups.LightOff
+    local step = 0
+    -- The trailing bank starts lit. Never show both copies at startup.
+    hideT(off, 4, #on)
     while true do
-            showT(TablesOfPiecesGroups["LightOn"], 1, 3)
-            hideT(TablesOfPiecesGroups["LightOff"],1, 3)
-            for i=4, # TablesOfPiecesGroups["LightOn"] do
-                k = (k+1) % 13
-                n = (n+1) % 13
-                Move(Race1, x_axis, k * racerSize, 0)
-                Move(Race2, x_axis, n * racerSize, 0)
-                Hide(TablesOfPiecesGroups["LightOn"][i])
-                Show(TablesOfPiecesGroups["LightOff"][i])
+        -- One bit per LightOn group, independent of the model's piece IDs.
+        local mask = 2 ^ #on - 1
+        for pass = 1, 2 do
+            local extinguish = pass == 1
+            showT(extinguish and on or off, 1, 3)
+            hideT(extinguish and off or on, 1, 3)
+            if not extinguish then mask = 0 end
+            for i = 4, #on do
+                step = (step + 1) % 13
+                Move(Race1, x_axis, step * racerSize, 0)
+                Move(Race2, x_axis, step * racerSize, 0)
+                if extinguish then
+                    Hide(on[i])
+                    Show(off[i])
+                    mask = mask - 2 ^ (i - 1)
+                else
+                    Show(on[i])
+                    Hide(off[i])
+                    mask = mask + 2 ^ (i - 1)
+                end
+                spSetUnitRulesParam(unitID, "armybase_signal_mask", mask, inLos)
                 Sleep(600)
             end
-
-            hideT(TablesOfPiecesGroups["LightOn"],1,3)
-            showT(TablesOfPiecesGroups["LightOff"],1,3)
-            for i=4, # TablesOfPiecesGroups["LightOn"] do
-                k = (k+1) % 13
-                n = (n+1) % 13
-                Move(Race1, x_axis, k * racerSize, 0)
-                Move(Race2, x_axis, n * racerSize, 0)
-                Show(TablesOfPiecesGroups["LightOn"][i])
-                Hide(TablesOfPiecesGroups["LightOff"][i])
-                Sleep(600)
-            end
+        end
     end
 end
 
@@ -102,15 +107,24 @@ function script.StartMoving() end
 
 function script.StopMoving() end
 
-function script.Activate() return 1 end
+-- Recoil waits for the stance before it calls StartBuilding. Hold it
+-- through the whole open-yard interval, including consecutive builds.
+function script.Activate()
+    SetUnitValue(COB.INBUILDSTANCE, 1)
+    return 1
+end
 
-function script.Deactivate() return 0 end
+function script.Deactivate()
+    SetUnitValue(COB.INBUILDSTANCE, 0)
+    return 0
+end
 
-function script.StartBuilding() 
-    blinkTime = BLINK_ACTIVE; 
-    boolBuilding = true; 
-    SetUnitValue(COB.INBUILDSTANCE, 1) end
+function script.StartBuilding()
+    blinkTime = BLINK_ACTIVE
+    boolBuilding = true
+end
 
-function script.StopBuilding() blinkTime = BLINK_PASSIVE; boolBuilding = false; SetUnitValue(COB.INBUILDSTANCE, 0) end
-
-
+function script.StopBuilding()
+    blinkTime = BLINK_PASSIVE
+    boolBuilding = false
+end
