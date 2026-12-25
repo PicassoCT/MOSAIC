@@ -36,6 +36,7 @@ local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u
  GetUnitHealth=function(id) if u[id] and not u[id].dead then return 100,100,u[id].stun or 0,0,u[id].built end end,
  GetUnitIsActive=function(id) return u[id].active end,GetUnitPosition=function(id) return u[id].x,0,u[id].z end,
  GetUnitRulesParam=function(id,k) return u[id].rules[k] end,SetUnitRulesParam=function(id,k,v) u[id].rules[k]=v end,
+ SetUnitNeutral=function(id,v) u[id].neutral=v end,
  SetUnitAlwaysVisible=function(id,v) u[id].visible=v end,
  SetUnitCloak=function(id,v) u[id].cloaked=v end,SetUnitStealth=function(id,v) u[id].stealth=v end,
  AreTeamsAllied=function(a,b) return a==b end,GetUnitIsBuilding=function(id) return u[id].making end,
@@ -69,6 +70,7 @@ api.Frame(15)
 assert(#orders==1 and carriers[u[orders[1].id].def],'productive batch must send a refugee truck')
 local truck=orders[1].id;assert(orders[1].p[1]==1800 and orders[1].p[3]==1000,'truck not going into city')
 local payload=truck+1;assert(u[payload].parent==truck and u[truck].team==0)
+assert(u[truck].neutral and u[payload].neutral,'Gaia ownership alone permits automatic fire at the refugee convoy')
 local before=nextID
 api.Frame(315);assert(nextID==before,'stalled production spawned trucks')
 u[20].built=.4;api.Frame(330);assert(nextID==before+2,'resumed production failed to send traffic')
@@ -98,6 +100,10 @@ add(40,5,2,110,1000);add(41,6,1,120,1000);add(42,7,1,130,1000)
 api.Frame(465);assert(u[10].cloaked and api.Cloak(10))
 add(43,5,0,150,1000);api.Frame(480)
 assert(not u[10].cloaked and u[10].rules.smuggler_revealed==1 and not api.Cloak(10))
+assert(not u[43].neutral,'hostile vehicles must remain valid targets')
+for id,route in pairs(G.SmugglerTraffic) do
+ assert(u[id].neutral and u[route.payload].neutral,'reveal exposed a pickup or its passengers to automatic fire')
+end
 u[43].dead=true;api.Frame(495);assert(not api.Cloak(10),'discovered outpost recloaked')
 -- Destroying the outpost does not magically remove trucks already en route.
 api.Remove(10);assert(not u[truck].dead)
@@ -120,6 +126,11 @@ local r=G.SmugglerTraffic[nextID-1]
 assert(r and r.goal.id==33 and r.team==2 and carriers[u[nextID-1].def])
 assert((u[nextID-1].x-r.goal.x)^2+(u[nextID-1].z-r.goal.z)^2>160^2)
 api.Frame(630);assert(G.SmugglerTraffic[second].goal.id==33)
+-- The vehicle gadget clears neutrality on hijack. The route must not reapply it.
+local stolen=nextID-1
+u[stolen].team=1;S.SetUnitNeutral(stolen,false)
+api.Frame(645)
+assert(not G.SmugglerTraffic[stolen] and not u[stolen].neutral and not u[stolen].dead)
 api.Frame(9000);assert(not next(G.SmugglerTraffic))
 print('PASS: older pickups, nearest completed team safehouse, capture, rerouting and waiting')
 print('PASS: border and faction placement, paid production, stalls, bounded inbound traffic, one-time payout, captures, military-only discovery and convoy cleanup')
