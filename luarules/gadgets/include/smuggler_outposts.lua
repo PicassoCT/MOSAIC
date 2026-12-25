@@ -133,8 +133,10 @@ function M.New(S,G,Game,defs,names,CMD,policy)
             S.DestroyUnit(id,false,true)
             return
         end
-        -- Gaia ownership makes this ordinary visible civilian traffic,
-        -- without publishing the supplying faction or hidden factory.
+        -- Gaia ownership hides the supplier. Recoil checks neutrality separately
+        -- for automatic targeting. Set it once so a hijack can clear it.
+        S.SetUnitNeutral(id,true)
+        S.SetUnitNeutral(payload,true)
         S.SetUnitAlwaysVisible(id,true)
         S.SetUnitAlwaysVisible(payload,true)
         trucks[id]={post=post,team=team,payload=payload,goal=goal,expires=frame+cfg.truckLifetimeFrames}
