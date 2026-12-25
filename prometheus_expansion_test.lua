@@ -39,6 +39,10 @@ local isolated={x=35.5*64,z=36.5*64}
 local a,b,c=terrain.Region(left),terrain.Region(right),terrain.Region(isolated)
 assert(a and b and c and a.id~=b.id and b.id~=c.id,'separate districts')
 assert(a.entrances==2 and b.entrances==2,'two separate bridges, not one merged shoreline')
+assert(#terrain.crossings==2,'survey must record each shared bridge once')
+for _,p in ipairs(terrain.crossings) do
+    assert(p.width==128 and p.facing==0 and p.x>1152 and p.x<1600 and (p.z==640 or p.z==1472))
+end
 assert(a.entranceWidth==128 and b.entranceWidth==128,'bridge widths')
 assert(terrain.Connected(left,right)==true and terrain.Connected(left,isolated)==false,'ground connectivity')
 local route

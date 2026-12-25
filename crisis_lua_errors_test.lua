@@ -74,6 +74,9 @@ local e={unitID=7,script={},GG={},UnitDefs={},Game={mapSizeX=1000,mapSizeZ=1000}
     moveCtrlHologramToUnitPiece=function()return display end,
     Spring={GetUnitTeam=function()return 0 end,GetGaiaTeamID=function()return 0 end,
         GetUnitPosition=function()return x,y,z end,SetUnitBlocking=noop,
+        SetUnitRulesParam=function(id,key,value,access)
+            assert(id==7 and key=='blimp_display' and (value==-1 or value==display) and access.inlos)
+        end,
         PlaySoundFile=noop,AddUnitImpulse=noop,SetUnitMoveGoal=noop,
         DestroyUnit=function(id)assert(alive[id]);deleted[id]=true;alive[id]=nil end,
         MoveCtrl={Enable=noop,Disable=noop,SetPosition=function(id,a,b,c)
@@ -94,3 +97,24 @@ co=coroutine.create(e.limitToMapLimits);resume(co);resume(co);resume(co);assert(
 x,z=-3,1100;resume(co);assert(moves==2)
 x=nil;resume(co);assert(coroutine.status(co)=='dead')
 print('PASS: missing, lost and removed blimp display, and four-argument map correction')
+
+for _,name in ipairs({'civilianscript','civilianagentscript'}) do
+    local source=read(name)
+    local handler=assert(source:match('%[GameConfig%.game%.states%.postLaunch%] = (function%b().-\n    end),'))
+    for _,wander in ipairs({true,false}) do
+        local orders=0
+        local function count() orders=orders+1 end
+        local react=run('return '..handler,{
+            GG={},unitID=5,gaiaTeamID=1,spGetUnitTeam=function()return 1 end,
+            Game={mapSizeX=2048,mapSizeZ=2048},maRa=function()return wander end,
+            Spring={SetUnitNeutral=noop,TransferUnit=function()error('redundant Gaia transfer')end},
+            setOverrideAnimationState=noop,eAnimState={},spGetUnitPosition=function()return 2,0,2040 end,
+            Command=function(_,_,p) assert(p.x>=32 and p.z<=2016);count() end,
+            runAwayFromPlace=function(_,x,_,z,d) assert(x==1024 and z==1024 and d==4096);count() end,
+        })
+        react('anarchy','postlaunch')
+        for i=1,100 do react('postlaunch','postlaunch') end
+        assert(orders==1,'one post-launch escape goal per civilian')
+    end
+end
+print('PASS: no repeated escape orders or redundant transfers in postlaunch')

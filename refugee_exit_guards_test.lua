@@ -41,74 +41,80 @@ local Spring = {
     end,
     GetUnitPosition=function(id) local u=units[id];return u.x,10,u.z end,
     GetUnitIsCloaked=function(id) return units[id].cloaked end,
+    GetUnitTransporter=function(id) return units[id] and units[id].carrier end,
+    GetUnitIsTransporting=function()return {}end,
+    GetUnitVelocity=function(id)return units[id].vx or 0,0,units[id].vz or 0 end,
     GetUnitLosState=function(id) return {los=units[id].visible} end,
     SetUnitTarget=function(id,target,manual,user)
         if target then assert(manual==false and user==true,'Gaia targeting must be explicit') end
         units[id].target=target
     end,
 }
-local protected={}
+local protected,disguise,calls={},{},{}
 local api=controller.New(Spring,{mapSizeX=4000,mapSizeZ=4000},
     {[1]={maxWeaponRange=650}},{ground_tank_day={id=1}},CMD,
     function(index) return exits[index][1],exits[index][2] end,
-    function(id) return protected[id] end)
+    function(id) return protected[id] end,
+    function(guard,id,line) calls[#calls+1]=line end,
+    function(id)return disguise[id]end)
 
-api.Step(true,1)
-assert(#created==0,'peace must not create checkpoints')
-assert(not api.IsBorderGuarded())
-civilian(1,450,1000); civilian(2,450,1000); civilian(3,300,1000)
-api.Register(2,1); api.Register(1,1)
-api.Step(false,1)
+local function tick(frame)
+    api.Step(false,1,frame)
+    for _,id in ipairs(created) do
+        local u=units[id]
+        if not u.dead and u.move then u.x,u.z=u.move[1],u.move[3] end
+    end
+end
+api.Step(true,1,0);assert(#created==0 and not api.IsBorderGuarded())
+civilian(1,150,1000);civilian(2,150,1000);civilian(3,150,1400)
+api.Register(2,1);api.Register(1,1)
+tick(0);tick(180)
 local first=created[1]
-assert(first and units[first].target==1,'stable tie-break targets registered city refugees only')
-assert(api.IsGuard(first) and not api.IsGuard(1) and api.IsBorderGuarded())
-protected[1]=true;api.Step(false,1)
-assert(units[first].target==2,'military ignored checkpoint protection')
-protected[2]=true;api.Step(false,1)
-assert(not units[first].target,'guard kept firing into protected exit')
-protected[1],protected[2]=nil,nil;api.Step(false,1)
-assert(units[first].target==1,'protection disabled fire at other exits')
-assert(units[first].flags==74,'allow Gaia shots while retaining terrain avoidance')
-assert(units[first].moveState==0 and units[first].fireState==0,'guard must hold position and avoid automatic targets')
-api.Step(false,1)
-assert(#created==1,'stationary guards must survive ordinary updates')
-units[1].cloaked=true; api.Step(false,1)
-assert(units[first].target==2)
-units[2].visible=false; api.Step(false,1)
-assert(not units[first].target,'hidden and unrelated civilian traffic must not be targeted')
-units[1].cloaked=false; units[1].x=2000; api.Step(false,1)
-assert(not units[first].target,'guard must not chase distant refugees')
-units[1].x=450; units[1].team=1; api.Step(false,1)
-assert(not units[first].target,'captured refugee must leave checkpoint registry')
-units[2].visible=true
-units[first].dead=true; api.UnitDestroyed(first); assert(not api.IsBorderGuarded()); api.Step(false,1)
+assert(api.IsGuard(first) and api.IsBorderGuarded() and not api.IsGuard(1))
+assert(not units[first].target and #calls==0,'designated exit must stay safe')
+assert(units[first].flags==74 and units[first].moveState==0 and units[first].fireState==0)
+units[1].z,units[2].z=1390,1390
+tick(193);assert(#calls==0,"warn only once the patrol is in place");tick(195);assert(#calls==1 and not units[first].target)
+tick(255);assert(#calls==2 and not units[first].target)
+tick(314);assert(not units[first].target)
+tick(315);assert(units[first].target==1 and api.CanEngage(1) and not api.CanEngage(3))
+units[1].vx=1;assert(not api.CanEngage(1));tick(330)
+assert(units[first].target==2 and api.TurningBack(1),'turning back cancels fire')
+protected[2]=true;tick(345);assert(not units[first].target and not api.CanEngage(2))
+protected[2]=nil;units[1].cloaked=true;units[2].visible=false;tick(360);tick(500)
+assert(not units[first].target,'hidden traffic must not be targeted')
+units[1].cloaked=false;units[1].x=2000;units[2].visible=true;units[2].team=1;tick(510)
+assert(not units[first].target,'captured or distant refugee still targeted')
+civilian(8,160,1480);api.RegisterWalker(8);tick(520);tick(525);tick(660)
+assert(units[first].target==8,'walker ignoring the warning was not challenged')
+units[first].dead=true;api.UnitDestroyed(first);assert(not api.IsBorderGuarded());tick(675)
 local replacement=created[2]
-assert(replacement and units[replacement].target==2,'destroyed guard must be replaced')
-
-exits[1][2]=2000; units[2].z=2000; api.Step(false,1)
-assert(#created==2 and units[replacement].move[3]~=904 and not units[replacement].target,
-    'exit changes must relocate the existing guard before firing')
-units[replacement].x=units[replacement].move[1]
-units[replacement].z=units[replacement].move[3]
-api.Step(false,1); assert(units[replacement].target==2)
-
-civilian(4,3600,1000); api.Register(4,2); api.Step(false,1)
-local second=created[3]
-assert(second and units[second].target==4,'each active escape point needs a guard')
-units[second].team=1; api.Step(false,1)
-assert(not units[second].dead and units[second].flags==64 and #created==4,
-    'captured guards must be released with normal weapon settings and replaced')
-api.UnitDestroyed(4); units[4].dead=true; api.Step(false,1)
-assert(units[created[4]].dead,'inactive checkpoints must be removed')
-api.Step(true,1)
-assert(units[replacement].dead and not units[replacement].target,'peace must stand down guards')
-local count=#created; api.Step(true,1); assert(#created==count)
-blocked=true; api.Step(false,1); assert(#created==count,'never spawn in obstructed terrain')
-blocked=false; api.Step(false,1)
-assert(#created==count+1 and not units[created[#created]].target,
-    'retry placement, but do not retain refugees across peace')
+assert(replacement and not units[replacement].target,'replacement must issue a new warning')
+tick(810);assert(units[replacement].target==8)
+units[8].z=1000;tick(825);assert(not units[replacement].target,'return to exit must cancel target')
+civilian(5,160,1390);api.RegisterWalker(5);tick(835);tick(840)
+assert(units[5].move[1]>256 and api.TurningBack(5),'no cityward order')
+units[5].x=420;tick(855);assert(not api.TurningBack(5))
+civilian(4,3850,1500);api.Register(4,2);tick(870);tick(1005)
+local second=created[3];assert(second and units[second].target==4)
+units[second].team=1;tick(1020)
+assert(not units[second].dead and units[second].flags==64 and #created==4)
+api.UnitDestroyed(4);units[4].dead=true;tick(1035);assert(units[created[4]].dead)
+for i,p in ipairs({{40,40},{40,3960},{3960,40},{3960,3960}}) do
+    civilian(i+10,p[1],p[2]);api.RegisterWalker(i+10)
+end
+civilian(15,50,50);disguise[15]=true;api.RegisterWalker(15)
+civilian(16,50,50);units[16].carrier=15;api.RegisterWalker(16)
+civilian(17,50,50);api.Register(17,1)
+tick(1050)
+for i=11,14 do assert(units[i].dead,'corner escape failed') end
+assert(not units[15].dead and not units[16].dead and not units[17].dead,'disguise, passenger or truck erased')
+api.Step(true,1,1100);assert(units[replacement].dead and not units[replacement].target)
+local count=#created
+blocked=true;tick(1110);assert(#created==count)
+blocked=false;tick(1125);assert(#created==count+1 and not units[created[#created]].target)
 api.StandDown()
-print('PASS: wartime guards, explicit Gaia fire, replacement, relocation, visibility, ownership and peace')
+print('PASS: exits, staged warnings, retreat, closed edges, protected traffic, replacement and corner escapes')
 
 -- Exercise the existing civilian evacuation callback with an already-converted
 -- refugee; peacetime trauma still uses this callback but must not register.
@@ -223,8 +229,8 @@ assert(streamID==201 and peaceTruck and not cityTruck,'peacetime must only spawn
 -- the latter is selected, even though the peacetime truck has the lower ID.
 streamUnits[peaceTruck].x=3600;streamUnits[peaceTruck].z=2000
 state.GlobalGameState='war';E.gadget:GameFrame(120)
-assert(cityTruck and streamID==203 and streamUnits[203].target==cityTruck,
-    'wartime checkpoint must shoot city-origin refugees, not the incoming peace stream')
+assert(cityTruck and streamID==203 and not streamUnits[203].target,
+    'no immediate fire on the open exit lane or incoming traffic')
 state.GlobalGameState='normal';E.gadget:GameFrame(180)
 assert(streamUnits[203].dead and not streamUnits[203].target,'real frame callback must stand down in peace')
 -- A patrol must fan out at a crowded map-edge entrance without altering the

@@ -23,7 +23,7 @@ count=nil;local missing,reason=bounds.Read(42);assert(not missing and reason:fin
 local published={}
 local script=read('scripts/house_asian_standalone_script.lua')
 local section=assert(script:match('(local windowGeometryRevision = 0.-)function buildAnimation'))
-local scriptEnv=setmetatable({unitID=42,ToShowTable={1,1,2,3},
+local scriptEnv=setmetatable({unitID=42,refreshBeacons=function()end,setArcologyLighting=function()end,ToShowTable={1,1,2,3},
     pieceNr_pieceName={[1]='Project17',[2]='Placeable42',[3]='Project17Spin1'},
     Spring={SetUnitRulesParam=function(id,key,value,visibility)
         assert(id==42 and visibility.inlos);published[key]=value

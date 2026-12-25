@@ -208,3 +208,25 @@ for _,world in ipairs({w,resumed}) do
  assert(world.calls.soundArgs[1]=='sounds/tank/impact.ogg')
 end
 print('PASS: intercepted decoy cancels exhaust, arcs into the city, trails smoke, restores its path after reload and crashes without payload damage')
+
+-- Exercise the client event with and without sight of the beam.
+do
+    local receive,heard,los,full=nil,0,false,false
+    local env=setmetatable({gadget={},VFS={Include=dofile},
+        gadgetHandler={IsSyncedCode=function()return false end,
+            AddSyncAction=function(_,key,fn)assert(key=='helion_beam');receive=fn end},
+        Spring={GetGameFrame=function()return 1 end,GetSpectatingState=function()return full,full end,
+            GetMyAllyTeamID=function()return 3 end,IsPosInLos=function()return los end,
+            PlaySoundFile=function(path,volume,x,y,z)
+                assert(path=='sounds/weapons/laser/helion.ogg' and volume>0 and x==2 and y==3 and z==4)
+                local f=assert(io.open(path,'rb'));assert(f:read(4)=='OggS');f:close()
+                heard=heard+1
+            end}},{__index=_G})
+    setfenv(assert(loadfile('luarules/gadgets/game_helion.lua')),env)()
+    env.gadget:Initialize()
+    local function fire() receive('helion_beam',1,2,3,4,10,20,30) end
+    fire();assert(heard==0)
+    los=true;fire();assert(heard==1)
+    los=false;full=true;fire();assert(heard==2)
+    print('PASS: Helion positional sound is limited to visible beams or full-view spectators')
+end

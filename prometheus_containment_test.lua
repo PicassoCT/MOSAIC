@@ -20,10 +20,10 @@ local function world(transpose,side)
     end
     local spring={GetGameRulesParam=function(key)return w.roadData and w.roadData[key] end,
         GetGroundHeight=height,GetUnitDefID=function()return 3 end,
-        GetUnitBlocking=function(id)return not w.noAnchors and id~=w.destroyedAnchor end,GetUnitBuildFacing=function()return 0 end,
+        GetUnitBlocking=function(id)return not w.noAnchors and id~=w.destroyedAnchor end,GetUnitBuildFacing=function(id)return id>=100 and transpose and 1 or 0 end,
         Pos2BuildPos=function(_,x,_,z)return math.floor(x/16+.5)*16,10,math.floor(z/16+.5)*16 end,
         TestBuildOrder=function(_,x,_,z)
-            if w.blocked or height(x,z)<0 then return 0 end
+            if w.blocked or height(x,z)<0 or (w.deck and (transpose and z or x)==1024) then return 0 end
             return 2,w.feature
         end,
         TestMoveOrder=function(_,x,y,z,dx,dy,dz,terrain,objects)
@@ -32,7 +32,8 @@ local function world(transpose,side)
         end}
     local env={Spring=spring,UnitDefs=defs,UnitDefNames=names,Game={mapSizeX=2048,mapSizeZ=2048},CMD={FIGHT=16}}
     env.VFS={Include=function(p)return loadIn(p,env)end}
-    w.manager=loadIn('luarules/gadgets/prometheus/containment.lua',env)(side or 'protagon')
+    w.terrain={ready=true,crossings={},Connected=function()return not w.disconnected end}
+    w.manager=loadIn('luarules/gadgets/prometheus/containment.lua',env)(side or 'protagon',w.terrain)
     local c={frame=6000,home=pos(256,512),houses={},targets={},servers=2,metal=10000,energy=10000,
         reserveMetal=2000,reserveEnergy=2000,builders={{id=10,pos=pos(512,512)}},guards={},structures={},pending={},
         risk=function()return w.danger or 0 end}
@@ -123,6 +124,37 @@ assert(#w.orders==2 and w.orders[2].name=='spycam')
 w.finish()
 for i=1,20 do w.tick()end
 assert(#w.orders==2,'do not carpet the same district')
+for _,transpose in ipairs({false,true}) do
+    local v=world(transpose)
+    v.context.houses={}
+    local crossing=v.pos(1024,576)
+    crossing.width=160;crossing.facing=transpose and 1 or 0
+    v.terrain.crossings={crossing}
+    v.context.targets={{kind='production',pos=v.pos(320,400)}}
+    v.deck=true
+    v.tick()
+    local o=assert(v.orders[1])
+    local expected=v.pos(960,576)
+    assert(o.site.facing==crossing.facing and o.site.pos.x==expected.x and o.site.pos.z==expected.z,
+        'prefer the bridge approach over a generic district post')
+    v.finish();v.context.targets={}
+    for i=1,20 do v.tick() end
+    assert(#v.orders==1,'one post per crossing')
+    local w=world(transpose)
+    w.context.houses={};w.flat=true
+    for i,z in ipairs({464,688}) do
+        w.context.structures[i]={id=100+i,name='brehmerwall',ready=true,pos=w.pos(1024,z)}
+    end
+    w.tick()
+    local gate=assert(w.orders[1]).site
+    assert(gate.facing==crossing.facing and gate.pos.x==crossing.x and gate.pos.z==crossing.z)
+end
+for _,reason in ipairs({'disconnected','impassable','blocked','danger'}) do
+    local v=world()
+    v.context.houses={};v.terrain.crossings={{x=1024,z=576,width=128,facing=0}}
+    v[reason]=reason=='danger' and 3 or true
+    v.tick();assert(#v.orders==0,reason)
+end
 -- Local checkpoints use the public road bearing, independent of which
 -- side of the house it lies on. A perpendicular road would lead into a wall.
 for _,case in ipairs({{'640,800;1280,800',0},{'960,544;960,1184',1},

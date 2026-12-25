@@ -150,6 +150,12 @@ local street=captureEffects(0)
 assert(street[48] and street[48].mask==1 and not street[49],'placeable size gate was bypassed')
 env.Spring.GetUnitLosState=function() return {los=false,radar=true} end
 assert(not captureEffects(0)[48],'placeable lit the scene outside LOS')
+effects={ [48]={[10]={piece=10,mode='diffuse',preset='luxor_waterfall'}} }
+assert(not captureEffects(0)[48],'waterfall leaked outside LOS')
+env.Spring.GetUnitLosState=function() return {los=true} end
+local water=assert(captureEffects(0)[48])
+assert(water.color[3]>water.color[2] and water.color[2]>water.color[1] and water.strength>0 and water.strength<.25 and water.textured==0)
+env.Spring.GetUnitLosState=function() return {los=false} end
 local lampVertices=0
 env.gl.Vertex=function() lampVertices=lampVertices+1 end
 env.Spring.GetGroundHeight=function() return 0 end

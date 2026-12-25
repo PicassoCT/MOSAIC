@@ -40,7 +40,13 @@ check('both circle dances use distinct valid signals in every hologram caller', 
         local signal, mask
         env.Signal = function(value) assert(type(value) == 'number'); signal = value end
         env.SetSignalMask = function(value) assert(type(value) == 'number'); mask = value end
-        env.Turn = function() coroutine.yield('animating') end
+        env.x_axis, env.y_axis, env.z_axis, env.tigLil = 1, 2, 3, 10
+        env.Spring = {UnitScript={GetPieceRotation=function() return 0,0,0 end}}
+        env.tiglilMotion = {TurnInTime=function(id,axis,target,ms)
+            assert(id==10 and axis==1 and ms>=450)
+            coroutine.yield('animating')
+        end}
+        run(definition(animation, 'circleDanceTurn'), env)
         for _, name in ipairs({'danceTurnLeft', 'danceTurnRight'}) do
             run(definition(animation, name), env)
             local thread = coroutine.create(env[name])

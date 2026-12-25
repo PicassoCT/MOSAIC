@@ -11,12 +11,12 @@ local function world()
         for id,t in pairs(w.teams) do if ally==nil or t.ally==ally then result[#result+1]=id end end
         table.sort(result);return result
     end
-    local config={military={launcher={readySteps=2}},game={
+    local config={military={launcher={readySteps=2,preLaunchLeakSteps=1}},game={
         states={normal='normal',launchLeak='launchleak',anarchy='anarchy',postLaunch='postlaunch',
             gameOver='gameover',pacification='pacification'},
         phaseTimers={interceptionFrames=30,panicSpreadFrames=30,pacificationFrames=30},
     }}
-    local e={gadget={},GG={},UnitDefs={},UnitDefNames={icon_honeypot={id=99}},VFS={Include=noop},
+    local e={gadget={},GG={},UnitDefs={},UnitDefNames={launchedicbm={id=4},icon_honeypot={id=99}},VFS={Include=noop},
         getGameConfig=function() return config end,
         getScrapheapTypeTable=function() return {} end,
         getVictoryStillPossibleTypeSets=function() return {{[1]=true}} end,
@@ -41,7 +41,10 @@ local function world()
             KillTeam=function() error('unexpected elimination during missile test') end,
             GetUnitDefID=function(id) return id==200 and 2 or 1 end,
             GetUnitIsStunned=function(id) return w.stunned and w.stunned[id] or false end,
-            DestroyUnit=function(id) w.missiles[id]=nil end,
+            DestroyUnit=function(id)
+                if id==200 then assert(not w.env.GG.Launchers[3][100], 'host death saw armed payload') end
+                w.missiles[id]=nil
+            end,
             Echo=noop,PlaySoundFile=noop,
         },
     }
@@ -88,7 +91,19 @@ test('interception deadline remains strictly elapsed; destroyed missiles cannot 
     assert(#w.wins==0 and w.queries==0,'early missile caused winner lookup or victory')
     assert(w:step(131)=='gameover' and w.wins[1][1]==0)
     w=world();w:launch(3,42);w.missiles[42].alive=false
-    assert(w:step(1000)=='postlaunch' and #w.wins==0 and w.queries==0)
+    assert(w:step(1000)=='pacification' and #w.wins==0 and w.queries==0)
+    assert(w.env.GG.GameStateMachine.pacification(1031)=='normal')
+    assert(not w.env.LaunchedRockets[3][42])
+end)
+test('only the final interception ends the alert, and only without a ready launcher',function()
+    local w=world();w:launch(3,42);w:launch(7,43)
+    w.g:UnitDestroyed(42,4,3)
+    assert(w:step(10)=='postlaunch' and not w.env.LaunchedRockets[3][42])
+    w.missiles[43].alive=false
+    w.env.GG.Launchers={[3]={[42]={steps=1}}}
+    assert(w:step(32)=='anarchy' and #w.wins==0,'recycled missile ID cannot win')
+    w.env.GG.Launchers[3][42]=nil
+    assert(w.env.GG.GameStateMachine.anarchy(48)=='pacification')
 end)
 test('absent team metadata does not produce an invalid winner or stop other missiles',function()
     local w=world();w:launch(99,42)
@@ -148,4 +163,13 @@ test('failed unit creation retains launcher and does not create launch records o
     e.GG.LaunchRetaliation={Register=function() error('reply on failed launch') end}
     e.constantCheck(32)
     assert(e.GG.Launchers[3][100] and w.missiles[100].alive and not e.LaunchedRockets[3])
+end)
+
+test('interception returns to normal via pacification through the live frame handler',function()
+    local w=world();w:launch(3,42)
+    w.env.GG.GlobalGameState='postlaunch';w.env.oldState='postlaunch'
+    w.frame=16;w.g:GameFrame(16);assert(w.env.GG.GlobalGameState=='postlaunch')
+    w.g:UnitDestroyed(42,4,3)
+    w.frame=32;w.g:GameFrame(32);assert(w.published=='pacification')
+    w.frame=64;w.g:GameFrame(64);assert(w.published=='normal' and #w.wins==0)
 end)

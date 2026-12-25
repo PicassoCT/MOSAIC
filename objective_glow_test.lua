@@ -16,6 +16,12 @@ UnitDefNames={advert_billboard={id=11},advert_signpost={id=12},innercitydeco_int
 UnitDefNames.armybase={id=21}
 UnitDefNames.helion={id=22}
 local hidden={}
+local buildings={"protagonassembly","antagonassembly","protagonsafehouse","antagonsafehouse",
+    "propagandaserver","hivemind","launcher","aicore","warheadfactory","blacksite","nimrod"}
+for i,name in ipairs(buildings) do UnitDefNames[name]={id=30+i} end
+UnitDefNames.house_asian1={id=51}
+UnitDefNames.house_asian3={id=52}
+local allied,full,cloaked,team=true,false,true,1
 local ids,maps={},{}
 for name,map in pairs(models) do
     local id=#maps+1
@@ -38,6 +44,13 @@ gl=setmetatable({
 },{__index=function()return noop end})
 GL={}
 Spring={
+    GetUnitAllyTeam=function()return allied and 1 or 2 end,
+    GetMyAllyTeamID=function()return 1 end,
+    GetSpectatingState=function()return full,full end,
+    GetUnitIsCloaked=function(id)return slots[id].building and cloaked end,
+    IsUnitInView=function()return true end,
+    GetUnitTeam=function()return team end,
+    GetTeamColor=function(t)if t==1 then return .1,.32,1 else return 1,.3,.2 end end,
     GetGameFrame=function()return frame end,GetCameraFOV=function()return 45 end,
     GetCameraPosition=function()return 0,0,0 end,GetCameraDirection=function()return 0,0,1 end,
     GetUnitPiecePosDir=function(id,p)positions[id][p]=true;return 0,0,distance end,
@@ -226,5 +239,60 @@ hidden[base],hidden[lens]=false,false
 gadget:UnitDestroyed(base);batch()
 assert(not next(drawn[base]) and drawn[lens][optics.Lens])
 gadget:UnitDestroyed(lens);assert(not next(effects))
+-- Verify the shared blur pass, without drawing entire buildings or leaking enemy cloaks.
+local firstHouse=#maps+1
+for i,name in ipairs(buildings) do
+    local id=firstHouse+i-1
+    maps[id]=name=='nimrod' and {Icon1=65536,Icon2=65537} or {Icon=65536,Body=1,IconScull=2}
+    slots[id]={building=true}
+    gadget:UnitCreated(id,UnitDefNames[name].id)
+end
+gadget:Update()
+local beforeCopies=copies
+batch()
+assert(copies==beforeCopies+1,'icons must share a single depth copy')
+for id=firstHouse,#maps do
+    local c=assert(drawn[id][65536]).color
+    assert(c[3]==1 and c[1]==.1 and c[4]>0 and c[4]<.3)
+    assert(not drawn[id][1] and not drawn[id][2])
+end
+assert(drawn[#maps][65537]);slots[#maps].nimrod_fired=1
+team=2;batch();assert(drawn[firstHouse][65536].color[1]==1 and not next(drawn[#maps]))
+allied=false;batch();assert(not next(drawn[firstHouse]),'enemy cloak leaked')
+full=true;batch();assert(drawn[firstHouse][65536])
+slots[firstHouse].raid_interior_hidden=1;batch();assert(not next(drawn[firstHouse]))
+slots[firstHouse].raid_interior_hidden=0;cloaked=false;batch();assert(not next(drawn[firstHouse]))
+cloaked=true;distance=8000;beforeCopies=copies;batch();assert(copies==beforeCopies)
+distance=250
+for id=firstHouse,#maps do gadget:UnitDestroyed(id) end
+assert(not next(effects))
+local tower=#maps+1
+maps[tower]={};slots[tower]={roof_beacon_count=2}
+gadget:UnitCreated(tower,51);gadget:Update()
+local f=assert(io.open('scripts/house_asian_standalone_script.lua'))
+local script=f:read('*a');f:close()
+local jobs,shown={},{}
+local env=setmetatable({unitID=tower,boolDoneShowing=true,ToShowTable={},
+    pieceNr_pieceName={[1]='Project5',[2]='Arcology4'},
+    TablesOfPieceGroups={Project5Light={11,12},Arcology4Light={13,14}},
+    StartThread=function(fn,light,time)
+        local co=coroutine.create(fn);jobs[#jobs+1]=co;assert(coroutine.resume(co,light,time))
+    end,Sleep=coroutine.yield,Show=function(id)shown[id]=true end,Hide=function(id)shown[id]=false end,
+    SetObjectiveGlowSlot=function(key,id)slots[tower][key]=id or -1 end,
+    showT=noop,hideT=noop,updateWindowGeometryRevision=noop,SetRadiancePlaceables=noop,setArcologyLighting=noop,
+},{__index=_G})
+local src=assert(script:match('(local roofLights, registeredLights.-)function buildBuilding'))..
+    assert(script:match('(function showHouse%(%).-)%s*function buildAnimation'))
+setfenv(assert(loadstring(src)),env)()
+env.pieceToShowLightBlink(1);env.pieceToShowLightBlink(2);env.pieceToShowLightBlink(1)
+assert(#jobs==2)
+env.showHouse();batch()
+assert(drawn[tower][13] and shown[13] and shown[11] and not drawn[tower][11])
+assert(coroutine.resume(jobs[1]));batch();assert(drawn[tower][12] and drawn[tower][13])
+env.hideHouse();assert(coroutine.resume(jobs[2]));batch()
+assert(not next(drawn[tower]) and not shown[12] and not shown[13] and not shown[14])
+env.showHouse();batch();assert(drawn[tower][12] and shown[14] and not drawn[tower][14])
+gadget:UnitDestroyed(tower)
+print('PASS: eleven building profiles, team changes, hidden enemies, one depth copy, far cutoff and paired roof lights')
 light.Finalize()
 print("PASS: base chase, seven lamp groups, two runners, Helion lens, hidden units and morph cleanup")

@@ -143,7 +143,7 @@ check('definition hook mutes only managed start sounds and leaves bullet propert
  assert(defs.machinegun.burst==15 and defs.machinegun.burstrate==.1 and defs.machinegun.damage.default==10)
  assert(defs.railgun.soundstart=='rail' and not defs.railgun.customparams)
  assert(defs.escortantiair.burst==12 and defs.escortantiair.burstrate==.12)
- local sounds=loadIn('gamedata/sounds.lua',{VFS={Include=dofile}}).SoundItems
+ local sounds=loadIn('gamedata/sounds.lua',{VFS={Include=dofile,DirList=function()return {} end}}).SoundItems
  local clips=dofile('gamedata/machinegun_audio_clips.lua')
  for _,sequence in ipairs(clips.merged) do for _,clip in ipairs(sequence) do
   local item=assert(sounds[clip.name]);assert(item.file==clip.file and item.pitchmod==0 and item.gainmod==0)

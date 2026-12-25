@@ -28,6 +28,12 @@ hideT=function(t)for _,p in ipairs(t)do shown[p]=nil end end
 Turn=function()error('waterfall meshes must not flip')end
 StartThread=function()error('waterfall setup must not create a polling thread')end
 
+local sources={}
+GG.SetObjectiveRadiancePieceVisible=function(id,p,visible,mode,preset)
+    assert(id==100 and mode=='diffuse' and preset=='luxor_waterfall')
+    sources[p]=visible or nil
+end
+dofile('scripts/lib_radiance_emitters.lua')
 dofile('scripts/house_asian_comb_script.lua')
 TablesOfPieceGroups={PlateWater={31,32,33,34},base1Water={41},base2Water={51,52,53,54},base3Water={61,62}}
 for _,variant in ipairs({base1,base2,base3,base4})do
@@ -35,11 +41,12 @@ for _,variant in ipairs({base1,base2,base3,base4})do
     setupWaterfalls();showHouse()
     local count=variant==base1 and 5 or (variant==base2 and 8 or 6)
     assert(rules.luxor_waterfall_count==count and #ToShowTable==count)
-    for i=1,count do assert(shown[rules['luxor_waterfall_piece_'..i]])end
-    hideHouse();assert(not next(shown) and rules.luxor_waterfall_visible==0)
-    showHouse();assert(rules.luxor_waterfall_visible==1)
+    for i=1,count do assert(shown[rules['luxor_waterfall_piece_'..i]] and sources[rules['luxor_waterfall_piece_'..i]])end
+    hideHouse();assert(not next(sources) and not next(shown) and rules.luxor_waterfall_visible==0)
+    showHouse();assert(next(sources) and rules.luxor_waterfall_visible==1);hideHouse()
 end
 
+showHouse()
 local removed, deleted, attrib, matrices, blend, depthWrite = 0,0,0,0
 local noop=function()end
 gadget={};gadgetHandler={IsSyncedCode=function()return false end,RemoveGadget=function()removed=removed+1 end}

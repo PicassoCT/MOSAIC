@@ -7,7 +7,9 @@ local turns,moves,cloaks={},{},{}
 local swimRules,reports,ruleWrites={},0,0
 local names={'center','Torso','Head','UpArm1','UpArm2','LowArm1','LowArm2','UpLeg1','UpLeg2','LowLeg1','LowLeg2'}
 local pieces={};for i,name in ipairs(names) do pieces[name]=i end
-local spring={GetUnitPosition=function()return unpack(pos)end,GetGroundHeight=function()return ground end,
+local damage=0
+local spring={AddUnitDamage=function(id,hp) damage=damage+hp end, GetUnitIsDead=function() return false end,
+ GetUnitPosition=function()return unpack(pos)end,GetGroundHeight=function()return ground end,
  GetUnitTransporter=function()return carrier end,GetGameFrame=function()return frame end,
  SetUnitCloak=function(_,value)cloaks[#cloaks+1]=value end,GetUnitPieceMap=function()return pieces end,
  GetUnitVelocity=function()return 1,0,0 end,
@@ -69,6 +71,20 @@ for _,path in ipairs({'scripts/operativeInvestigatorScript.lua','scripts/operati
  ground=5;pos[2]=5;env.setWantCloak(true);assert(wanted==0,path..' bypassed drying cooldown')
  frame=swimRules.swim_cloak_until;env.setWantCloak(true);assert(wanted==1,path..' blocked cloak after cooldown')
 end
+-- Exposure uses simulation time and outlives combat animation ownership.
+local exposed=policy.New(1,function()end,function()end)
+ground=-20;pos[2]=0;damage=0
+local start=frame
+local function check(dt,expected)
+    frame=start+dt
+    exposed.Update(true)
+    assert(damage==expected,'unexpected swim damage at '..dt..': '..damage)
+end
+check(0,0);check(299,0);check(300,100);check(300,100);check(601,200)
+ground=-4;check(895,200);check(1300,200)
+ground=-20;check(1301,200);carrier=99;check(1601,200);carrier=nil
+check(1700,200);ground=5;check(1950,200);ground=-20;check(2000,200)
+check(2299,200);check(2300,300)
 -- Exercise the engine cloak veto and direct command gate from the real gadget.
 local projectile=assert(io.open('luarules/gadgets/game_ProjectileImpacts.lua'))
 local projectileSource=projectile:read('*a'):gsub('\r\n','\n');projectile:close()
@@ -105,3 +121,60 @@ local abstract={New=function(self,t)return setmetatable(t or {},{__index=self})e
 local stage=loadIn('units/antagon/launcherstep.lua',{Abstract=abstract,lowerkeys=function(t)return t end}).launcherstep
 assert(stage.buildtime*7==14*60,'funded rocket stages must total fourteen minutes')
 print('PASS: swimming, water cloak rejection in three real scripts, animation ownership, shore restoration, surface flight detection and 14-minute rocket')
+
+-- Sample at the real unit scripts' 100 ms cadence. Compare both shoulders,
+-- phases and kicks, including the shared Asset's override on either team.
+local function swimCycle(name,side,state,cmd,hit)
+    local f,pose=0,{}
+    local api=setmetatable({
+        GetGameFrame=function()return f end,
+        GetUnitPosition=function()return 0,0,0 end,GetGroundHeight=function()return -100 end,
+        GetUnitTransporter=function()end,GetUnitRulesParam=function()return 1 end,
+        SetUnitCloak=function()end,GetUnitVelocity=function()return 1,0,0 end,
+        GetUnitTeam=function()return 4 end,
+        GetTeamInfo=function()return 4,0,false,false,side end,
+        GetUnitStates=function(_,asTable)assert(asTable==false);return state end,
+        GetUnitCurrentCommand=function()return cmd end,
+    },{__index=spring})
+    local p=loadIn('scripts/lib_operative_swimming.lua',{Spring=api,GG={},unitDefID=2,
+        UnitDefs={[2]={name=name}},CMD={ATTACK=20,FIGHT=16}})
+    local swimmer=p.New(17,function(piece,axis,value)
+        pose[piece..':'..axis]=math.deg(value)
+    end,function()end)
+    local function angle(piece,axis)return pose[pieces[piece]..':'..axis] end
+    local maxSweep,minSweep,highest=-999,999,-999
+    local opposite,sweeps,kicks=false,0,0
+    local last,leg=0,0
+    if hit then swimmer.Hit() end
+    for i=0,119 do
+        f=i*3
+        swimmer.Update(false)
+        local a,b=angle('UpArm1',2),angle('UpArm2',2)
+        local knee=angle('UpLeg1',1)
+        if math.abs(a+b)>10 then opposite=true end
+        if a<45 and last>=45 then sweeps=sweeps+1 end
+        if knee>0 and leg<=0 then kicks=kicks+1 end
+        if name=='operativeasset' then
+            assert(math.abs(a+b)<.001 and math.abs(knee-angle('UpLeg2',1))<.001,'asymmetric butterfly')
+        end
+        last,leg=a,knee
+        highest=math.max(highest,angle('UpArm1',1))
+        maxSweep=math.max(maxSweep,a);minSweep=math.min(minSweep,a)
+    end
+    return {alternating=opposite,arc=maxSweep-minSweep,kicks=kicks,sweeps=sweeps,highest=highest}
+end
+local free=swimCycle('operativeinvestigator','Protagon',2)
+assert(free.alternating and free.arc>140,'front crawl needs a full alternating pull')
+local breast=swimCycle('operativepropagator','Antagon',2)
+assert(not breast.alternating and breast.arc>95 and breast.arc<120,'breaststroke must sweep both arms out and in')
+for _,side in ipairs({'Protagon','Antagon'}) do
+    local fly=swimCycle('operativeasset',side,2)
+    assert(not fly.alternating and fly.highest>20 and fly.arc>145,'Asset needs wide butterfly recovery')
+    assert(math.abs(fly.kicks-2*fly.sweeps)<=1,'two kicks per butterfly cycle')
+end
+local quiet=swimCycle('operativeinvestigator','Protagon',0)
+local rush=swimCycle('operativeinvestigator','Protagon',0,20)
+local burst=swimCycle('operativeinvestigator','Protagon',0,nil,true)
+assert(quiet.arc<free.arc and quiet.sweeps<free.sweeps and rush.sweeps==free.sweeps)
+assert(burst.sweeps>quiet.sweeps and burst.sweeps<rush.sweeps,'temporary burst after damage')
+print('PASS: faction strokes, shared butterfly, two-beat kick and fire stance, attack and damage effort')

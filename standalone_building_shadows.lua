@@ -19,7 +19,7 @@ local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local function foreach(t,fn)
     local out={};for _,v in pairs(t) do local r=fn(v);if r~=nil then out[#out+1]=r end end;return out
 end
-local function include(path,env) return loadIn(path,env or environment({VFS={Include=include}})) end
+local function include(path,env) return loadIn(path,env or environment({Spring={},VFS={Include=include}})) end
 
 -- Read the real unit definitions, including their absence of a throwsShadow
 -- flag. Internal engine names come from the definition keys, not display names.

@@ -40,6 +40,13 @@ local api=create(S,G,{mapSizeX=4000,mapSizeZ=4000},{},names,{MOVE=10},policy,{[2
 unit(10,1,1,120,1000);api.Track(10,1)
 unit(20,2,0,140,1000)
 assert(not api.IsExit(10) and not api.Route(20,0) and not api.TryEscape(20))
+for _,phase in ipairs({'launchleak','postlaunch'}) do
+    G.GlobalGameState=phase
+    assert(api.InExitLane(20) and not api.IsExit(10) and not api.TryEscape(20))
+    units[10].active=false
+    assert(not api.InExitLane(20))
+    units[10].active=true
+end
 G.GlobalGameState='anarchy'
 assert(api.IsExit(10));api.Frame(30);assert(units[10].evacuation_exit_active==1)
 assert(units[10].tooltip:find('Evacuation exit',1,true))

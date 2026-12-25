@@ -32,3 +32,20 @@ assert(not e.payloadCheck(30),'mounted standoff must not feed launcher')
 assert(not e.payloadCheck(32),'damaged warhead must not arm launcher')
 assert(e.payloadCheck(31));assert(rules.launcher_payload_loaded==1 and destroyed[31])
 print('PASS launcher progress: allied readiness, completed stages, intact cargo acceptance, standoff exclusion')
+
+e.UnitDefs[3]={name='physicspayload'}
+e.WeaponDefNames={godrod={id=9}}
+e.randSign=function()return 1 end
+e.doesUnitExistAlive=function()return false end
+e.Spring.GetUnitPosition=function()return 100,10,200 end
+local projectiles,visible=0,0
+e.Spring.SpawnProjectile=function(def,p)
+    assert(def==9 and p.owner==10 and p.team==1 and p.pos[2]==10 and p.pos[1]>=100 and p.pos[3]>=200)
+    projectiles=projectiles+1
+    return 17
+end
+e.Spring.SetProjectileAlwaysVisible=function(id,value)assert(id==17 and value);visible=visible+1 end
+e.script.Killed()
+e.script.Killed()
+assert(projectiles==1 and visible==1 and not e.GG.Launchers[1][10])
+print('PASS: loaded launcher destruction releases its payload exactly once')
