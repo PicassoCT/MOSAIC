@@ -98,7 +98,9 @@ return function(side)
         local plan={pos=center,dir=dir,radius=outer-width/2,slots={},site=site.id}
         local function add(name,across,forward,alongAcross)
             local p=localPoint(plan,across,forward)
-            local facing=0
+            -- CheckPoint.dae has its drive-through along X at facing zero.
+            -- The gate runs along the exit, perpendicular to the front wall.
+            local facing=dir.x~=0 and 0 or 1
             if name=='brehmerwall' then
                 local alongX=alongAcross and dir.z~=0 or not alongAcross and dir.x~=0
                 facing=(wall.xsize>=wall.zsize)==alongX and 0 or 1

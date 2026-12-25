@@ -21,5 +21,8 @@ return {
     maximumAttempts = 3,
     minimumGuardForce = 2,
     guardNames = {ground_truck_mg=true, ground_walker_mg=true},
-    structureNames = {checkpoint=true, brehmerwall=true},
+    structureNames = {checkpoint=true, brehmerwall=true, spycam=true},
+    localPosts = {checkpoint={limit=3,offset=144}, spycam={limit=4,offset=48}},
+    watchInterval = 30*30,
+    watchSpacing = 240,
 }

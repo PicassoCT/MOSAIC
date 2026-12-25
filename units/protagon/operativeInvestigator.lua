@@ -61,6 +61,7 @@ local OperativeInvestigator = Human:New{
 	{	"protagonsafehouse",
 		"checkpoint",
 		"brehmerwall",		
+		"spycam",
 		
 		"air_copter_ssied",
 		"air_copter_scoutlett",

@@ -69,15 +69,18 @@ return function(side)
             if u.name==slot.name and distance(u.pos,slot.pos)<step^2 then return u end
         end
     end
+    local vehicle=UnitDefNames.truck_western0 or UnitDefNames.ground_truck_mg
+    local function traversable(geometry,p,unit)
+        return open(geometry,p) and (not unit or not Spring.TestMoveOrder or
+            Spring.TestMoveOrder(unit.id,p.x,Spring.GetGroundHeight(p.x,p.z),p.z,0,0,0,true,false,false))
+    end
     local function clearPassage(geometry,gate)
-        for across=-policy.passageDepth,policy.passageDepth,policy.passageDepth do
+        local setback=normal(gate.slot.pos,gate.axis)-gate.cut
+        for across=min(0,setback)-policy.passageDepth,max(0,setback)+policy.passageDepth,32 do
             -- Keep the middle vehicle lane clear even on an already narrow road.
             for along=-32,32,32 do
                 local p=point(gate.axis,gate.cut+across,gate.center+along)
-                if not open(geometry,p) then return false end
-                local vehicle=UnitDefNames.ground_truck_mg
-                if vehicle and Spring.TestMoveOrder and not Spring.TestMoveOrder(vehicle.id,
-                    p.x,Spring.GetGroundHeight(p.x,p.z),p.z,0,0,0,true,false,false) then return false end
+                if not traversable(geometry,p,vehicle) then return false end
             end
         end
         return true
@@ -98,7 +101,9 @@ return function(side)
             local center=(gap[1]+left*wallLength+gap[2]-(n-left)*wallLength)/2
             local slot
             for _,offset in ipairs(policy.checkpointOffsets) do
-                local option=snapped('checkpoint',point(line.axis,line.cut+offset,center),0)
+                -- The model's lane is along X at facing 0, Z at facing 1.
+                -- Traffic crosses the partition along its normal.
+                local option=snapped('checkpoint',point(line.axis,line.cut+offset,center),line.axis-1)
                 -- A setback must still cover the whole crossing with the
                 -- checkpoint's 125-unit reveal radius, including grid rounding.
                 local covered=offset==0 or width-n*wallLength<=policy.passageWidth+step*2
@@ -149,11 +154,14 @@ return function(side)
     end
     local function beginSearch(context)
         local geometry=snapshot(context.houses)
-        if #geometry.houses<4 then return end
+        -- Occupied districts tell us where to divide the city. Only solid
+        -- houses and water actually close a route. A passable house must
+        -- never leave an unguarded gap in a claimed boundary.
+        if #context.houses<4 then return end
         local lines={}
         for axis=1,2 do
             local coordinates={}
-            for _,b in ipairs(geometry.houses) do coordinates[#coordinates+1]=normal(b,axis) end
+            for _,h in ipairs(context.houses) do coordinates[#coordinates+1]=normal(h.pos,axis) end
             table.sort(coordinates)
             local used={}
             for _,fraction in ipairs(policy.candidateFractions) do
@@ -223,12 +231,153 @@ return function(side)
                     end
                 end
                 if best then
-                    reserved[best.id]=true;limit=limit-1
+                    -- Keep the guard off the lane, including at a setback gate.
                     local sign=normal(context.home,plan.axis)<plan.cut and -1 or 1
-                    local post=point(plan.axis,plan.cut+sign*policy.passageDepth,gate.center)
-                    if distance(best.pos,post)>64^2 then context.move(best.id,post,'defend checkpoint',CMD.FIGHT) end
+                    local front=normal(gate.slot.pos,plan.axis)
+                    local depth=sign*policy.passageDepth+(sign<0 and min(front,plan.cut) or max(front,plan.cut))
+                    local def=UnitDefs[Spring.GetUnitDefID(best.id) or -1] or vehicle
+                    for side=-1,1,2 do
+                        local post=point(plan.axis,depth,gate.center+side*policy.passageWidth/2)
+                        if traversable(geometryCache,post,def) then
+                            reserved[best.id]=true;limit=limit-1
+                            if distance(best.pos,post)>32^2 then context.move(best.id,post,'defend checkpoint',CMD.FIGHT) end
+                            break
+                        end
+                    end
                 end
             end
+        end
+    end
+    -- When a citywide line is infeasible, cover observed production sites.
+    -- The caller supplies public evidence only. Never follow a hidden unit.
+    local nextWatch=0
+    local directions={{1,0},{0,1},{-1,0},{0,-1}}
+    -- Only district posts lack a planned exit axis. Index the published
+    -- street centrelines once per revision, never individual cars or paths.
+    local streetCells,streetRevision
+    local cellSize=policy.watchSpacing
+    local function streets()
+        local get=Spring.GetGameRulesParam
+        local revision=get and get('city_roads_revision')
+        if not revision or revision==streetRevision then return streetCells end
+        local n=get('city_roads_chunks')
+        if not n or n<1 or n>2048 then return end
+        local chunks={}
+        for i=1,n do
+            chunks[i]=get('city_roads_chunk_'..i)
+            if type(chunks[i])~='string' then return end
+        end
+        local ok,network=pcall(VFS.Include('scripts/lib_city_roads.lua').decode,table.concat(chunks))
+        if not ok then return end
+        streetRevision=revision
+        if #network.roads==0 then streetCells=nil;return end
+        streetCells={}
+        for _,road in ipairs(network.roads) do
+            for i=2,#road.points do
+                local a,b=road.points[i-1],road.points[i]
+                local dx,dz=b[1]-a[1],b[2]-a[2]
+                local length=max(abs(dx),abs(dz))
+                -- A cardinal build facing cannot follow a sharp diagonal.
+                if length>0 and min(abs(dx),abs(dz))<=length*.5
+                    and min(a[1],b[1],a[2],b[2])>=0 and max(a[1],b[1])<=Game.mapSizeX
+                    and max(a[2],b[2])<=Game.mapSizeZ then
+                    local steps=math.ceil(length/32)
+                    local facing=abs(dx)>abs(dz) and 0 or 1
+                    for j=0,steps-1 do
+                        local x,z=a[1]+dx*(j+.5)/steps,a[2]+dz*(j+.5)/steps
+                        local key=floor(x/cellSize)..':'..floor(z/cellSize)
+                        local cell=streetCells[key] or {}
+                        streetCells[key]=cell
+                        cell[#cell+1]={x=x,z=z,facing=facing}
+                    end
+                end
+            end
+        end
+        return streetCells
+    end
+    local function districtSite(name,pos,offset,geometry)
+        local function usable(p,facing)
+            local slot=snapped(name,p,facing)
+            if not slot or not buildable(slot) then return end
+            if name=='checkpoint' then
+                local axis=facing+1
+                if not clearPassage(geometry,{axis=axis,cut=normal(slot.pos,axis),
+                    center=longitudinal(slot.pos,axis),slot=slot}) then return end
+            end
+            return slot
+        end
+        local cells=name=='checkpoint' and streets()
+        if cells then
+            local cx,cz=floor(pos.x/cellSize),floor(pos.z/cellSize)
+            local candidates={}
+            for x=cx-1,cx+1 do for z=cz-1,cz+1 do
+                local cell=cells[x..':'..z]
+                if cell then
+                    for _,p in ipairs(cell) do
+                        local d=distance(pos,p)
+                        if d>=96^2 and d<(cellSize-step)^2 then
+                            candidates[#candidates+1]={point=p,score=abs(d-offset^2),index=#candidates}
+                        end
+                    end
+                end
+            end end
+            table.sort(candidates,function(a,b)
+                if a.score==b.score then return a.index<b.index end
+                return a.score<b.score
+            end)
+            for i=1,min(#candidates,12) do
+                local p=candidates[i].point
+                local slot=usable(p,p.facing)
+                if slot then return slot end
+            end
+            return
+        end
+        -- Without a street network, try a clear lane parallel to the frontage.
+        for _,dir in ipairs(directions) do
+            local facing=name=='checkpoint' and dir[1]~=0 and 1 or 0
+            local slot=usable({x=pos.x+dir[1]*offset,z=pos.z+dir[2]*offset},facing)
+            if slot then return slot end
+        end
+    end
+    local function watchDistrict(context)
+        if context.emergency or context.frame<nextWatch or #context.builders==0
+            or next(context.pending) then return end
+        nextWatch=context.frame+policy.watchInterval
+        local totals={checkpoint=0,spycam=0}
+        for _,u in ipairs(context.structures) do
+            if totals[u.name] then totals[u.name]=totals[u.name]+1 end
+        end
+        local site,builder,best,geometry
+        for _,lead in ipairs(context.targets) do
+            if lead.kind=='production' then
+                local covered={}
+                for _,u in ipairs(context.structures) do
+                    if distance(u.pos,lead.pos)<policy.watchSpacing^2 then covered[u.name]=true end
+                end
+                local name=not covered.checkpoint and 'checkpoint' or 'spycam'
+                local spec,def=policy.localPosts[name],UnitDefNames[name]
+                if not covered[name] and def and totals[name]<spec.limit
+                    and context.metal-(def.metalCost or 0)>=max(policy.reserveMetal,context.reserveMetal)
+                    and context.energy-(def.energyCost or 0)>=max(policy.reserveEnergy,context.reserveEnergy)
+                    and context.risk(lead.pos,500)<2 then
+                    local nearest,travel
+                    for _,u in ipairs(context.builders) do
+                        local d=distance(u.pos,lead.pos)
+                        if d<policy.maximumBuilderDistance^2 and (not travel or d<travel) then
+                            nearest,travel=u.id,d
+                        end
+                    end
+                    if nearest and (not best or travel<best) then
+                        if name=='checkpoint' and not geometry then geometry=snapshot(context.houses) end
+                        local slot=districtSite(name,lead.pos,spec.offset,geometry)
+                        if slot then site,builder,best=slot,nearest,travel end
+                    end
+                end
+            end
+        end
+        if site and context.build(builder,site.name,{pos=site.pos,facing=site.facing,
+            containment='watch:'..site.pos.x..':'..site.pos.z}) then
+            M.status='watching district: '..site.name
         end
     end
     function M.Update(context)
@@ -240,10 +389,13 @@ return function(side)
         if not plan then
             if not search and context.frame>=nextSearch then
                 search=beginSearch(context);nextSearch=context.frame+policy.retryFrames
-                if not search then M.status='waiting: four blocking city anchors' end
+                if not search then M.status='waiting: four city sites' end
             end
             if search then searchTick(context) end
-            if not plan then return end
+            if not plan then
+                if not search then watchDistrict(context) end
+                return
+            end
         end
         -- Refresh public anchors: a destroyed building must never be treated as
         -- a permanent wall. Do not silently close a newly obstructed passage.
@@ -267,7 +419,7 @@ return function(side)
         guards(context)
         local checkpoints,walls=0,0
         for _,u in ipairs(context.structures) do
-            if u.name=='checkpoint' then checkpoints=checkpoints+1 else walls=walls+1 end
+            if u.name=='checkpoint' then checkpoints=checkpoints+1 elseif u.name=='brehmerwall' then walls=walls+1 end
         end
         local ordered={}
         for _,slot in ipairs(plan.slots) do
