@@ -148,9 +148,9 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
         return edge==state.edge and depth<=state.depth+4 and inwardSpeed(id,edge)<=0.05
     end
 
-    local function call(guard,id,frame,line)
+    local function call(guard,id,frame,clip,line)
         if announce and frame>=(guard.nextCall or 0) then
-            announce(guard.id,id,line)
+            announce(guard.id,id,line,clip)
             guard.nextCall=frame+2*fps
         end
     end
@@ -160,7 +160,7 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
         if not state or state.guard~=guard or state.edge~=edge then
             state={guard=guard,edge=edge,depth=depth,start=frame}
             challenges[id]=state
-            call(guard,id,frame,"Border closed. Back to the city.")
+            call(guard,id,frame,"closed","Border closed. Back to the city.")
             -- Stable individual reactions, without consuming synced random numbers.
             if walkers[id] and id%4~=0 then
                 local tx,tz=x,z
@@ -175,7 +175,7 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
             end
         end
         if inwardSpeed(id,edge)>0.05 or depth>state.depth+4 then
-            if not state.retreat then call(guard,id,frame,"Hold fire. They're turning.") end
+            if not state.retreat then call(guard,id,frame,"hold","Hold fire. They're turning.") end
             state.retreat,state.fire,state.turning=true,false,true
             state.depth=depth
             return false
@@ -183,16 +183,16 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
         if state.retreat then
             if depth>=state.depth-4 then return false end
             state.retreat,state.start,state.final=false,frame,false
-            call(guard,id,frame,"Turn back. Now.")
+            call(guard,id,frame,"return","Turn back. Now.")
         end
         state.depth=min(state.depth,depth)
         local age=frame-state.start
         if age>=guardProfile.warningSeconds*fps then
-            if not state.fire then call(guard,id,frame,"Still advancing. Open fire.") end
+            if not state.fire then call(guard,id,frame,"fire","Still advancing. Open fire.") end
             state.fire,state.turning=true,false
         elseif age>=2*fps and not state.final then
             state.final=true
-            call(guard,id,frame,"Final warning. Turn around.")
+            call(guard,id,frame,"final","Final warning. Turn around.")
         end
         return state.fire
     end

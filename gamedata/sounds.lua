@@ -34,6 +34,14 @@ local Sounds = {
 }
 
 
+-- Keep the optional checkpoint calls positional and at the recorded pitch.
+for _,clip in ipairs({"closed", "final", "return", "fire", "hold"}) do
+    local path = "sounds/army/border/" .. clip .. ".ogg"
+    if VFS.FileExists and VFS.FileExists(path) then
+        Sounds.SoundItems[path] = {file=path, in3d=1, gainmod=0, pitchmod=0, dopplerscale=0}
+    end
+end
+
 -- The blimp requests each spoken spot by its file path. Give these files
 -- stable playback without loading their samples or changing other effects.
 for _,path in ipairs(VFS.DirList('sounds/advertising/', 'advertisement*.ogg')) do

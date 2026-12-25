@@ -11,7 +11,33 @@ function gadget:GetInfo()
     }
 end
 
-if (not gadgetHandler:IsSyncedCode()) then return false end
+if not gadgetHandler:IsSyncedCode() then
+    -- Recordings are optional. Missing takes never interrupt text or simulation.
+    local sounds = {}
+    local function playCall(_, guard, clip)
+        local file = sounds[clip]
+        if file == nil then
+            local path = "sounds/army/border/" .. clip .. ".ogg"
+            file = VFS.FileExists(path) and path or false
+            sounds[clip] = file
+        end
+        if not file then return end
+        local _, fullView = Spring.GetSpectatingState()
+        if not fullView then
+            local los = Spring.GetUnitLosState(guard, Spring.GetMyAllyTeamID())
+            if not (los and los.los) then return end
+        end
+        local x,y,z = Spring.GetUnitPosition(guard)
+        if x then Spring.PlaySoundFile(file, 1, x,y,z) end
+    end
+    function gadget:Initialize()
+        gadgetHandler:AddSyncAction("BorderGuardVoice", playCall)
+    end
+    function gadget:Shutdown()
+        gadgetHandler:RemoveSyncAction("BorderGuardVoice")
+    end
+    return
+end
 
 VFS.Include("scripts/lib_UnitScript.lua")
 VFS.Include("scripts/lib_mosaic.lua")
@@ -129,7 +155,10 @@ function gadget:Initialize()
             local exits=GG.RefugeeEvacuation
             return exits and (exits.IsProtected(id) or exits.InExitLane(id))
         end,
-        function(guard,id,line) SendToUnsynced("CivilianConversation",guard,id,line,90) end,
+        function(guard,id,line,clip)
+            SendToUnsynced("CivilianConversation",guard,id,line,90)
+            SendToUnsynced("BorderGuardVoice",guard,clip)
+        end,
         function(id) return GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[id] end)
     GG.RefugeeExitGuards = exitGuards
 end
