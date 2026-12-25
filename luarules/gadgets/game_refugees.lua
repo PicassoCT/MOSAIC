@@ -13,29 +13,35 @@ end
 
 if not gadgetHandler:IsSyncedCode() then
     -- Recordings are optional. Missing takes never interrupt text or simulation.
-    local sounds = {}
+    local sounds=VFS.Include("gamedata/border_voices.lua")(VFS.DirList)
+    local lastTake={}
+    local lights=VFS.Include("luarules/gadgets/include/border_searchlight.lua")(Spring,Game,UnitDefNames,gl,GL)
     local function playCall(_, guard, clip)
-        local file = sounds[clip]
-        if file == nil then
-            local path = "sounds/army/border/" .. clip .. ".ogg"
-            file = VFS.FileExists(path) and path or false
-            sounds[clip] = file
-        end
-        if not file then return end
+        local takes=sounds[clip]
+        if not takes or #takes==0 then return end
         local _, fullView = Spring.GetSpectatingState()
         if not fullView then
             local los = Spring.GetUnitLosState(guard, Spring.GetMyAllyTeamID())
             if not (los and los.los) then return end
         end
         local x,y,z = Spring.GetUnitPosition(guard)
-        if x then Spring.PlaySoundFile(file, 1, x,y,z) end
+        if x then
+            local index=(lastTake[clip] or 0)%#takes+1
+            lastTake[clip]=index
+            Spring.PlaySoundFile(takes[index],1,x,y,z)
+        end
     end
     function gadget:Initialize()
         gadgetHandler:AddSyncAction("BorderGuardVoice", playCall)
+        gadgetHandler:AddSyncAction("BorderContact", lights.Contact)
+        gadgetHandler:AddSyncAction("BorderSurrender", lights.Scene)
     end
     function gadget:Shutdown()
         gadgetHandler:RemoveSyncAction("BorderGuardVoice")
+        gadgetHandler:RemoveSyncAction("BorderContact")
+        gadgetHandler:RemoveSyncAction("BorderSurrender")
     end
+    function gadget:DrawWorld() lights.Draw() end
     return
 end
 
@@ -67,6 +73,7 @@ local isFailedState = (( getDetermenisticMapHash(Game) % 2 ) == 0) or true
 local MAX_STUCK_COUNTER = 3
 local isPeaceTime= true
 local exitGuards
+local fps=Game.gameSpeed or 30
 local cityRefugees = {}
 local refugeeTable, trips = {}, {}
 
@@ -151,16 +158,34 @@ function gadget:Initialize()
     end
     exitGuards = VFS.Include("luarules/gadgets/include/refugee_exit_guards.lua").New(
         Spring, Game, UnitDefs, UnitDefNames, CMD, getRefugeePoint,
-        function(id)
+        function(id,x,z)
             local exits=GG.RefugeeEvacuation
-            return exits and (exits.IsProtected(id) or exits.InExitLane(id))
+            return exits and (exits.IsProtected(id) or exits.InExitLane(id,x,z))
         end,
         function(guard,id,line,clip)
-            SendToUnsynced("CivilianConversation",guard,id,line,90)
+            SendToUnsynced("CivilianConversation",guard,id,line,4*fps)
             SendToUnsynced("BorderGuardVoice",guard,clip)
         end,
-        function(id) return GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[id] end)
+        function(id) return GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[id] end,
+        function(id,running)
+            setSpeedEnv(id,running and GameConfig.civilians.movement.runningSpeedFactor or 0.85)
+        end,
+        function(guard,id) SendToUnsynced("BorderContact",guard,id) end)
     GG.RefugeeExitGuards = exitGuards
+end
+
+function gadget:GameID(id)
+    local service=VFS.Include("luarules/gadgets/include/border_surrender.lua")
+    if not service.Selected(id) or GG.BorderSurrenderConsumed then return end
+    exitGuards.EnableSurrender(service,function(phase,guard,x,z,vertical,speaker)
+        if phase=="sweep" then
+            GG.BorderSurrenderConsumed=true
+            SendToUnsynced("CivilianConversation",guard,speaker,"Hands behind your head. Get in line.",4*fps)
+        elseif phase=="hold" then
+            SendToUnsynced("CivilianConversation",speaker,guard,"We did what you asked.",6*fps)
+        end
+        SendToUnsynced("BorderSurrender",phase,guard,x or 0,z or 0,vertical or 0,speaker or 0)
+    end)
 end
 
 function gadget:UnitDestroyed(id)

@@ -35,9 +35,9 @@ local Sounds = {
 
 
 -- Keep the optional checkpoint calls positional and at the recorded pitch.
-for _,clip in ipairs({"closed", "final", "return", "fire", "hold"}) do
-    local path = "sounds/army/border/" .. clip .. ".ogg"
-    if VFS.FileExists and VFS.FileExists(path) then
+local borderVoices=VFS.Include("gamedata/border_voices.lua")(VFS.DirList)
+for _,takes in pairs(borderVoices) do
+    for _,path in ipairs(takes) do
         Sounds.SoundItems[path] = {file=path, in3d=1, gainmod=0, pitchmod=0, dopplerscale=0}
     end
 end

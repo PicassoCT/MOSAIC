@@ -7,6 +7,7 @@ local gatheringParticipation
 local civilianIntercepts = include "lib_civilian_intercepts.lua"
 local SIG_GATHERING = 8192
 local boolDying = false
+local surrendering = false
 local humanShieldCarrier
 local humanShieldGeneration = 0
 local humanShieldEscapeSprint = false
@@ -24,7 +25,7 @@ include "lib_mosaic.lua"
 local boolDebugActive = GG.BoolDebug and false
 -- Resolved keyframes are immutable during playback. Reuse the existing
 -- shared-result cache per definition, so crowd size does not multiply banks.
-local animationCacheKey = "civilian-body-keyframes-v6:" .. unitDefID
+local animationCacheKey = "civilian-body-keyframes-v7:" .. unitDefID
 local Animations = GetSharedOneTimeResult(animationCacheKey)
 local PrayerAnimations = include('animations_civilian_prayers.lua')
 local AerosolAnimations = include("animations_civilian_aerosols.lua")
@@ -39,8 +40,9 @@ if not Animations then
     ConversationAnimations.register(Animations, IdlePoses.conversationRest(idleCalibration))
     GatheringAnimations.register(Animations, IdlePoses.conversationRest(idleCalibration))
     IdlePoses.correctAnimationAxes(Animations, idleCalibration)
-    include('animations_civilian_phone.lua').register(Animations,
-        include('lib_animation_arm_retarget.lua').new(unitID,{torso='UpBody',hands=true}))
+    local arms=include('lib_animation_arm_retarget.lua')
+    include('animations_civilian_phone.lua').register(Animations,arms.new(unitID,{torso='UpBody',hands=true}))
+    include('animations_civilian_surrender.lua')(Animations,arms.endpoint(unitID,{torso='UpBody'}))
 end
 local previousConversationClip = {}
 local signMessages = include('protestSignMessages.lua')
@@ -648,7 +650,7 @@ function headAnimationLoop()
         if boolAiming == false and not boolStunImpact and not humanShieldCarrier and
            not passengerTransport:OwnsUpperBody() then
             WaitForTurns(Head1)
-            while not boolDying and (humanShieldCarrier or passengerTransport:OwnsUpperBody()) do Sleep(100) end
+            while not boolDying and (surrendering or humanShieldCarrier or passengerTransport:OwnsUpperBody()) do Sleep(100) end
             if boolDying then return end
             headTurnValue = math.random(-10,10)
             if TablesOfPiecesGroups["Eye"] then
@@ -1019,6 +1021,7 @@ end
 attackerID = 0
 boolStartFleeing = false 
 function startFleeing(enemyID)
+    if GG.RefugeeExitGuards and GG.RefugeeExitGuards.ControlsMovement(unitID) then return false end
     if humanShieldCarrier then return false end
     if passengerTransport and passengerTransport:IsActive() then return false end
     attackerID = enemyID
@@ -1099,6 +1102,28 @@ local function gatheringFreeHands()
     return not bodyConfig.boolLoaded and not bodyConfig.boolHandbag and
         not bodyConfig.boolCarrysBaby and not bodyConfig.boolTrolley and not carriesShoppingBag()
 end
+-- Surrender only borrows the arms. Walking, stopping, and death continue
+-- through their regular states, including after a cancelled incident.
+function borderSurrender(mode)
+    if mode=="release" then
+        surrendering=false
+        if not boolDying and not humanShieldCarrier and not boolStunImpact then
+            local state=boolWalking and getWalkingState() or eAnimState.standing
+            setOverrideAnimationState(state,state,true,nil,true)
+        end
+        return true
+    end
+    if boolDying or humanShieldCarrier or boolStunImpact or boolAiming or boolBomberCharging
+        or bodyConfig.boolArmed or bodyConfig.boolProtest or bodyConfig.boolInfluenced or bodyConfig.boolWounded
+        or not gatheringFreeHands() or (GG.AerosolAffectedCivilians or {})[unitID]
+        or civilianIntercepts.IsDetained(GG,unitID) or passengerTransport:IsActive() then return false end
+    if mode=="surrender" then
+        surrendering=true
+        setOverrideAnimationState(eAnimState.handsup,eAnimState.standing,true,nil,true)
+    end
+    return true
+end
+
 gatheringParticipation = newGatheringParticipation({
     signal=SIG_GATHERING, started=GameConfig.civilians.activityStates.started,
     ended=GameConfig.civilians.activityStates.ended, queue=queueEventThread,
@@ -1464,6 +1489,7 @@ function fleeEnemy(enemyID)
       
     flightTime =  GameConfig.civilians.panic.maxFlightTimeMs
     while doesUnitExistAlive(enemyID) == true and flightTime > 0 and distanceUnitToUnit(unitID, enemyID) < GameConfig.civilians.panic.radius do
+        if GG.RefugeeExitGuards and GG.RefugeeExitGuards.ControlsMovement(unitID) then break end
         throwArmsUp()
         if humanShieldEscapeSprint then
             setSpeedEnv(unitID, SPRINT_SPEED)
@@ -1763,7 +1789,7 @@ normalBehavourStateMachine = {
         if spGetUnitTeam(unitID) ~= gaiaTeamID then Spring.TransferUnit(unitID, gaiaTeamID) end
         if GG.RefugeeExitGuards then
             GG.RefugeeExitGuards.RegisterWalker(unitID)
-            if GG.RefugeeExitGuards.TurningBack(unitID) then return end
+            if GG.RefugeeExitGuards.ControlsMovement(unitID) or GG.RefugeeExitGuards.TurningBack(unitID) then return end
         end
         Spring.SetUnitNeutral(unitID, true)
         setOverrideAnimationState(eAnimState.wailing, eAnimState.walking, true, nil, true)
@@ -1948,6 +1974,10 @@ function setOverrideAnimationState(AnimationstateUpperOverride,
         if passengerTransport:OwnsUpperBody() then AnimationstateUpperOverride = nil end
         if not AnimationstateUpperOverride then return end
     end
+    if surrendering and not boolDying then
+        AnimationstateUpperOverride=eAnimState.handsup
+        boolDecoupledStates=true
+    end
     boolDecoupled = boolDecoupledStates
     locAnimationstateUpperOverride = AnimationstateUpperOverride
     locAnimationstateLowerOverride = AnimationstateLowerOverride
@@ -2112,7 +2142,8 @@ UpperAnimationStateFunctions = {
         return eAnimState.wailing
     end,
     [eAnimState.handsup] = function()
-        PlayAnimation(randT(uppperBodyAnimations[eAnimState.handsup]))
+        if surrendering then PlayAnimation("UPBODY_SURRENDER")
+        else PlayAnimation(randT(uppperBodyAnimations[eAnimState.handsup])) end
         return eAnimState.handsup
     end,
 

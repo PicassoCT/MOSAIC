@@ -23,7 +23,7 @@ function gadget:UnitDestroyed(id) evacuation.Remove(id) end
 function gadget:UnitPreDamaged(id,defID,team,damage,paralyzer,weapon,projectile,attacker)
     local guards=GG.RefugeeExitGuards
     if guards and guards.IsGuard(attacker) and (evacuation.IsProtected(id)
-        or (guards.CanEngage and not guards.CanEngage(id))) then return 0,0 end
+        or (guards.CanEngage and not guards.CanEngage(id,attacker))) then return 0,0 end
     return damage,1
 end
 function gadget:Shutdown()

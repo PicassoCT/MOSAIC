@@ -787,6 +787,7 @@ end
 attackerID = 0
 boolStartFleeing = false 
 function startFleeing(enemyID)
+    if GG.RefugeeExitGuards and GG.RefugeeExitGuards.ControlsMovement(unitID) then return false end
     assert(enemyID)
     attackerID = enemyID
     setCivilianUnitInternalStateMode(unitID, GameConfig.civilians.activityStates.started, "fleeing")
@@ -1201,6 +1202,7 @@ function fleeEnemy(enemyID)
       
     flightTime =  GameConfig.civilians.panic.maxFlightTimeMs
     while doesUnitExistAlive(enemyID) == true and flightTime > 0 and distanceUnitToUnit(unitID, enemyID) < GameConfig.civilians.panic.radius do
+        if GG.RefugeeExitGuards and GG.RefugeeExitGuards.ControlsMovement(unitID) then break end
         throwArmsUp()
         runAwayFrom(unitID, enemyID, GG.GameConfig.civilians.panic.fleeDistance)
         distribution = math.random(1,10)
@@ -1479,7 +1481,7 @@ normalBehavourStateMachine = {
         if spGetUnitTeam(unitID) ~= gaiaTeamID then Spring.TransferUnit(unitID, gaiaTeamID) end
         if GG.RefugeeExitGuards then
             GG.RefugeeExitGuards.RegisterWalker(unitID)
-            if GG.RefugeeExitGuards.TurningBack(unitID) then return end
+            if GG.RefugeeExitGuards.ControlsMovement(unitID) or GG.RefugeeExitGuards.TurningBack(unitID) then return end
         end
         Spring.SetUnitNeutral(unitID, true)
         setOverrideAnimationState(eAnimState.wailing, eAnimState.walking, true, nil, true)

@@ -348,6 +348,8 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
                             attackerTeam)
     if damage and damage > 0 and (MobileCivilianDefIds[unitDefID] or trafficVehicleTypes[unitDefID] or houseTypeTable[unitDefID]) then
         local frame = spGetGameFrame()
+        local guards=GG.RefugeeExitGuards
+        if guards and attackerID and not paralyzer then guards.GuardHit(unitID,attackerID) end
         trafficActivities:Cancel(unitID, frame + 30 * 30)
         if frame >= (lastDangerReport[unitID] or 0) then
             lastDangerReport[unitID] = frame + 30
@@ -1417,6 +1419,11 @@ function travellFunction(evtID, frame, persPack, startFrame)
         GG.CivilianTable[myID] = nil
         GG.UnitArrivedAtTarget[myID] = nil
         return nil, persPack
+    end
+    local guards=GG.RefugeeExitGuards
+    if guards and guards.ControlsMovement(myID) then
+        persPack.stuckCounter, persPack.stranded, persPack.currPos = 0,nil,nil
+        return frame+15,packStep(persPack,frame+15,frame)
     end
     -- Passengers keep the same traffic record, but their carrier owns movement.
     -- Pause before arrival, stuck detection or social routines can remove him.

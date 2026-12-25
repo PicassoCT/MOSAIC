@@ -92,9 +92,12 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         if visit(root) then return people,remove end
     end
     -- A launch suspends evacuation rewards, but leaves the passage safe.
-    function api.InExitLane(id)
+    function api.InExitLane(id,x,z)
         if not api.Active() and G.GlobalGameState~='postlaunch' and G.GlobalGameState~='launchleak' then return false end
-        local x,_,z=S.GetUnitPosition(id)
+        if not x then
+            local y
+            x,y,z=S.GetUnitPosition(id)
+        end
         if not x then return false end
         for gate in pairs(checkpoints) do
             local valid,gx,_,gz=validExit(gate)
@@ -140,7 +143,7 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         local guards=G.RefugeeExitGuards
         if guards and walkers[S.GetUnitDefID(id)] then
             guards.RegisterWalker(id)
-            if guards.TurningBack(id) then return true end
+            if guards.ControlsMovement(id) or guards.TurningBack(id) then return true end
         end
         local recovery = G.CivilianTraffic and G.CivilianTraffic.Recovery
         local trip = trips[id]
