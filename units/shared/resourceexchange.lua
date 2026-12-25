@@ -1,4 +1,5 @@
-local cfg=VFS.Include('luarules/configs/material_economy.lua').trade
+local policy=VFS.Include('luarules/configs/material_economy.lua')
+local cfg,field=policy.trade,policy.fieldTrade
 local product=Abstract:New{
     buildPic='placeholder.png', iconType='placeholder',
     objectName='DeadDrop.dae', script='smuggledmaterialscript.lua',
@@ -8,6 +9,13 @@ local product=Abstract:New{
     energyMake=0, metalMake=0, category='NOTARGET',
 }
 return lowerkeys({
+    [field.product]=product:New{
+        buildPic='buy_material.png', name='Black market delivery',
+        description=field.money..' money → '..field.material..' material ('..field.buildTime..' seconds)',
+        buildCostMetal=field.money, buildCostEnergy=0, buildTime=field.buildTime,
+        buildingMask=8, levelGround=false,
+        customparams={helptext='Place on a house plot to buy supplies locally. Finish the delivery to collect the material. The border outpost offers a better rate.'},
+    },
     [cfg.buy]=product:New{
         buildPic='buy_material.png',
         name='Buy material', description=cfg.spend..' money → '..cfg.receive..' material; Protagon escalation: '..cfg.protagonEscalationReceive..' material',

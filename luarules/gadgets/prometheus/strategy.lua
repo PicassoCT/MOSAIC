@@ -613,7 +613,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local batches=0
         for _,id in ipairs(owned) do
             if available(id) and definition(id).name==cfg.name then
-                if budgetE>=2500 then return 'stock sufficient' end
+                -- Use the previous planning tick's funding target. The old 2500
+                -- ceiling stopped deliveries long before a warhead was affordable.
+                if budgetE>=math.max(2500,diagnostics.supplyTarget or 0) then return 'stock sufficient' end
                 if productionBusy(id) then status='outpost busy'
                 elseif budgetM<cfg.batchMoney then status='waiting: batch funds'
                 elseif build(id,cfg.product) then batches=batches+1
@@ -698,6 +700,42 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 return
             end
         end
+    end
+    -- A local purchase costs twice as much as the border route. Use one
+    -- available Propagator near a safe house site during a supply shortage.
+    local fieldOffsets={0,32,-32}
+    local function fieldSite(def,pos)
+        for _,offset in ipairs(fieldOffsets) do
+            local x,y,z=Spring.Pos2BuildPos(def,pos.x+offset,Spring.GetGroundHeight(pos.x+offset,pos.z),pos.z,0)
+            if x then
+                local result,feature=Spring.TestBuildOrder(def,x,y,z,0)
+                if result and result>1 and not feature then return {x=x,z=z} end
+            end
+        end
+    end
+    local function fieldPurchase(builders,keepMoney,target)
+        local cfg=materialPolicy.fieldTrade
+        local product=UnitDefNames[cfg.product]
+        if not product or debt>0 or budgetE>=target or budgetM<keepMoney+cfg.money
+            or count(cfg.product)>0 or count(trade.sell)>0 then return end
+        local factor=spGetTeamRulesParam(teamID,'material_income_factor')
+        if not factor or factor>=1 then return end
+        local nearest,builder,score
+        for _,id in ipairs(builders) do
+            if not busy(id) and canBuild(id,product.id) then
+                local p=position(id)
+                if p then
+                    for _,h in ipairs(houses) do
+                        local d=distance(p,h.pos)
+                        if d<400^2 and (not score or d<score) and risk(h.pos,400)==0 then
+                            local site=fieldSite(product.id,h.pos)
+                            if site then builder,nearest,score=id,site,d end
+                        end
+                    end
+                end
+            end
+        end
+        if builder then build(builder,cfg.product,{pos=nearest}) end
     end
     local function economy()
         diagnostics.economy="waiting: producers busy / roster at role limits"
@@ -830,7 +868,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local launchM,launchE=launchProgram.Update({frame=frame,teamID=teamID,owned=owned,ready=ready,
             count=count,definition=definition,available=available,canBuild=canBuild,build=build,
             position=position,send=send,funded=function(m,e) return budgetM-m>=reserveMetal and budgetE-e>=reserveEnergy end})
+        -- The launch program must be able to pay its bill *after* protecting
+        -- the next infrastructure purchase. Keep buying toward that same total.
+        diagnostics.supplyTarget=reserveEnergy+launchE
         reserveMetal,reserveEnergy=math.max(reserveMetal,launchM),math.max(reserveEnergy,launchE)
+        if side=='antagon' then fieldPurchase(builders,reserveMetal,diagnostics.supplyTarget) end
         diagnostics.reserveMetal,diagnostics.reserveEnergy=reserveMetal,reserveEnergy
         -- Protect launch construction before optional skirmish recruitment can
         -- consume its builder, defensive force or fortification budget.

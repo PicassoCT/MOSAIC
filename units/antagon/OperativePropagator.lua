@@ -68,6 +68,7 @@ local OperativePropagator = Human:New{
 		"spycam",
 		"air_copter_scoutlett",			
 		"icon_cybercrime",
+		"icon_field_material",
 		"icon_bribe",
 
 		"air_parachut",

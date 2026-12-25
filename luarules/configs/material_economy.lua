@@ -22,6 +22,7 @@ return {
     },
     trade = {spend=1000, receive=100, protagonEscalationReceive=2000, buildTime=30, moneyDeposit=1,
         buy='icon_buy_material', sell='icon_sell_material'},
+    fieldTrade = {product='icon_field_material', money=1000, material=250, buildTime=30},
     smuggler = {
         name='armsdealersmuggleroutpost', product='icon_smuggledmaterial',
         borderDistance=384, buildingMask=2, revealRadius=450, health=600,

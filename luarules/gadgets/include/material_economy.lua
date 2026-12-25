@@ -21,6 +21,9 @@ function M.New(S, G, defs, names, policy)
         [names[policy.trade.buy].id]='energy',
         [names[policy.trade.sell].id]='metal',
     }
+    local field = policy.fieldTrade
+    local fieldID = field and names[field.product] and names[field.product].id
+    if fieldID then products[fieldID]='energy' end
     G.Propgandaservers = G.Propgandaservers or {}
     local function alive(id) return S.ValidUnitID(id) and not S.GetUnitIsDead(id) end
     function api.Side(team)
@@ -142,6 +145,14 @@ function M.New(S, G, defs, names, policy)
         if team then G.Propgandaservers[team]=math.max(0,(G.Propgandaservers[team] or 0)-1) end
         counted[id],servers[id],producers[id],batches[id],completed[id],costDefs[id] = nil,nil,nil,nil,nil,nil
     end
+    local function authorized(def,builder,team)
+        if not builder or not alive(builder) then return false end
+        local source=S.GetUnitDefID(builder)
+        if def==fieldID then
+            return source==names.operativepropagator.id and api.Side(team)=='antagon'
+        end
+        return safehouses[source]
+    end
     function api.Track(id,defID,team,builder)
         api.Remove(id)
         local oldID=G.UnitReplacement and G.UnitReplacement.oldID
@@ -159,32 +170,33 @@ function M.New(S, G, defs, names, policy)
         if base>0 then S.SetUnitResourcing(id,'ume',base*api.Factor(team)) end
         if products[defID] then
             local _,_,_,_,built=S.GetUnitHealth(id)
-            if builder and alive(builder) and safehouses[S.GetUnitDefID(builder)] and (built or 0)<1 then
+            if authorized(defID,builder,team) and (built or 0)<1 then
                 batches[id]={builder=builder,team=team,resource=products[defID]}
             else completed[id]=true end -- reload leftovers and orphan products never pay
         end
     end
-    local function ready(id,team)
+    local function ready(id,team,product)
         if not alive(id) or S.GetUnitTeam(id)~=team or team==gaia then return false end
         local hp,_,stun,_,built=S.GetUnitHealth(id)
-        return hp and hp>0 and (built or 0)>=1 and (stun or 0)<hp and S.GetUnitIsActive(id)
+        return hp and hp>0 and (built or 0)>=1 and (stun or 0)<hp and (product==fieldID or S.GetUnitIsActive(id))
     end
     function api.CanCreate(def,builder,team)
         if not products[def] then return true end
-        return builder and alive(builder) and safehouses[S.GetUnitDefID(builder)] and ready(builder,team) or false
+        return authorized(def,builder,team) and ready(builder,team,def) or false
     end
     function api.BuildStep(builder,team,id,def,part)
         if not products[def] then return true end
         local batch=batches[id]
-        return part>0 and batch and batch.builder==builder and batch.team==team and ready(builder,team) or false
+        return part>0 and batch and batch.builder==builder and batch.team==team and ready(builder,team,def) or false
     end
     function api.Finish(id,def,team)
         if not products[def] then return end
         local batch=batches[id]
         batches[id]=nil
-        if batch and not completed[id] and batch.team==team and ready(batch.builder,team) then
+        if batch and not completed[id] and batch.team==team and ready(batch.builder,team,def) then
             local deposit=batch.resource=='metal' and policy.trade.moneyDeposit or 0
-            local amount=batch.resource=='energy' and api.BuyMaterialReturn(team) or policy.trade.receive
+            local amount=def==fieldID and field.material
+                or (batch.resource=='energy' and api.BuyMaterialReturn(team) or policy.trade.receive)
             S.AddTeamResource(team,batch.resource,amount+deposit)
         end
         completed[id]=true
