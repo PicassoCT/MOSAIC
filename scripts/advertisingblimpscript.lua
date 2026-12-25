@@ -119,12 +119,12 @@ function advertisingLoop()
     while true do
         while withdrawing or not transit.Safe()
             or (GG.CityPSAUntil and Spring.GetGameFrame() < GG.CityPSAUntil) do Sleep(1000) end
-        soundFile = advertisingFilePath.."advertisement"..math.random(1,maxSoundFiles)..".ogg"
-        loudness= 1.0
+        local soundFile = advertisingFilePath.."advertisement"..math.random(1,maxSoundFiles)..".ogg"
+        local loudness = 1.0
         hours, minutes, seconds, percent = getDayTime()
         if maRa() == maRa() and advertiseTimeOfDay(hours) then
             soundFile = "sounds/advertising/blimp.ogg"
-            loudness= math.random(5,9)/10
+            loudness = math.random(5,9)/10
         end
         StartThread(PlaySoundByUnitDefID, unitDefID, soundFile, loudness, 30000, 1)
         minimum, maximum = 5*60*1000, 10*60*1000

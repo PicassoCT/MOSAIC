@@ -34,6 +34,14 @@ local Sounds = {
 }
 
 
+-- The blimp requests each spoken spot by its file path. Give these files
+-- stable playback without loading their samples or changing other effects.
+for _,path in ipairs(VFS.DirList('sounds/advertising/', 'advertisement*.ogg')) do
+    if path:match('^sounds/advertising/advertisement%d+%.ogg$') then
+        Sounds.SoundItems[path] = {file=path, in3d=0, gainmod=0, pitchmod=0}
+    end
+end
+
 -- Fixed pitch/gain keeps playback windows at the recordings' authored duration.
 local profiles=VFS.Include('gamedata/weapon_fire_audio_defs.lua').families
 local function register(clip)
