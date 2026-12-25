@@ -25,8 +25,8 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
             or #(S.GetTeamUnitsByDefs(team,operative.id) or {})>0)
     end
     function api.Active() return G.GlobalGameState=='anarchy' end
-    function api.IsExit(id)
-        if not api.Active() or not checkpoints[id] or not alive(id) then return false end
+    local function validExit(id)
+        if not checkpoints[id] or not alive(id) then return false end
         local team = S.GetUnitTeam(id)
         local _,_,_,_,built = S.GetUnitHealth(id)
         if not protagon(team) or (built or 0)<1 or not S.GetUnitIsActive(id) then return false end
@@ -34,6 +34,10 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         if not x or x<0 or z<0 or x>Game.mapSizeX or z>Game.mapSizeZ then return false end
         if math.min(x,z,Game.mapSizeX-x,Game.mapSizeZ-z)>policy.borderDistance then return false end
         return true,x,y,z,team
+    end
+    function api.IsExit(id)
+        if not api.Active() then return false end
+        return validExit(id)
     end
     function api.Track(id,defID)
         if defID==checkpoint then checkpoints[id]=true end
@@ -87,6 +91,22 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
         end
         if visit(root) then return people,remove end
     end
+    -- A launch suspends evacuation rewards, but leaves the passage safe.
+    function api.InExitLane(id)
+        if not api.Active() and G.GlobalGameState~='postlaunch' and G.GlobalGameState~='launchleak' then return false end
+        local x,_,z=S.GetUnitPosition(id)
+        if not x then return false end
+        for gate in pairs(checkpoints) do
+            local valid,gx,_,gz=validExit(gate)
+            if valid then
+                local side=math.min(gx,Game.mapSizeX-gx,gz,Game.mapSizeZ-gz)
+                if side==gx or side==Game.mapSizeX-gx then
+                    if math.abs(z-gz)<=160 and math.abs(x-gx)<=policy.borderDistance then return true end
+                elseif math.abs(x-gx)<=160 and math.abs(z-gz)<=policy.borderDistance then return true end
+            end
+        end
+        return false
+    end
     function api.IsProtected(id)
         if not api.Active() or not alive(id) then return false end
         if api.IsExit(id) then return true end
@@ -117,6 +137,11 @@ function M.New(S, G, Game, defs, names, CMD, policy, walkers, trucks)
             return false
         end
         if api.TryEscape(id) then return true end
+        local guards=G.RefugeeExitGuards
+        if guards and walkers[S.GetUnitDefID(id)] then
+            guards.RegisterWalker(id)
+            if guards.TurningBack(id) then return true end
+        end
         local recovery = G.CivilianTraffic and G.CivilianTraffic.Recovery
         local trip = trips[id]
         if recovery then

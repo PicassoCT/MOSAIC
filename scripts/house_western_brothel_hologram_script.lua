@@ -317,7 +317,6 @@ function restartHologram()
     StartThread(clock)
     deployHologram()    
     hideTReg(spins)
-    StartThread(checkForBlackOut)    
     StartThread(tiglLilLoop)
     if randChance(5) then StartThread(chipsDropping, TableOfPiecesGroups["Money"], false) end
 end
@@ -364,31 +363,23 @@ function script.Create()
     restartHologram()
     SetSignalMask(0)
     StartThread(grid)
+    StartThread(checkForBlackOut)
     StartThread(emergencyWatcher)
 end
 
-function ShowEmergencyElements () 
-    EmergencyIcon = piece("EmergencyIcon")
-    EmergencyText = piece("EmergencyText")
-    if maRa() then ShowReg(EmergencyIcon) end
-    ShowReg(EmergencyText)
-    id = showOne(TableOfPiecesGroups["EmergencyPillar"]) 
-    element=showOne(TableOfPiecesGroups["EmergencyMessage" ]) 
-    Spin(element , y_axis, math.rad(randSign() * 42), 0)
-end
+local runEmergencyFeed = include "lib_hologram_emergency.lua"
 
 function emergencyWatcher()
     SetSignalMask(0)
+    local normal = GameConfig.game.states.normal
     while true do
-        if GG.GlobalGameState ~= GameConfig.game.states.normal then
+        if GG.GlobalGameState and GG.GlobalGameState ~= normal then
             if tigLilController then tigLilController.stop() end
             Signal(SIG_CORE)
             hideAllReg(unitID)
-            ShowEmergencyElements()
-            --echo("emergency mode active") 
-            while GG.GlobalGameState ~= GameConfig.game.states.normal do
-                Sleep(1000)
-            end
+            ShowReg(piece("EmergencyIcon"))
+            showOne(TableOfPiecesGroups["EmergencyPillar"])
+            runEmergencyFeed(TableOfPiecesGroups, normal)
             hideAllReg(unitID)
             restartHologram()
             SetSignalMask(0)
@@ -435,7 +426,7 @@ end
 function grid()
     Sleep(100)
     while true do
-        if (hours > 19 or hours < 6) then
+        if (hours > 19 or hours < 6) and GG.GlobalGameState == GameConfig.game.states.normal then
             theGrid = getGrid()
             if theGrid then
                 upVal=math.random(3,4)
@@ -468,6 +459,7 @@ function grid()
 end
 
 function deployHologram()
+    if hologramBlackout or (GG.GlobalGameState and GG.GlobalGameState ~= GameConfig.game.states.normal) then return end
     rainPiecesInFlight = {}
     StartThread(HoloGrams)
     StartThread(holoGramRain)

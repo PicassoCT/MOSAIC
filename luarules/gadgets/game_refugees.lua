@@ -125,7 +125,12 @@ function gadget:Initialize()
     end
     exitGuards = VFS.Include("luarules/gadgets/include/refugee_exit_guards.lua").New(
         Spring, Game, UnitDefs, UnitDefNames, CMD, getRefugeePoint,
-        function(id) return GG.RefugeeEvacuation and GG.RefugeeEvacuation.IsProtected(id) end)
+        function(id)
+            local exits=GG.RefugeeEvacuation
+            return exits and (exits.IsProtected(id) or exits.InExitLane(id))
+        end,
+        function(guard,id,line) SendToUnsynced("CivilianConversation",guard,id,line,90) end,
+        function(id) return GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[id] end)
     GG.RefugeeExitGuards = exitGuards
 end
 
@@ -445,7 +450,12 @@ function gadget:GameFrame(frame)
         if isFailedState or not isPeaceTime  then
             refugeeStream(frame)
         end
-        exitGuards.Step(isPeaceTime, ((escapeeHash + 1 + indexOffset)%4)+1)
+    end
+
+    if frame%15==0 then
+        local state,states=GG.GlobalGameState,GameConfig.game.states
+        local standDown=state==states.normal or state==states.pacification or state==states.gameOver
+        exitGuards.Step(standDown, ((escapeeHash + 1 + indexOffset)%4)+1, frame)
     end
 
     if (isFailedState or not isPeaceTime) and frame % 600 == 0 then

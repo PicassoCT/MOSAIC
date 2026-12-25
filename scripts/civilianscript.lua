@@ -1757,23 +1757,28 @@ normalBehavourStateMachine = {
 
     end,
     [GameConfig.game.states.postLaunch] = function(lastState, currentState)
+        -- Register each fleeing pedestrian once, independent of ordinary truck traffic.
+        if (GG.DisguiseCivilianFor or {})[unitID] then return end
+        if lastState == currentState then return end
         if spGetUnitTeam(unitID) ~= gaiaTeamID then Spring.TransferUnit(unitID, gaiaTeamID) end
+        if GG.RefugeeExitGuards then
+            GG.RefugeeExitGuards.RegisterWalker(unitID)
+            if GG.RefugeeExitGuards.TurningBack(unitID) then return end
+        end
         Spring.SetUnitNeutral(unitID, true)
-
-            setOverrideAnimationState(eAnimState.wailing, eAnimState.walking,
-                                      true, nil, true)
-            x, y, z = spGetUnitPosition(unitID)
-            if maRa()== true then
+        setOverrideAnimationState(eAnimState.wailing, eAnimState.walking, true, nil, true)
+        if maRa() then
+            local x, y, z = spGetUnitPosition(unitID)
+            if x then
                 Command(unitID, "go", {
-                    x = x + math.random(-100, 100),
+                    x = math.max(32, math.min(Game.mapSizeX - 32, x + math.random(-100, 100))),
                     y = y,
-                    z = z + math.random(-100, 100)
+                    z = math.max(32, math.min(Game.mapSizeZ - 32, z + math.random(-100, 100)))
                 })
-            else
-                runAwayFromPlace(unitID, Game.mapSizeX/2, 0, Game.mapSizeZ/2, 4096)
             end
-
-
+        else
+            runAwayFromPlace(unitID, Game.mapSizeX/2, 0, Game.mapSizeZ/2, 4096)
+        end
     end,
     [GameConfig.game.states.gameOver] = function(lastState, currentState)
         setOverrideAnimationState(eAnimState.catatonic, eAnimState.slaved, true,
