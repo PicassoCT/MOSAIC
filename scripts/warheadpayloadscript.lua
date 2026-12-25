@@ -247,7 +247,11 @@ function script.Create()
     StartThread(defuseStateMachine)
     hideT(TablesOfPiecesGroups["ProgressBars"])
     hideT(TablesOfPiecesGroups["BaseRotor"])
-    if boolIsAITeam then StartThread(moveAItoLauncher) end
+    -- Prometheus buys its own carrier and chooses an approach to the launcher.
+    -- The legacy thread would spawn a second truck and overwrite its orders.
+    if boolIsAITeam and Spring.GetTeamLuaAI(myTeamID) ~= "Prometheus" then
+        StartThread(moveAItoLauncher)
+    end
 end
 
 local realRadii = {}

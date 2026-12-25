@@ -19,6 +19,18 @@ return function(side,policy)
         if count('warheadfactory')<1 then return 'warheadfactory' end
         if count('launcher')<1 then return 'launcher' end
     end
+    -- Probe only when choosing a new approach. Leave enough room for the
+    -- truck to stop short of the waypoint and still be within pickup range.
+    local function approach(dest,def,attempt)
+        for i=0,15 do
+            local index=(attempt+i)%16
+            local angle=index*math.pi/8
+            local radius=index%2==0 and 64 or 80
+            local x,z=dest.x+math.cos(angle)*radius,dest.z+math.sin(angle)*radius
+            local y=Spring.GetGroundHeight(x,z)
+            if Spring.TestMoveOrder(def,x,y,z) then return {x,y,z},index end
+        end
+    end
     function M.Update(c)
         reserved={}
         if side~='antagon' then return 0,0 end
@@ -55,7 +67,12 @@ return function(side,policy)
             else M.status='building '..name end
         end
         if not loaded and c.count(policy.payload)<1 and #factories>0 then produce(policy.payload,factories) end
-        if not loaded and c.count(policy.transport)<1 and (payload or #factories>0) then produce(policy.transport,c.owned) end
+        -- Don't reserve a truck ahead of a missing warhead or buy a second
+        -- vehicle if this payload is already riding in another carrier.
+        local carrier=payload and Spring.GetUnitTransporter(payload)
+        if not loaded and not carrier and c.count(policy.transport)<1 and c.count(policy.payload)>0 then
+            produce(policy.transport,c.owned)
+        end
         if launcher then
             local steps=Spring.GetUnitRulesParam(launcher,'launcher_steps') or 0
             local required=Spring.GetUnitRulesParam(launcher,'launcher_steps_required')
@@ -67,42 +84,53 @@ return function(side,policy)
             end
         end
         if payload and launcher then
-            local carrier=Spring.GetUnitTransporter(payload)
-            if carrier and Spring.GetUnitTeam(carrier)==c.teamID and c.available(carrier) then truck=carrier end
+            if carrier then
+                if Spring.GetUnitTeam(carrier)~=c.teamID or not c.available(carrier) then
+                    delivery=nil
+                    M.status='waiting: warhead carrier unavailable'
+                    return reserveM,reserveE
+                end
+                truck=carrier
+            end
             if truck then
                 reserved[truck],reserved[payload]=true,true
                 local p=c.position(truck)
                 if not delivery or delivery.truck~=truck or delivery.payload~=payload or delivery.launcher~=launcher then
-                    delivery={truck=truck,payload=payload,launcher=launcher,pos=p,progress=c.frame,attempt=0}
+                    delivery={truck=truck,payload=payload,launcher=launcher,progress=c.frame,attempt=0}
                 end
                 local d=delivery
-                if p and d.pos and (p.x-d.pos.x)^2+(p.z-d.pos.z)^2>64^2 then d.pos=p;d.progress=c.frame end
-                local retry=c.frame-d.progress>2700
+                local dest=c.position(carrier and launcher or payload)
+                if not p or not dest then M.status='waiting: courier position';return reserveM,reserveE end
+                local remaining=math.sqrt((p.x-dest.x)^2+(p.z-dest.z)^2)
+                if d.carrier~=carrier then d.waypoint=nil end
+                if d.carrier~=carrier or not d.best or remaining<d.best-32 then
+                    d.progress,d.best,d.carrier=c.frame,remaining,carrier
+                end
+                local retry=c.frame-d.progress>900
                 if retry then
-                    d.attempt=d.attempt+1;d.progress=c.frame
+                    d.attempt=d.attempt+1
+                    d.progress,d.best,d.waypoint=c.frame,remaining,nil
                     c.send(truck,CMD.STOP,{},'launch delivery retry',true)
                 end
-                if carrier==truck then
-                    local dest=c.position(launcher)
-                    -- Stay inside the launcher's 100-unit delivery radius,
-                    -- outside its center. Try other approaches after a stall.
-                    if dest then
-                        for i=0,7 do
-                            local angle=(d.attempt+i)*math.pi/4
-                            local x,z=dest.x+math.cos(angle)*72,dest.z+math.sin(angle)*72
-                            local y=Spring.GetGroundHeight(x,z)
-                            if Spring.TestMoveOrder(c.definition(truck).id,x,y,z) then
-                                c.send(truck,CMD.MOVE,{x,y,z},'launch delivery',retry);break
-                            end
-                        end
+                if carrier then
+                    if not d.waypoint then
+                        local waypoint,index=approach(dest,c.definition(truck).id,d.attempt)
+                        if waypoint then d.waypoint,d.attempt=waypoint,index end
                     end
-                    M.status='delivering warhead to launcher'
-                elseif not carrier then
+                    if d.waypoint and c.send(truck,CMD.MOVE,d.waypoint,'launch delivery',retry) then
+                        M.status='delivering warhead to launcher'
+                    else
+                        M.status='waiting: launcher approach blocked'
+                    end
+                else
                     c.send(truck,CMD.LOAD_UNITS,{payload},'launch pickup',retry)
                     M.status='collecting warhead'
-                else M.status='waiting: warhead carrier unavailable' end
-            else M.status='waiting: free warhead transport' end
-        elseif not payload then delivery=nil end
+                end
+            else
+                delivery=nil
+                M.status='waiting: free warhead transport'
+            end
+        else delivery=nil end
         return reserveM,reserveE
     end
     return M
