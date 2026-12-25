@@ -1,7 +1,7 @@
 -- Shared, incremental survey of public terrain. Object checks are deliberately
 -- disabled: hidden buildings and units must never affect this intelligence.
 return function(policy)
-    local T={ready=false,status="surveying terrain",regions={}}
+    local T={ready=false,status="surveying terrain",regions={},crossings={}}
     local spGetGroundHeight=Spring.GetGroundHeight
     local spTestMoveOrder=Spring.TestMoveOrder
     local vehicle=UnitDefNames.ground_truck_mg
@@ -115,9 +115,24 @@ return function(policy)
                     local boundary=j and r.boundaries[region[j]]
                     if boundary and boundary[i] then
                         local width=1;boundary[i]=nil
+                        local x,z=coordinates(i)
+                        local bx,bz=coordinates(j)
+                        local sumX,sumZ=x,z
                         flood({i},function(_,k,q)
-                            if boundary[k] then boundary[k]=nil;width=width+1;q[#q+1]=k end
+                            if boundary[k] then
+                                boundary[k]=nil;width=width+1;q[#q+1]=k
+                                local px,pz=coordinates(k)
+                                sumX,sumZ=sumX+px,sumZ+pz
+                            end
                         end)
+                        -- Both districts see this boundary. Publish one centre
+                        -- at the shared edge, with the lane normal to the cut.
+                        if r.id<region[j] then
+                            T.crossings[#T.crossings+1]={
+                                x=sumX/width+(bx-x)/2,z=sumZ/width+(bz-z)/2,
+                                width=width*step,facing=bx~=x and 0 or 1,
+                            }
+                        end
                         r.entrances=r.entrances+1
                         r.entranceWidth=max(r.entranceWidth,width*step)
                     end

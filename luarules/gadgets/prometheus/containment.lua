@@ -11,7 +11,7 @@ end
 local function normal(p,axis) return axis==1 and p.x or p.z end
 local function longitudinal(p,axis) return axis==1 and p.z or p.x end
 
-return function(side)
+return function(side,terrain)
     local M={status=side=='protagon' and 'waiting: economy' or 'not applicable'}
     local checkpoint,wall=UnitDefNames.checkpoint,UnitDefNames.brehmerwall
     local plan,search,nextSearch=nil,nil,0
@@ -339,6 +339,85 @@ return function(side)
             if slot then return slot end
         end
     end
+    -- Find adjacent completed wall ends on the same line. Skipping over an
+    -- intervening segment would invent a gate in the middle of a solid wall.
+    local function wallOpenings(structures,offer)
+        local ends={}
+        local length=max(wall.xsize,wall.zsize)*8
+        for _,u in ipairs(structures) do
+            if u.ready and u.name=='brehmerwall' then
+                local facing=Spring.GetUnitBuildFacing(u.id)
+                if facing then
+                    local axis=1+facing%2
+                    if wall.xsize>wall.zsize then axis=3-axis end
+                    ends[#ends+1]={axis=axis,cut=normal(u.pos,axis),at=longitudinal(u.pos,axis)}
+                end
+            end
+        end
+        table.sort(ends,function(a,b)
+            if a.axis~=b.axis then return a.axis<b.axis end
+            if a.cut~=b.cut then return a.cut<b.cut end
+            return a.at<b.at
+        end)
+        for i=2,#ends do
+            local a,b=ends[i-1],ends[i]
+            local width=b.at-a.at-length
+            if a.axis==b.axis and a.cut==b.cut and width>=policy.passageWidth and width<=policy.crossingWidth then
+                local p=point(a.axis,a.cut,(a.at+b.at)/2)
+                p.facing,p.width=a.axis-1,width
+                offer(p,'wall gap')
+            end
+        end
+    end
+
+    local function crossingSite(context)
+        local candidates={}
+        local function offer(p,kind)
+            if p.width<policy.minimumCrossingWidth or p.width>policy.crossingWidth then return end
+            for _,u in ipairs(context.structures) do
+                if u.name=='checkpoint' and distance(u.pos,p)<policy.watchSpacing^2 then return end
+            end
+            local nearest,travel
+            for _,u in ipairs(context.builders) do
+                local d=distance(u.pos,p)
+                if d<policy.maximumBuilderDistance^2 and (not travel or d<travel)
+                    and (not terrain or not terrain.ready or terrain.Connected(u.pos,p)~=false) then
+                    nearest,travel=u,d
+                end
+            end
+            if nearest then
+                candidates[#candidates+1]={pos=p,kind=kind,builder=nearest,
+                    score=math.sqrt(travel)+p.width*2,index=#candidates+1}
+            end
+        end
+        if terrain and terrain.ready then
+            for _,p in ipairs(terrain.crossings or {}) do offer(p,'terrain crossing') end
+        end
+        if Spring.GetUnitBuildFacing then wallOpenings(context.structures,offer) end
+        if #candidates==0 then return end
+        table.sort(candidates,function(a,b)
+            if a.score==b.score then return a.index<b.index end
+            return a.score<b.score
+        end)
+        local geometry=snapshot(context.houses)
+        -- The survey is coarse and may include a non-buildable bridge deck.
+        -- Try both approaches, retaining the traffic axis and the lane checks.
+        for i=1,min(#candidates,policy.crossingChecks) do
+            local c=candidates[i]
+            local axis=c.pos.facing+1
+            local cut,center=normal(c.pos,axis),longitudinal(c.pos,axis)
+            for _,offset in ipairs(policy.crossingOffsets) do
+                local slot=snapped('checkpoint',point(axis,cut+offset,center),c.pos.facing)
+                if slot and abs(longitudinal(slot.pos,axis)-center)<=step
+                    and distance(c.builder.pos,slot.pos)<policy.maximumBuilderDistance^2
+                    and context.risk(slot.pos,500)<2 and buildable(slot)
+                    and clearPassage(geometry,{axis=axis,cut=cut,center=longitudinal(slot.pos,axis),slot=slot}) then
+                    return slot,c.builder.id,c.kind
+                end
+            end
+        end
+    end
+
     local function watchDistrict(context)
         if context.emergency or context.frame<nextWatch or #context.builders==0
             or next(context.pending) then return end
@@ -347,8 +426,14 @@ return function(side)
         for _,u in ipairs(context.structures) do
             if totals[u.name] then totals[u.name]=totals[u.name]+1 end
         end
-        local site,builder,best,geometry
+        local site,builder,best,geometry,kind
+        if totals.checkpoint<policy.localPosts.checkpoint.limit
+            and context.metal-(checkpoint.metalCost or 0)>=max(policy.reserveMetal,context.reserveMetal)
+            and context.energy-(checkpoint.energyCost or 0)>=max(policy.reserveEnergy,context.reserveEnergy) then
+            site,builder,kind=crossingSite(context)
+        end
         for _,lead in ipairs(context.targets) do
+            if kind then break end
             if lead.kind=='production' then
                 local covered={}
                 for _,u in ipairs(context.structures) do
@@ -377,7 +462,7 @@ return function(side)
         end
         if site and context.build(builder,site.name,{pos=site.pos,facing=site.facing,
             containment='watch:'..site.pos.x..':'..site.pos.z}) then
-            M.status='watching district: '..site.name
+            M.status=kind and ('guarding '..kind) or ('watching district: '..site.name)
         end
     end
     function M.Update(context)

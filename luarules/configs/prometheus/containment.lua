@@ -25,4 +25,7 @@ return {
     localPosts = {checkpoint={limit=3,offset=144}, spycam={limit=4,offset=48}},
     watchInterval = 30*30,
     watchSpacing = 240,
+    crossingWidth = 240, -- cover both edges with the 125-unit detection radius
+    crossingChecks = 4,
+    crossingOffsets = {0, -64, 64, -128, 128},
 }
