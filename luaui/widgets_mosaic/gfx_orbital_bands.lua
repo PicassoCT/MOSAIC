@@ -221,45 +221,64 @@ local function drawDebrisHazard(x, z, life)
     end
 end
 
-local function drawGlyph(unitID, defID, x, z, r, g, b)
-    local size = defID == godrodDefID and 54 or 42
-    local y = groundY(x, z) + 3
+local icons = VFS.Include("luaui/widgets_mosaic/include/orbital_icons.lua")
+local contacts = {
+    [scanDefID] = {role="scan", angle=30},
+    [antiDefID] = {role="anti", angle=0},
+    [godrodDefID] = {role="thor", angle=0},
+}
+local getCamera, getDirection = Spring.GetCameraPosition, Spring.GetCameraDirection
+local getFOV, getViewSizes = Spring.GetCameraFOV, gl.GetViewSizes
+local push, pop, translate = gl.PushMatrix, gl.PopMatrix, gl.Translate
+local billboard, rotate, scale = gl.Billboard, gl.Rotate, gl.Scale
+local inView = Spring.IsSphereInView
+local max, tan, rad = math.max, math.tan, math.rad
+local markers, markerCount = {}, 0
 
-    if defID == scanDefID then
-        glBeginEnd(GL.LINE_LOOP, function()
-            glColor(r, g, b, 0.90)
-            glVertex(x, y, z - size)
-            glVertex(x + size, y, z)
-            glVertex(x, y, z + size)
-            glVertex(x - size, y, z)
-        end)
-        glBeginEnd(GL.LINES, function()
-            glVertex(x - size * 0.55, y, z)
-            glVertex(x + size * 0.55, y, z)
-            glVertex(x, y, z - size * 0.55)
-            glVertex(x, y, z + size * 0.55)
-        end)
-    elseif defID == antiDefID then
-        glBeginEnd(GL.LINES, function()
-            glColor(r, g, b, 0.95)
-            glVertex(x - size, y, z - size)
-            glVertex(x, y, z)
-            glVertex(x, y, z)
-            glVertex(x + size, y, z - size)
-            glVertex(x - size * 0.62, y, z + size)
-            glVertex(x, y, z)
-            glVertex(x, y, z)
-            glVertex(x + size * 0.62, y, z + size)
-        end)
-    elseif defID == godrodDefID then
-        glBeginEnd(GL.LINE_LOOP, function()
-            glColor(r, g, b, 1.0)
-            glVertex(x, y, z - size * 1.25)
-            glVertex(x + size * 0.48, y, z + size * 0.65)
-            glVertex(x, y, z + size * 0.35)
-            glVertex(x - size * 0.48, y, z + size * 0.65)
-        end)
+-- Reuse the public plotter contacts. No second unit scan or per-frame tables.
+local function queueMarker(team, defID, x, z, r, g, b)
+    local profile = contacts[defID]
+    if not profile or not team then return end
+    markerCount = markerCount + 1
+    local item = markers[markerCount]
+    if not item then item = {}; markers[markerCount] = item end
+    item.team, item.profile = team, profile
+    item.x, item.y, item.z = x, groundY(x,z), z
+    item.r, item.g, item.b = r, g, b
+end
+
+-- Draw the tactical symbols after buildings, centred on the track. Only the
+-- public plot gets this treatment. Satellite hardware retains normal depth.
+function widget:DrawWorld()
+    if markerCount == 0 then return end
+    local cx,cy,cz = getCamera()
+    local dx,dy,dz = getDirection()
+    local _, height = getViewSizes()
+    local pixelScale = 2 * tan(rad(getFOV()) * 0.5) / max(height,1)
+    glDepthTest(false)
+    glBlending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+    if shader then glUseShader(shader) end
+    for i=1,markerCount do
+        local m = markers[i]
+        local x,y,z = m.x,m.y,m.z
+        local depth = (x-cx)*dx + (y-cy)*dy + (z-cz)*dz
+        if depth > 0 then
+            local pixel = depth * pixelScale
+            local size = clamp(1, 36*pixel/96, 64*pixel/96)
+            if inView(x,y,z,68*size) then
+                push()
+                translate(x,y,z)
+                billboard()
+                rotate(m.profile.angle,0,0,1)
+                scale(size,size,size)
+                icons.Draw(m.profile.role,m.team,m.r,m.g,m.b)
+                pop()
+            end
+        end
     end
+    if shader then glUseShader(0) end
+    glColor(1,1,1,1)
+    markerCount = 0
 end
 
 local function drawTimeoutArc(x, z, remaining, total, r, g, b)
@@ -420,10 +439,12 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+    icons.Shutdown()
     if shader then gl.DeleteShader(shader) end
 end
 
 function widget:DrawWorldPreUnit()
+    markerCount = 0
     if not next(satellites) then return end
 
     glDepthTest(true)
@@ -459,7 +480,7 @@ function widget:DrawWorldPreUnit()
             elseif state == 1 or state == 2 then
                 -- The physical contact is always truthful. ECM only corrupts
                 -- prediction/footprint overlays.
-                drawGlyph(unitID, defID, x, z, r, g, b)
+                queueMarker(teamID, defID, x, z, r, g, b)
 
                 if state == 1 then
                     drawFutureTicks(

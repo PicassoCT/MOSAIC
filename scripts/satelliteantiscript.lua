@@ -77,6 +77,7 @@ function delayedShow()
     Spin(center, y_axis, math.rad(spindeg), 0.01)
     Explode(Packed, SFX.SHATTER)
     showAll(unitID)
+    Hide(Icon)
     Hide(Packed)
     StartThread(attachSatellite)
 
@@ -130,6 +131,7 @@ function showHideIcon(boolCloaked)
         boolPeep = true
     else
         showAll(unitID)
+        Hide(Packed)
         Hide(Icon)
         boolParked = false
         boolPeep = true

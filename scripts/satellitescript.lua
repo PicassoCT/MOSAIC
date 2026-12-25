@@ -13,6 +13,7 @@ GameConfig = getGameConfig()
 center = piece "center"
 
 Icon = piece "Icon"
+local Packed = piece "Packed"
 function script.Create()
 
     Spin(center, y_axis, math.rad(1), 0.5)
@@ -28,12 +29,12 @@ function script.Create()
 end
 
 function delayedShow()
-    Packed = piece "Packed"
     hideAll(unitID)
     Show(Packed)
     waitTillComplete(unitID)
     Explode(Packed, SFX.SHATTER)
     showAll(unitID)
+    Hide(Icon)
     Hide(Packed)
 end
 
@@ -81,6 +82,7 @@ function showHideIcon(boolCloaked)
         boolBeep = true
     else
         showAll(unitID)
+        Hide(Packed)
         Hide(Icon)
         boolParked = false
         boolBeep = true
