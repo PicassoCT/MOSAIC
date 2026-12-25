@@ -167,6 +167,9 @@ cases['neon-cleanup']=function()
 end
 cases['team-platter']=function()
     local visible,selected,defs={42},{42},{[42]=1}
+    -- A preceding widget may have enabled writes. Both the fill and outline
+    -- must be read-only even in that case, before the unit models draw.
+    local writes=true
     local draws,queries,scans={},{},0
     local names=setmetatable({},{__index=function(t,k) local v={id=1000+size(t)};rawset(t,k,v);return v end})
     local S=setmetatable({GetGaiaTeamID=function() return 0 end,GetTimer=function() return 0 end,
@@ -176,14 +179,18 @@ cases['team-platter']=function()
         GetUnitDefDimensions=function(id) return {radius=id*10} end,GetTeamColor=function() return .2,.3,.4 end,
         GetPlayerList=function() return {8} end,GetMyPlayerID=function() return 8 end}, {__index=function() return noop end})
     local env={widget={},WG={},Spring=S,UnitDefNames=names,UnitDefs={[1]={canFly=true},[2]={canFly=true}},
-        GL={},gl=setmetatable({DrawListAtUnit=function(id,_,_,radius) draws[#draws+1]={id,radius} end},{__index=function() return noop end}),
+        GL={},gl=setmetatable({DepthMask=function(on) writes=on end,
+            DrawListAtUnit=function(id,_,_,radius)
+                assert(writes==false,'team plate would occlude the unit drawn after it')
+                draws[#draws+1]={id,radius}
+            end},{__index=function() return noop end}),
         ipairs=function(t) if t==selected then scans=scans+1 end;return ipairs(t) end}
     env.VFS={Include=function(path,scope) return setfenv(assert(loadfile(path)),scope)() end}
     loadEnv('luaui/widgets_mosaic/gui_team_platter.lua',env)
     env.widget:DrawWorldPreUnit()
     assert(env.WG.UnitSelectedBy[42]==8 and not env.WG.UnitSelectedBy[7],'selection attribution used a team ID')
     assert(#draws==3 and draws[1][2]==10,'visible/selected platter geometry changed')
-    env.widget:UnitDestroyed(42); defs[42]=2; selected={}; draws={}
+    env.widget:UnitDestroyed(42); defs[42]=2; selected={}; draws={}; writes=true
     env.widget:DrawWorldPreUnit()
     assert(draws[1][2]==20 and not env.WG.UnitSelectedBy[42],'reused unit ID kept cached definition/owner')
     visible={}; selected={}; for i=1,1000 do visible[i]=i+100; defs[i+100]=1; selected[i]=i+100 end

@@ -33,7 +33,8 @@ Spring={GetAllUnits=function() return {1} end,GetUnitDefID=function() return 1 e
     GetGroundHeight=function() return ground end,GetGameFrame=function() return frame end,
     IsSphereInView=function() return true end,
     WorldToScreenCoords=function() return 100,100,0.5 end}
-gl={DepthTest=function() end,DepthMask=function() end,PolygonOffset=function() end,
+local depthWrites=false
+gl={DepthTest=function() end,DepthMask=function(on) depthWrites=on end,PolygonOffset=function() end,
     Texture=function() end,Color=function() end,
     DrawGroundQuad=function() draws=draws+1 end,
     Text=function(text) labels[#labels+1]=text end}
@@ -43,6 +44,7 @@ widget:UnitCreated(2,1);widget:DrawScreen()
 widget:UnitEnteredLos(3,0,0,1);widget:DrawScreen()
 widget:UnitDestroyed(2);widget:UnitDestroyed(3)
 frame=6;widget:GameFrame(frame);widget:DrawWorldPreUnit();assert(draws==1)
+assert(depthWrites==false,'blood trails enabled depth writes for later pre-unit overlays')
 widget:UnitEnteredLos(1,0,0,1);widget:DrawScreen()
 assert(labels[#labels]=='DEFECTOR - INTERCEPT / RECEIVE','LOS reentry cleared active runner state')
 frame=12;widget:GameFrame(frame);draws=0;widget:DrawWorldPreUnit();assert(draws==1,'stationary runner paints no extra blood')
