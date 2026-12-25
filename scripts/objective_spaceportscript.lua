@@ -60,26 +60,13 @@ local CraneRocket = piece("CraneRocket")
 local CraneCapsule = piece("CraneCapsule")
 local FireTruckRotator = piece("FireTruckRotator")
 local FireTruck = piece("FireTruck")
+-- The original parking spot clips crawler #1 as it pivots into the hangar.
+local truckParkZ = 300
 
 
 function script.HitByWeapon(x, z, weaponDefID, damage)
     return transit.Hit(weaponDefID, damage)
 end
-function script.Create()
-    -- generatepiecesTableAndArrayCode(unitID)
-    TableOfPiecesGroups = getPieceTableByNameGroups(false, true)
-    for _, id in pairs(TableOfPiecesGroups.VTOL or {}) do vtolPieces[id] = true end
-    hideAll(unitID)
-    Show(FireTruck)
-    initialSetup()
-    StartThread(launchAnimation)
-    StartThread(traffic)
-    StartThread(foldFuelTowers)
-    StartThread(forkLiftOS)
-    StartThread(fireTruckRoundOS)
-
-end
-
 function initialSetup()
     if not vtolTrafficStarted then
         resetAll(unitID)
@@ -110,59 +97,42 @@ function initialSetup()
     HideRocket()
 end
 doorSpeed = 70
+local rearOpen = false
 function openDoor(name)
-    foreach(
-        TableOfPiecesGroups[name],
-        function(id)
-            if id then
-                WMove(id, x_axis, -600, doorSpeed)
-            end
-        end
-    )
-    WaitForMoves(TableOfPiecesGroups[name])
-    doorClosed[name] = false
+    for _, id in ipairs(TableOfPiecesGroups[name]) do
+        WMove(id, x_axis, -600, doorSpeed)
+    end
+    if name == GroundRearDoorN then rearOpen = true end
 end
 
 function closeDoor(name)
-     foreach(
-        TableOfPiecesGroups[name],
-        function(id)
-            if id then
-                WMove(id, x_axis, 0, doorSpeed)
-            end
-        end
-    )  
-     doorClosed[name] = true
+    if name == GroundRearDoorN then rearOpen = false end
+    for _, id in ipairs(TableOfPiecesGroups[name]) do
+        WMove(id, x_axis, 0, doorSpeed)
+    end
 end
 
+local boosterReturned = {}
+local function recoveryClear()
+    return rearOpen and boosterReturned[1] and boosterReturned[2] and boosterReturned[3]
+end
 
-boosterReturned = {}
 function BoostersReturning()
-    --Booster decoupling
     hideT(TableOfPiecesGroups[BoosterN])
     hideT(TableOfPiecesGroups[RocketThrustPillarN])
-
-
-    for i=1, 3 do        
+    StartThread(openDoor, GroundRearDoorN)
+    for i = 1, 3 do
         boosterReturned[i] = false
-       StartThread(landBooster, i)
+        StartThread(landBooster, i)
     end
-
-    Sleep(1000)
-    while (holdsForAllBool(boosterReturned, false)) do
-        Sleep(1000)
-    end
-
 end
 
 crawlerSpeed = 750
 function boosterArrivedTravelIntoHangar(boosterNr)
-
-
-    rest =7000*boosterNr^2 or 10000
-    Sleep(rest)
+    Sleep(7000 * boosterNr^2)
+    while not rearOpen do Sleep(250) end
     if boosterNr == 1 or boosterNr == 3 then
-        turnSign = -1 
+        local turnSign = -1
         if boosterNr == 3 then turnSign = 1 end
         WTurn(TableOfPiecesGroups[CrawlerBoosterN][boosterNr], y_axis, math.rad(90 * turnSign), 0.1)
     else
@@ -192,118 +162,164 @@ function getPlum(boosterNr)
     assert(nil, boosterNr .." not real")
 end
 
-forkLiftHasCargo = {}
+-- DAE deck coordinates, before the unit's world rotation. These three bodies
+-- have different pivots. Their loaded centre lines at rest are approximately
+-- X = -240, -481 and -19. Only the first faces the launch apron (+Z).
+-- The rear crawlers swing as far as Z = -6805. Park #1 and #2 in
+-- tandem west of the main crawler (X < -797), #3 beside its tail.
+-- The two stops per aisle are the near transfer bay and outer stock bay.
+local aisles = {
+    {direction= 1, parkX=-720, parkZ=3000, dockX=-750, cargoZ= 3.4, bays={4800, 5960}},
+    {direction=-1, parkX=-550, parkZ=2040, dockX=-740, cargoZ= 8.0, bays={2940, 5940}},
+    {direction=-1, parkX= 745, parkZ=1250, dockX= 525, cargoZ=-3.0, bays={2760, 5980}},
+}
+local rearWorking, rearSecured = false, true
+local frontBusy, frontSecured = false, true
+local liftHeight = 42
+local groundHeight = -14
+local random, abs, atan = math.random, math.abs, math.atan
 
-function isAtEdge(z,x)
-    if (z > 5500 or z < -5500) or ( x < -700 or x > 700 ) then
-        return true    
-    end
-    return false
+-- CargoDown is a sibling, CargoUp rides the forks. Their authored
+-- origins differ slightly along the aisle. Swap only after touchdown.
+local function setDown(i, x, z, speed)
+    local load = TableOfPiecesGroups.ForkLiftCargoUp[i]
+    local pallet = TableOfPiecesGroups.ForkLiftCargoDown[i]
+    Move(load, z_axis, groundHeight, speed)
+    if speed > 0 then WaitForMove(load, z_axis) end
+    Move(pallet, x_axis, x, 0)
+    Move(pallet, y_axis, z + aisles[i].cargoZ, 0)
+    Move(pallet, z_axis, groundHeight, 0)
+    Hide(load)
+    Show(pallet)
 end
 
-function dropCargo( goalZ, goalX, selectedForkLift )
-    Hide(TableOfPiecesGroups["ForkLiftCargoUp"][selectedForkLift])
-    Show(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift])
-    Move(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift],y_axis, goalZ, 0)
-    Move(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift],x_axis, goalX, 0)
-    forkLiftHasCargo[selectedForkLift] = false
+local function collect(i)
+    local load = TableOfPiecesGroups.ForkLiftCargoUp[i]
+    Hide(TableOfPiecesGroups.ForkLiftCargoDown[i])
+    Show(load)
+    WMove(load, z_axis, liftHeight, 55)
 end
 
-function pickUpCargo(selectedForkLift)
-    Show(TableOfPiecesGroups["ForkLiftCargoUp"][selectedForkLift])
-    Hide(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift])
-    forkLiftHasCargo[selectedForkLift] = true
-end
-
-function fireTruckRoundOS()
+local function parkVehicles()
+    Move(FireTruckRotator, y_axis, truckParkZ, 0)
     Show(FireTruck)
-    while true do
-        while (holdsForAllBool(boosterReturned, false)) do 
-            while boolBackDoorOpen == false do Sleep(500) end           
-            WMove(FireTruckRotator, y_axis, -3000, 500)
-            WTurn(FireTruckRotator, y_axis, math.rad(-33), 0.25)
-            restTime = math.random(1,15) * 1000
-            Sleep(restTime)
-            WTurn(FireTruckRotator, y_axis, math.rad(-133), 0.25)
-            restTime = math.random(1,15) * 1000
-            Sleep(restTime)
-            WTurn(FireTruckRotator, y_axis, math.rad(-180), 0.25)
-            WMove(FireTruckRotator, y_axis, 0, 500)
-            WTurn(FireTruckRotator, y_axis, math.rad(-181), 0.25)
-            while boolBackDoorOpen == false do Sleep(500) end
-            WTurn(FireTruckRotator, y_axis, math.rad(-360), 0.25)
-            Turn(FireTruckRotator, y_axis, math.rad(0), 0)
-            restTime = math.random(1,15) * 1000
-            Sleep(restTime)
-        end
-        Sleep(10000)
+    if not TableOfPiecesGroups.Forklift then return end
+    for i, aisle in ipairs(aisles) do
+        local lift = TableOfPiecesGroups.Forklift[i]
+        Move(lift, x_axis, aisle.parkX, 0)
+        Move(lift, y_axis, aisle.parkZ, 0)
+        setDown(i, aisle.parkX, aisle.parkZ, 0)
+        Show(lift)
     end
 end
 
-function forkLiftDo(selectedForkLift)
-        if launchState == "launching" then return end
-        forkLift = TableOfPiecesGroups["Forklift"][selectedForkLift]
-        Show(forkLift)
-        goalZ= math.random(0, 6000)*randSign()
-        goalX= math.random(0, 750)*randSign()
-
-         if not forkLiftHasCargo[selectedForkLift] and randChance(10) then
-            goalZ= math.random(5500, 6000)*randSign()
-            goalX= math.random(650, 750)*randSign()
-         end
-
-        if not forkLiftHasCargo[selectedForkLift] and isAtEdge(goalZ, goalX) then   
-            Hide(TableOfPiecesGroups["ForkLiftCargoUp"][selectedForkLift]) 
-            Show(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift])
-            Move(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift],y_axis, goalZ, 0)
-            Move(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift],x_axis, goalX, 0)
-            WMove(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift],z_axis, -100, 0)
-            Move(TableOfPiecesGroups["ForkLiftCargoDown"][selectedForkLift],z_axis, 0, 50)
-        end
-
-        Turn(forkLift,y_axis, randSign()*math.pi*2, 5)
-        WMove(forkLift,y_axis, goalZ, 750)
-
-        if launchState == "launching" then return end
-     
-        Turn(forkLift,y_axis, randSign()*math.pi*0.5, 5)
-       
-        WMove(forkLift,x_axis, goalX, 750)
-
-        if isAtEdge(goalZ, goalX) then
-            if forkLiftHasCargo[selectedForkLift] then 
-                dropCargo(goalZ, goalX, selectedForkLift)
-            else
-                pickUpCargo(selectedForkLift)
-            end
-        end
-    end
-
-function forkLiftOS()
-    Sleep(500)
-    hideT(TableOfPiecesGroups["ForkLiftCargoDown"])
-    showT(TableOfPiecesGroups["ForkLiftCargoUp"])
-    local forkLifts = TableOfPiecesGroups["Forklift"]
-    for i=1,3 do         forkLiftHasCargo[i] = true; end
-
-    while true do
-        while launchState ~= "launching" do
-            for i=1,3 do
-                StartThread(forkLiftDo, i)
-            end
-            Sleep(100)
-            for i=1,3 do
-                WaitForTurns(forkLifts[i])
-                WaitForMoves(forkLifts[i])
-                WaitForTurns(forkLifts[i])
-            end
-            Sleep(3000)
-        end
-        Turn(forkLift,y_axis, randSign()*math.pi*2, 5)
-        resetT(forkLifts, 750)
-        Sleep(5000)
-    end
+function script.Create()
+    -- generatepiecesTableAndArrayCode(unitID)
+    TableOfPiecesGroups = getPieceTableByNameGroups(false, true)
+    for _, id in pairs(TableOfPiecesGroups.VTOL or {}) do vtolPieces[id] = true end
+    hideAll(unitID)
+    initialSetup()
+    parkVehicles()
+    StartThread(launchAnimation)
+    StartThread(traffic)
+    StartThread(foldFuelTowers)
 end
+
+local function canService(i)
+    return (i == 1 or rearWorking) and transit.Safe()
+end
+
+local function freightRun(i, bay)
+    local aisle = aisles[i]
+    local lift = TableOfPiecesGroups.Forklift[i]
+    local direction = aisle.direction
+    local x = aisle.dockX
+    local dock = direction * aisle.bays[bay]
+    local approach = dock - direction * 440
+    local run = math.min(1650, abs(approach - aisle.parkZ) - 320)
+    local bend = aisle.parkZ + direction * run
+    local dx = x - aisle.parkX
+    local yaw = direction * atan(dx / run)
+    local cruise = random(580, 750)
+
+    -- Both axes finish together. Back out along the same track with the
+    -- forks facing the pallet, slowing for the last vehicle length.
+    local function steer(toX, toZ)
+        Turn(lift, y_axis, yaw, 0.8)
+        Move(lift, x_axis, toX, abs(dx) * cruise / run)
+        WMove(lift, y_axis, toZ, cruise)
+        WaitForMove(lift, x_axis)
+        Turn(lift, y_axis, 0, 0.8)
+    end
+    collect(i)
+    steer(x, bend)
+    if canService(i) then
+        WMove(lift, y_axis, approach, cruise)
+        if canService(i) then
+            WMove(lift, y_axis, dock, 220)
+            setDown(i, x, dock, 55)
+            WMove(lift, y_axis, approach, 240)
+            -- Clear the pallet for servicing. A recall cuts the dwell short.
+            local dwell = random(4, 10)
+            while dwell > 0 and canService(i) do
+                Sleep(1000)
+                dwell = dwell - 1
+            end
+            WMove(lift, y_axis, dock, 180)
+            collect(i)
+            WMove(lift, y_axis, approach, 240)
+        end
+    end
+    WMove(lift, y_axis, bend, cruise)
+    steer(aisle.parkX, aisle.parkZ)
+    WaitForTurn(lift, y_axis)
+    setDown(i, aisle.parkX, aisle.parkZ, 55)
+end
+
+local function frontFreight()
+    freightRun(1, random(1, 2))
+    frontBusy = false
+end
+
+local function rearFreight()
+    openDoor(GroundRearDoorN)
+    local working = {}
+    local function shuttle(i)
+        local bay = random(1, 2)
+        Sleep(random(300, 2400))
+        while canService(i) do
+            freightRun(i, bay)
+            bay = 3 - bay
+            if rearWorking then Sleep(random(800, 2300)) end
+        end
+        working[i] = false
+    end
+    for i = 2, 3 do
+        working[i] = true
+        StartThread(shuttle, i)
+    end
+    while working[2] or working[3] do Sleep(250) end
+    closeDoor(GroundRearDoorN)
+    rearSecured = true
+end
+
+-- The recovery controller owns the rear gate for this entire circuit.
+-- Preserve the two inspection stops. Keep the final arc far enough out
+-- that the truck's swept width clears the stacked leaves on the left.
+local function fireTruckRound()
+    WMove(FireTruckRotator, y_axis, -3000, 500)
+    WTurn(FireTruckRotator, y_axis, math.rad(-33), 0.25)
+    Sleep(random(1,15) * 1000)
+    WTurn(FireTruckRotator, y_axis, math.rad(-133), 0.25)
+    Sleep(random(1,15) * 1000)
+    WTurn(FireTruckRotator, y_axis, math.rad(-180), 0.25)
+    WMove(FireTruckRotator, y_axis, -600, 500)
+    WTurn(FireTruckRotator, y_axis, math.rad(-181), 0.25)
+    WTurn(FireTruckRotator, y_axis, math.rad(-360), 0.25)
+    Turn(FireTruckRotator, y_axis, 0, 0)
+    WMove(FireTruckRotator, y_axis, truckParkZ, 500)
+end
+
 LoadCrane = piece("LoadCrane")
 LoadCraneNight = piece("LoadCraneNight")
 LoadCraneDay = piece("LoadCraneDay")
@@ -369,14 +385,11 @@ function showBoosterSmokeRing(nr, LandCone)
     HideRadiancePiece(LandCone)
 end
 
-boolBackDoorOpen = false
 function landBooster(boostNr)
     axis = 2
     local boosterNr = boostNr
     local booster = TableOfPiecesGroups[ReturningBoosterN][boosterNr]
     local boosterRotator = TableOfPiecesGroups[BoosterRotatorN][boosterNr]
-    StartThread(openDoor, GroundRearDoorN)
-    boolBackDoorOpen= true
     StartThread(PrepareUnloadBooster)
     WMove(booster, axis, upDistance , 0)
     WTurn(boosterRotator,1, math.rad(-15),0)
@@ -529,16 +542,24 @@ function spinUpTurbine()
 end
 
 function driveOutMainStage()
+    rearWorking, rearSecured = true, false
+    StartThread(rearFreight)
     Show(CrawlerMain)
     Show(RocketCrawler)
+    frontSecured = false
     openDoor(GroundFrontDoorN)
     WMove(CrawlerMain, x_axis, -6825, 6825 / 30.0)
+    if canService(1) then
+        frontBusy = true
+        StartThread(frontFreight)
+    end
 end
 
-doorClosed = {}
 function driveBackCrawler()
+    while frontBusy do Sleep(250) end
     WMove(CrawlerMain, x_axis, 0, 6825 / 30.0)
     closeDoor(GroundFrontDoorN)
+    frontSecured = true
 end
 
 function ShowRocket()
@@ -582,13 +603,14 @@ function craneLoadToPlatform()
     ShowRocket()
     unfoldFuelTowers()
     openClaw()
+    -- Recall the rear crews during capsule fitting, well ahead of ignition.
+    rearWorking = false
     deployCapsule()
     WMove(RocketCraneBase, z_axis, -4500, rocketCraneBaseSpeed)
     WTurn(CraneHead, y_axis, math.rad(crawlerRocketPosY), 0.1)
     WMove(RocketCraneBase, z_axis, -4500, rocketCraneBaseSpeed)
-    StartThread(closeDoor, GroundFrontDoorN)
+    while not frontSecured or not rearSecured do Sleep(250) end
     foldFuelTowers()
-    closeDoor(GroundFrontDoorN)
 
 end
 
@@ -716,17 +738,16 @@ function launchAnimation()
       
             WMove(RocketCraneBase, z_axis, 0, rocketCraneBaseSpeed)
             WTurn(CraneHead, y_axis, math.rad(crawlerRocketPosY), 0.1)
-            watchDog = 90000
-
-            while (holdsForAllBool(boosterReturned, false) or watchDog > 0) do
-                Sleep(1000)
-                watchDog = watchDog-1000
-            end
+            -- Keep the original minimum recovery time, but wait for the last
+            -- crawler, not just the first touchdown. No closure during a lap.
+            Sleep(90000)
+            while not recoveryClear() do Sleep(250) end
+            fireTruckRound()
             closeDoor(GroundRearDoorN)
-            boolBackDoorOpen= false
             launchState = "prepareForLaunch"
 
             initialSetup()
+            parkVehicles()
         end
         Sleep(1000)
     end
