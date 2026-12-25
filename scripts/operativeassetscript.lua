@@ -448,6 +448,7 @@ end
 
 function script.HitByWeapon(x, z, weaponDefID, damage) 
     lastDamageDirX, lastDamageDirZ = x or 0, z or 0
+    if swimming and damage and damage>0 then swimming.Hit() end
     return damage 
 end
 
