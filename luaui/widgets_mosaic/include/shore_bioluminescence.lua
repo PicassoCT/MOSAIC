@@ -102,7 +102,7 @@ function M.New(tiles,sandTexture)
     end
     self.maskShader=shader('mask',atlasVertex,{heightTex=0,sandTex=1})
     self.historyShader=shader('history',atlasVertex,{previousTex=0,maskTex=1})
-    self.surfaceShader=shader('surface',surfaceVertex,{historyTex=0,maskTex=1,heightTex=2})
+    self.surfaceShader=shader('surface',surfaceVertex,{historyTex=0,maskTex=1,heightTex=2,mapDepthTex=3})
     if not self.maskShader or not self.historyShader or not self.surfaceShader then
         return fail(gl.GetShaderLog() or 'shader compilation failed')
     end
@@ -110,7 +110,8 @@ function M.New(tiles,sandTexture)
     for _,id in ipairs(self.shaders) do
         local locations={};self.loc[id]=locations
         for _,name in ipairs({'mapSize','shoreTime','halfLife','intensity','previousTime',
-            'historyTime','lineWidth','gain','capture','heightRange'}) do
+            'historyTime','lineWidth','gain','capture','heightRange',
+            'fitTerrain','viewOrigin','clipZeroToOne'}) do
             locations[name]=gl.GetUniformLocation(id,name)
         end
     end
@@ -134,7 +135,7 @@ function M.New(tiles,sandTexture)
     for _,tile in ipairs(tiles) do
         tile.drawList=list(function()
             -- Fixed meshes, shader-sampled live heights, hardware depth testing.
-            -- Separate strips reproduce the terrain's triangle grid at 16 units.
+            -- The surface shader closes small gaps against the finer terrain grid.
             local step=16
             local function v(x,z)
                 gl.TexCoord(tile.u0+(x-tile.x)/M.tileSize*(tile.u1-tile.u0),
@@ -199,6 +200,19 @@ function M.New(tiles,sandTexture)
         self.previous,self.next=self.next,self.previous;self.historyTime=time
         clean()
     end
+    local function bindTerrainDepth(l)
+        if not Spring.GetConfigInt or Spring.GetConfigInt('AllowDeferredMapRendering',0)==0
+            or not gl.TextureInfo or not Spring.GetViewGeometry then return false end
+        local name='$map_gbuffer_zvaltex'
+        local info=gl.TextureInfo(name)
+        local width,height,x,y=Spring.GetViewGeometry()
+        -- A resize can leave the old depth texture bound for a frame.
+        if not info or width<=0 or height<=0 or info.xsize~=width or info.ysize~=height then return false end
+        if not gl.Texture(3,name) then return false end
+        gl.Uniform(l.viewOrigin,x or 0,y or 0)
+        gl.UniformInt(l.clipZeroToOne,Platform and Platform.glSupportClipSpaceControl and 1 or 0)
+        return true
+    end
     function self:Draw(capture,bottom,top,domain)
         if not self.ready or self.intensity<=0 or (capture and (bottom>=12 or top<=0)) then return end
         gl.Texture(0,self.previous);gl.Texture(1,self.mask);gl.Texture(2,'$heightmap')
@@ -209,6 +223,8 @@ function M.New(tiles,sandTexture)
         gl.Uniform(l.lineWidth,math.max(3.0,layout.step*1.2))
         gl.Uniform(l.gain,capture and 0.28 or 1.5)
         gl.UniformInt(l.capture,capture and 1 or 0)
+        local fitTerrain=not capture and bindTerrainDepth(l)
+        gl.UniformInt(l.fitTerrain,fitTerrain and 1 or 0)
         gl.Uniform(l.heightRange,bottom or 0,top or 128)
         if capture then gl.DepthTest(false) else gl.DepthTest(GL.LEQUAL) end
         gl.DepthMask(false)
@@ -231,6 +247,7 @@ function M.New(tiles,sandTexture)
                 else gl.CallList(tile.drawList) end
             end
         end
+        if fitTerrain then gl.Texture(3,false) end
         clean()
     end
     return self
