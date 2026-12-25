@@ -30,7 +30,28 @@ end
 local function truckClear()
     assert(arrivals==3 and doorAt('GroundRearDoor',-600),'truck entered an active pad or closed gate')
 end
+local pending={}
+local function checkDrive(id,axis,target,speed)
+    local i=tonumber(id:match('^Forklift(%d)$'))
+    if not i or not speed or speed<=0 then return end
+    local door=i==1 and 'GroundFrontDoor' or 'GroundRearDoor'
+    assert(doorAt(door,-600),'forklift departed before the entire gate opened')
+    assert(axis==y_axis,'forklift moved sideways without driving along the aisle')
+    local from=vec(pos,id)
+    local lateral=pending[id]
+    local dx=lateral and lateral[2]-from[x_axis] or 0
+    local dz=target-from[y_axis]
+    if dz~=0 then
+        local heading=vec(turns,id)[y_axis]
+        assert(math.abs(math.tan(heading)-dx/dz)<1e-6,'forklift heading diverged from its track')
+        if lateral then
+            assert(lateral[1]==x_axis and math.abs(math.abs(dx)/lateral[3]-math.abs(dz)/speed)<1e-6,
+                'steering axes must arrive together')
+        end
+    end
+end
 local function move(id,axis,target,speed)
+    checkDrive(id,axis,target,speed)
     if id=='FireTruckRotator' and speed>0 then
         truckClear()
         if target==-3000 then rounds=rounds+1 end
@@ -39,12 +60,12 @@ local function move(id,axis,target,speed)
     end
     local v=vec(pos,id)
     if speed and speed>0 then Sleep(1000*math.abs(target-v[axis])/speed) end
+    checkDrive(id,axis,target,speed)
     v[axis]=target
 end
 WMove=move
-local pending={}
 Move=function(id,axis,target,speed)
-    if speed==0 then move(id,axis,target,0) else pending[id]={axis,target} end
+    if speed==0 then move(id,axis,target,0) else pending[id]={axis,target,speed} end
 end
 WaitForMove=function(id,axis)
     local p=assert(pending[id])
