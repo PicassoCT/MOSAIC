@@ -34,6 +34,7 @@ local glBeginEnd             = gl.BeginEnd
 local glColor                = gl.Color
 local glCreateList           = gl.CreateList
 local glDeleteList           = gl.DeleteList
+local glDepthMask            = gl.DepthMask
 local glDepthTest            = gl.DepthTest
 local glDrawListAtUnit       = gl.DrawListAtUnit
 local glLineWidth            = gl.LineWidth
@@ -348,8 +349,10 @@ end
 function widget:DrawWorldPreUnit()
   glLineWidth(3.0)
 
+  -- Test against terrain, but never let the biased marker write depth.
+  -- Opaque units are drawn later and must cover their own plates.
+  glDepthMask(false)
   glDepthTest(true)
-  
   glPolygonOffset(-50, -2)
 
   local selectedUnits = spGetSelectedUnits()

@@ -61,7 +61,7 @@ function widget:DrawWorldPreUnit()
     end
     gl.Texture(false)
     gl.PolygonOffset(false)
-    gl.DepthMask(true)
+    -- DrawWorldPreUnit shares Recoil's read-only depth state across widgets.
     gl.DepthTest(false)
     gl.Color(1,1,1,1)
 end
