@@ -1,6 +1,6 @@
 local function noop() end
 local groups = {}
-for _, name in ipairs({'Whirl','Ring','Blue','Red','Step','Wall','OutPost','DoorPost','Door','Corner','RaidUploadInProgress','RaidUploadRotor'}) do
+for _, name in ipairs({'Whirl','Ring','Blue','Red','Step','RaidLayout','Wall','OutPost','DoorPost','Door','Corner','RaidUploadInProgress','RaidUploadRotor'}) do
  groups[name]={}; for i=1,10 do groups[name][i]=name..i end
 end
 -- The arena belongs to an icon, not to either faction's safehouse. Exercise
@@ -48,7 +48,13 @@ env.getOperativeTypeTable=function()return {[4]=true}end
 for _,n in ipairs({'showAll','Hide','Show','Spin','Move','Turn','WMove','hideT','showT','resetAll','resetT'})do env[n]=noop end
 env.foreach=function(t,fn,nextFn)for _,id in ipairs(t)do local result=fn(id);if result and nextFn then nextFn(result)end end end
 local f=assert(loadfile('scripts/raidiconscript.lua','t',env));f()
+local hidden={}
+env.showAll=function() hidden={} end
+env.hideT=function(group) hidden[group]=true end
 env.script.Create()
+for _,name in ipairs({'Wall','OutPost','DoorPost','Door','RaidLayout'}) do
+ assert(hidden[groups[name]],'initial raid board leaked '..name)
+end
 assert(started[env.watchRaidIconTable] and started[env.ringringUpOffset], 'Create failed before registering lifecycle threads')
 env.waveSpins();assert(started[env.waveSpin],'ring and whirl animation was lost')
 local co=coroutine.create(env.raidAnimationLoop)
