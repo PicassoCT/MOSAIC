@@ -16,10 +16,14 @@ local function world()
         [6]={name='ground_stickybomb',metalCost=300,energyCost=300,buildTime=1},
         [7]={name='deaddropicon',modCategories={notarget=true}},[8]={name='house',speed=0},
         [9]={name='civilian',speed=60},[10]={name='nimrod',speed=0,buildOptions={3}},
+        [13]={name='civilianagent',speed=60},
+        [14]={name='operativeinvestigator',speed=60},
+        [15]={name='operativepropagator',speed=60},
         [11]={name='effect',customParams={baseclass='Abstract'}},
     }
     UnitDefs[12]={name='icon_investigation',modCategories={notarget=true},metalCost=300,buildTime=30}
-    UnitDefNames={icon_investigation={id=12},operativeasset={id=1},protagonsafehouse={id=2},protagonassembly={id=4},
+    UnitDefNames={civilianagent={id=13},operativeinvestigator={id=14},operativepropagator={id=15},
+        icon_investigation={id=12},operativeasset={id=1},protagonsafehouse={id=2},protagonassembly={id=4},
         doubleagent={id=5},ground_stickybomb={id=6},deaddropicon={id=7},nimrod={id=10}}
     local function units(predicate)
         local out={};for id,u in pairs(w.units) do if not u.dead and predicate(id,u) then out[#out+1]=id end end
@@ -144,7 +148,7 @@ local function world()
         return dofile(path)
     end}
     gadgetHandler={IsSyncedCode=function() return true end,RegisterCMDID=function() end}
-    function getOperativeTypeTable() return {[1]=true} end
+    function getOperativeTypeTable() return {[1]=true,[13]=true,[14]=true,[15]=true} end
     function getSafeHouseTypeTable() return {[2]=true} end
     function getHouseTypeTable() return {[8]=true} end
     function getInterrogateAbleTypeTable() return {[1]=true,[2]=true,[4]=true} end
@@ -170,6 +174,30 @@ local function setup()
     w:add(13,3,1,1015,1000,12);w:add(14,1,1,1000,1000)
     w:add(20,1,2,2500,1000);w:add(30,1,3,2500,1500)
     return w
+end
+
+-- Mixed selections, direct commands and queue insertion must respect the same roles.
+do
+    local game=setup()
+    game:add(40,13,1)
+    assert(not game.units[40].descs[-12])
+    for _,target in ipairs({10,11,12,13}) do
+        assert(not game:issue(40,-12,{target}))
+        assert(not game:issue(40,CMD_BUILD_INVESTIGATION,{target}))
+        assert(not game:issue(40,CMD.INSERT,{0,-12,0,target}))
+        assert(not game:issue(40,CMD.INSERT,{0,CMD_BUILD_INVESTIGATION,0,target}))
+        assert(not game.units[40].command and #game.orders==0)
+        local handled,done=game.ci:CommandFallback(40,13,1,CMD_BUILD_INVESTIGATION,{target})
+        assert(handled and done and game:count(12)==0)
+    end
+    for _,def in ipairs({1,14,15}) do
+        local actor=game:add(50+def,def,1)
+        assert(game.units[actor].descs[-12])
+        game:investigate(actor,40,15)
+        assert(game:find(12,1),'militia remain valid suspects')
+        game:issue(actor,CMD.STOP)
+        game:tick(15)
+    end
 end
 
 -- A succession of takeovers adds triggers, never changes which team receives

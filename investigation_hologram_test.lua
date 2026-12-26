@@ -25,12 +25,16 @@ assert(new.name=='Investigation' and new.buildtime==30 and new.buildcostmetal==3
 assert(new.objectname==old.objectname and new.script==old.script and new.buildpic==old.buildpic,'reuse original hologram assets and animation')
 assert(new.customparams.baseclass=='Abstract' and not new.blocking and not new.reclaimable and not new.capturable)
 for _,path in ipairs({'units/protagon/operativeInvestigator.lua','units/antagon/OperativePropagator.lua',
-    'units/shared/human/OperativeAsset.lua','units/shared/human/CivilianAgent.lua'}) do
+    'units/shared/human/OperativeAsset.lua'}) do
     for _,def in pairs(dofile(path)) do
         local found=false;for _,name in ipairs(def.buildoptions or {}) do if name=='icon_investigation' then found=true end end
-        assert(found and def.builder,'every former operative investigator retains build-menu access: '..path)
+        assert(found and def.builder,'investigator retains build-menu access: '..path)
     end
 end
+
+local militia=dofile('units/shared/human/CivilianAgent.lua').civilianagent
+assert(not militia.builder and not next(militia.buildoptions or {}),'militia are foot soldiers')
+assert(militia.canattack and militia.weapons[1].name=='ak47' and militia.cancloak)
 
 local function run(name)
     local now,threads,destroyed,alwaysVisible=0,{},false,nil
