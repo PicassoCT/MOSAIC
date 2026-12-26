@@ -12,6 +12,12 @@ local INVESTIGATE, ACTIVATE = CMD_BUILD_INVESTIGATION, CMD_ACTIVATE_NETWORK
 local investigationDef = UnitDefNames.icon_investigation.id
 local BUILD = -investigationDef
 local operatives, safehouses = getOperativeTypeTable(UnitDefs), getSafeHouseTypeTable(UnitDefs)
+-- Militia can be compromised and investigated, but cannot lead investigations.
+local investigators = {
+    [UnitDefNames.operativeinvestigator.id] = true,
+    [UnitDefNames.operativepropagator.id] = true,
+    [UnitDefNames.operativeasset.id] = true,
+}
 local factories, hubs = {}, {}
 for def in pairs(safehouses) do hubs[def]=true end
 for _, name in ipairs(cfg.factories) do
@@ -216,7 +222,7 @@ end
 local function validTarget(actor,target,team)
     if actor==target or not complete(actor) or not complete(target) then return false end
     if GG.HumanShield and GG.HumanShield.IsProtected(target,team) then return false end
-    if not operatives[spGetUnitDefID(actor)] then return false end
+    if not investigators[spGetUnitDefID(actor)] then return false end
     local def=spGetUnitDefID(target)
     if not investigationTargets[def] then return false end
     if spGetUnitRulesParam(actor,"betrayal_runner")==1 or spGetUnitRulesParam(actor,"betrayal_pending")==1
@@ -499,7 +505,7 @@ function gadget:UnitCreated(id,def,team,builder)
         for _,sensor in ipairs(markerSensors) do spSetUnitSensorRadius(id,sensor,0) end
         return
     end
-    if operatives[def] then
+    if investigators[def] then
         local old=spFindUnitCmdDesc(id,CMD_INVESTIGATE)
         if old then spRemoveUnitCmdDesc(id,old) end
         local desc={id=BUILD,type=CMDTYPE.ICON_MAP,name="Investigation",params={},

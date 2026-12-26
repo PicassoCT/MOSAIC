@@ -69,8 +69,8 @@ change, a replacement or a new order cancels it. Work already performed is not r
 The hologram is removed on completion, cancellation or destruction. Assistance
 cannot shorten the 30-second build. The hologram is an unfinished abstract unit whose construction progress advances
 with the investigation. Costs are paid during progress and retain the
-existing target-specific amounts. Civilian agents retain this ability through
-their Investigation-only build menu.
+existing target-specific amounts. Only the Investigator, Propagator and Asset
+can initiate an investigation. Civilian agents (militia) can still be investigated.
 
 A human-network discovery silently disables its trigger and stops its production.
 The handler receives no discovery notification or special status flag. Normal
