@@ -285,11 +285,21 @@ return function(side)
             local plan=plans[site.id]
             if not plan then reason=reason or 'waiting: clear perimeter / truck exit'
             else
+                -- A planned compound in open ground is not yet a chokepoint.
+                -- Recheck on retries and after breaches, including unfinished walls.
+                local enclosed=true
+                for _,segment in ipairs(plan.slots) do
+                    if segment.name=='brehmerwall' then
+                        local u=at(segment)
+                        if not u or not u.ready then enclosed=false;break end
+                    end
+                end
                 for _,slot in ipairs(plan.slots) do
                     total=total+1
                     local existing=at(slot)
                     if existing and existing.ready then complete=complete+1
                     elseif existing or pending[slot.key] then reason=reason or 'constructing perimeter'
+                    elseif slot.name=='checkpoint' and not enclosed then reason=reason or 'waiting: perimeter walls'
                     elseif builder and c.frame>=slot.retry then
                         local def=UnitDefNames[slot.name]
                         local limit=slot.name=='checkpoint' and policy.maximumCheckpoints or policy.maximumWalls

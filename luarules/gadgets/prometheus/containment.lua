@@ -85,6 +85,10 @@ return function(side,terrain)
         end
         return true
     end
+    local function covers(slot,axis,cut,center,halfWidth)
+        local edge=halfWidth+abs(longitudinal(slot.pos,axis)-center)
+        return (normal(slot.pos,axis)-cut)^2+edge^2<=policy.revealRadius^2
+    end
     local function candidate(line,geometry,context)
         if (failedLines[line.axis..':'..line.cut] or 0)>context.frame then return end
         if not line.anchored or #line.gaps==0 or #line.gaps>policy.maximumGates then return end
@@ -106,8 +110,8 @@ return function(side,terrain)
                 local option=snapped('checkpoint',point(line.axis,line.cut+offset,center),line.axis-1)
                 -- A setback must still cover the whole crossing with the
                 -- checkpoint's 125-unit reveal radius, including grid rounding.
-                local covered=offset==0 or width-n*wallLength<=policy.passageWidth+step*2
-                if covered and option and (structureAt(option,context) or buildable(option)) then slot=option;break end
+                if option and covers(option,line.axis,line.cut,center,(width-n*wallLength)/2)
+                    and (structureAt(option,context) or buildable(option)) then slot=option;break end
             end
             if not slot then return end
             local gate={axis=line.axis,cut=line.cut,center=longitudinal(slot.pos,line.axis),slot=slot}
@@ -116,6 +120,7 @@ return function(side,terrain)
                 abs(gate.center-center)>step or not clearPassage(geometry,gate) then return end
             result.gates[#result.gates+1]=gate
             cost=cost+(checkpoint.metalCost or 0)
+            slot.flanks={}
             for i=1,n do
                 local at=i<=left and (gap[1]+(i-.5)*wallLength)
                     or (gap[2]-(i-left-.5)*wallLength)
@@ -129,6 +134,7 @@ return function(side,terrain)
                 end
                 if not segment or
                     abs(longitudinal(segment.pos,line.axis)-gate.center)<policy.passageWidth/2+wallLength/2 then return end
+                slot.flanks[#slot.flanks+1]=segment
                 result.walls[#result.walls+1]=segment
                 cost=cost+(wall.metalCost or 0)
             end
@@ -143,7 +149,7 @@ return function(side,terrain)
         end
         result.score=cost+fromHome*.1+line.imbalance*400-min(separating,4)*50
         result.slots={}
-        -- Establish all controlled passages before filling any gaps with walls.
+        -- Keep stable slot keys across replans. Construction order depends on completed walls.
         for _,gate in ipairs(result.gates) do result.slots[#result.slots+1]=gate.slot end
         for _,segment in ipairs(result.walls) do result.slots[#result.slots+1]=segment end
         for i,slot in ipairs(result.slots) do
@@ -252,93 +258,13 @@ return function(side,terrain)
     -- The caller supplies public evidence only. Never follow a hidden unit.
     local nextWatch=0
     local directions={{1,0},{0,1},{-1,0},{0,-1}}
-    -- Only district posts lack a planned exit axis. Index the published
-    -- street centrelines once per revision, never individual cars or paths.
-    local streetCells,streetRevision
-    local cellSize=policy.watchSpacing
-    local function streets()
-        local get=Spring.GetGameRulesParam
-        local revision=get and get('city_roads_revision')
-        if not revision or revision==streetRevision then return streetCells end
-        local n=get('city_roads_chunks')
-        if not n or n<1 or n>2048 then return end
-        local chunks={}
-        for i=1,n do
-            chunks[i]=get('city_roads_chunk_'..i)
-            if type(chunks[i])~='string' then return end
-        end
-        local ok,network=pcall(VFS.Include('scripts/lib_city_roads.lua').decode,table.concat(chunks))
-        if not ok then return end
-        streetRevision=revision
-        if #network.roads==0 then streetCells=nil;return end
-        streetCells={}
-        for _,road in ipairs(network.roads) do
-            for i=2,#road.points do
-                local a,b=road.points[i-1],road.points[i]
-                local dx,dz=b[1]-a[1],b[2]-a[2]
-                local length=max(abs(dx),abs(dz))
-                -- A cardinal build facing cannot follow a sharp diagonal.
-                if length>0 and min(abs(dx),abs(dz))<=length*.5
-                    and min(a[1],b[1],a[2],b[2])>=0 and max(a[1],b[1])<=Game.mapSizeX
-                    and max(a[2],b[2])<=Game.mapSizeZ then
-                    local steps=math.ceil(length/32)
-                    local facing=abs(dx)>abs(dz) and 0 or 1
-                    for j=0,steps-1 do
-                        local x,z=a[1]+dx*(j+.5)/steps,a[2]+dz*(j+.5)/steps
-                        local key=floor(x/cellSize)..':'..floor(z/cellSize)
-                        local cell=streetCells[key] or {}
-                        streetCells[key]=cell
-                        cell[#cell+1]={x=x,z=z,facing=facing}
-                    end
-                end
-            end
-        end
-        return streetCells
-    end
-    local function districtSite(name,pos,offset,geometry)
-        local function usable(p,facing)
-            local slot=snapped(name,p,facing)
-            if not slot or not buildable(slot) then return end
-            if name=='checkpoint' then
-                local axis=facing+1
-                if not clearPassage(geometry,{axis=axis,cut=normal(slot.pos,axis),
-                    center=longitudinal(slot.pos,axis),slot=slot}) then return end
-            end
-            return slot
-        end
-        local cells=name=='checkpoint' and streets()
-        if cells then
-            local cx,cz=floor(pos.x/cellSize),floor(pos.z/cellSize)
-            local candidates={}
-            for x=cx-1,cx+1 do for z=cz-1,cz+1 do
-                local cell=cells[x..':'..z]
-                if cell then
-                    for _,p in ipairs(cell) do
-                        local d=distance(pos,p)
-                        if d>=96^2 and d<(cellSize-step)^2 then
-                            candidates[#candidates+1]={point=p,score=abs(d-offset^2),index=#candidates}
-                        end
-                    end
-                end
-            end end
-            table.sort(candidates,function(a,b)
-                if a.score==b.score then return a.index<b.index end
-                return a.score<b.score
-            end)
-            for i=1,min(#candidates,12) do
-                local p=candidates[i].point
-                local slot=usable(p,p.facing)
-                if slot then return slot end
-            end
-            return
-        end
-        -- Without a street network, try a clear lane parallel to the frontage.
+    local function cameraSite(pos,offset)
         for _,dir in ipairs(directions) do
-            local facing=name=='checkpoint' and dir[1]~=0 and 1 or 0
-            local slot=usable({x=pos.x+dir[1]*offset,z=pos.z+dir[2]*offset},facing)
-            if slot then return slot end
+            local slot=snapped('spycam',{x=pos.x+dir[1]*offset,z=pos.z+dir[2]*offset},0)
+            if slot and buildable(slot) then return slot end
         end
     end
+
     -- Find adjacent completed wall ends on the same line. Skipping over an
     -- intervening segment would invent a gate in the middle of a solid wall.
     local function wallOpenings(structures,offer)
@@ -368,6 +294,25 @@ return function(side,terrain)
                 offer(p,'wall gap')
             end
         end
+    end
+
+    -- District boundaries are sampled coarsely. Confirm that the actual
+    -- traffic lane pinches on both sides within one checkpoint's coverage.
+    local function terrainHalfWidth(geometry,p)
+        local axis=p.facing+1
+        local center=longitudinal(p,axis)
+        local halfWidth=p.width/2
+        for _,sign in ipairs({-1,1}) do
+            local blocked=false
+            for offset=step*3,policy.crossingWidth/2+step/2,step do
+                if not traversable(geometry,point(axis,normal(p,axis),center+sign*offset),vehicle) then
+                    halfWidth=max(halfWidth,offset-step/2)
+                    blocked=true;break
+                end
+            end
+            if not blocked then return end
+        end
+        return halfWidth
     end
 
     local function crossingSite(context)
@@ -406,9 +351,12 @@ return function(side,terrain)
             local c=candidates[i]
             local axis=c.pos.facing+1
             local cut,center=normal(c.pos,axis),longitudinal(c.pos,axis)
+            local halfWidth=c.kind=='wall gap' and c.pos.width/2 or terrainHalfWidth(geometry,c.pos)
             for _,offset in ipairs(policy.crossingOffsets) do
+                if not halfWidth then break end
                 local slot=snapped('checkpoint',point(axis,cut+offset,center),c.pos.facing)
                 if slot and abs(longitudinal(slot.pos,axis)-center)<=step
+                    and covers(slot,axis,cut,center,halfWidth)
                     and distance(c.builder.pos,slot.pos)<policy.maximumBuilderDistance^2
                     and context.risk(slot.pos,500)<2 and buildable(slot)
                     and clearPassage(geometry,{axis=axis,cut=cut,center=longitudinal(slot.pos,axis),slot=slot}) then
@@ -426,7 +374,7 @@ return function(side,terrain)
         for _,u in ipairs(context.structures) do
             if totals[u.name] then totals[u.name]=totals[u.name]+1 end
         end
-        local site,builder,best,geometry,kind
+        local site,builder,best,kind
         if totals.checkpoint<policy.localPosts.checkpoint.limit
             and context.metal-(checkpoint.metalCost or 0)>=max(policy.reserveMetal,context.reserveMetal)
             and context.energy-(checkpoint.energyCost or 0)>=max(policy.reserveEnergy,context.reserveEnergy) then
@@ -439,7 +387,7 @@ return function(side,terrain)
                 for _,u in ipairs(context.structures) do
                     if distance(u.pos,lead.pos)<policy.watchSpacing^2 then covered[u.name]=true end
                 end
-                local name=not covered.checkpoint and 'checkpoint' or 'spycam'
+                local name='spycam'
                 local spec,def=policy.localPosts[name],UnitDefNames[name]
                 if not covered[name] and def and totals[name]<spec.limit
                     and context.metal-(def.metalCost or 0)>=max(policy.reserveMetal,context.reserveMetal)
@@ -453,8 +401,7 @@ return function(side,terrain)
                         end
                     end
                     if nearest and (not best or travel<best) then
-                        if name=='checkpoint' and not geometry then geometry=snapshot(context.houses) end
-                        local slot=districtSite(name,lead.pos,spec.offset,geometry)
+                        local slot=cameraSite(lead.pos,spec.offset)
                         if slot then site,builder,best=slot,nearest,travel end
                     end
                 end
@@ -511,6 +458,14 @@ return function(side,terrain)
             local existing=structureAt(slot,context)
             local priority=(context.pending[slot.key] or existing and not existing.ready) and 0
                 or (existing and 1 or (slot.name=='checkpoint' and 2 or 3))
+            -- A broad crossing is a choke only once this gate's walls exist.
+            -- Other, already narrow bridges can be guarded immediately.
+            if priority==2 then
+                for _,segment in ipairs(slot.flanks) do
+                    local u=structureAt(segment,context)
+                    if not u or not u.ready then priority=4;break end
+                end
+            end
             local travel=math.huge
             for _,builder in ipairs(context.builders) do travel=min(travel,distance(builder.pos,slot.pos)) end
             ordered[#ordered+1]={slot=slot,priority=priority,travel=travel}
