@@ -159,6 +159,7 @@ end
 local function zap(id,target,frame)
     local _,maxHP,paralyze = spGetUnitHealth(target)
     if not maxHP then return end
+    if GG.WarheadDefusal then GG.WarheadDefusal.Interrupt(id) end
     local ready = frame+seconds*fps
     reloading[id] = ready
     spSetUnitRulesParam(id,readyParam,ready,allied)

@@ -170,7 +170,12 @@ function gadget:Initialize()
         function(id,running)
             setSpeedEnv(id,running and GameConfig.civilians.movement.runningSpeedFactor or 0.85)
         end,
-        function(guard,id) SendToUnsynced("BorderContact",guard,id) end)
+        function(guard,id) SendToUnsynced("BorderContact",guard,id) end,
+        function(team)
+            if GG.MaterialEconomy then return GG.MaterialEconomy.Side(team) end
+            local side = getTeamSideString(team)
+            return side and side:lower()
+        end)
     GG.RefugeeExitGuards = exitGuards
 end
 

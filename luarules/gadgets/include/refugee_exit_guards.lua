@@ -16,7 +16,21 @@ local guardProfile = {
     incidentCooldown = 120,
 }
 
-function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, announce, disguised, sprint, focus)
+-- Ground targets for the checkpoint cannon. No operatives, civilian traffic,
+-- strategic structures or armsdealersmuggleroutpost, even when armed.
+local borderMilitary = {
+    "ground_tank_day", "ground_tank_night",
+    "ground_walker_mg", "ground_walker_drone", "ground_walker_flame",
+    "ground_truck_mg", "ground_truck_mortar", "ground_truck_rocket",
+    "ground_truck_antiarmor", "ground_truck_ssied",
+    "civilian_truck_mg", "civilian_truck_mortar", "civilian_truck_rocket", "civilian_truck_ssied",
+    "ground_turret_mg", "ground_turret_mortar", "ground_turret_rocket",
+    "ground_turret_sniper", "ground_turret_antiarmor", "ground_turret_ssied",
+    "ground_turret_dronegrenade", "ground_turret_cm_airstrike", "ground_turret_cm_transport",
+    "ground_turret_cm_antiarmor", "ground_turret_cm_airtransport",
+}
+
+function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, announce, disguised, sprint, focus, faction)
     local api = {}
     local gaia = Spring.GetGaiaTeamID()
     local ally = Spring.GetTeamAllyTeamID(gaia)
@@ -27,6 +41,43 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
     local finishIncident, line
     local fps = Game.gameSpeed or 30
     local min, abs = math.min, math.abs
+
+    local military = {}
+    for _, name in ipairs(borderMilitary) do
+        local def = UnitDefNames[name]
+        if def then military[def.id] = true end
+    end
+    local getNearby, getDef = Spring.GetUnitsInCylinder, Spring.GetUnitDefID
+    local getOwner, getLos = Spring.GetUnitTeam, Spring.GetUnitLosState
+    local getPosition, cloaked = Spring.GetUnitPosition, Spring.GetUnitIsCloaked
+    local transporter, dead = Spring.GetUnitTransporter, Spring.GetUnitIsDead
+
+    local function hostile(id)
+        if not military[getDef(id)] then return false end
+        local team = getOwner(id)
+        if not team or team == gaia or dead(id) or transporter(id) or cloaked(id)
+            or faction(team) ~= "antagon" then return false end
+        local los = getLos(id, ally)
+        return los and los.los
+    end
+
+    local function nearestThreat(x,z)
+        local nearby = getNearby(x,z,range)
+        local target, best = nil, range * range
+        for i = 1, #nearby do
+            local id = nearby[i]
+            if hostile(id) then
+                local tx,_,tz = getPosition(id)
+                if tx then
+                    local d = (tx-x)^2 + (tz-z)^2
+                    if d < best or (d == best and (not target or id < target)) then
+                        target, best = id, d
+                    end
+                end
+            end
+        end
+        return target
+    end
 
     local function prepareWeapon(id)
         local original = Spring.GetUnitWeaponState(id, 1, "avoidFlags")
@@ -156,6 +207,14 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
     end
 
     function api.CanEngage(id,attacker)
+        -- The evacuation damage filter also gates military hits.
+        if faction and attacker then
+            for _, guard in pairs(guards) do
+                if guard.id == attacker and guard.threat then
+                    return guard.threat == id and hostile(id)
+                end
+            end
+        end
         if line and (line.Owns(id) or (line.guard and line.guard.id==attacker)) then
             return line.CanEngage(id,attacker)
         end
@@ -482,7 +541,24 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
                 if guard then gx,_,gz=Spring.GetUnitPosition(guard.id) end
                 local ready=gx and guard.ex==ex and guard.ez==ez
                     and (gx-guard.x)^2+(gz-guard.z)^2<=guardProfile.arrivalRadius^2
-                if group then
+                local threat = gx and faction and nearestThreat(gx,gz)
+                if guard and (guard.threat or threat) then
+                    if threat and not guard.threat then
+                        -- Cancel conflicting orders and restore the normal friendly-fire cone.
+                        if line and line.edge == index then line.Cancel() end
+                        if incident and incident.edge == index then finishIncident(frame) end
+                        for id, state in pairs(challenges) do
+                            if state.guard == guard then challenges[id] = nil end
+                        end
+                        restoreWeapon(guard)
+                    elseif not threat then
+                        guard.originalAvoidFlags = prepareWeapon(guard.id)
+                    end
+                    guard.threat = threat
+                end
+                if threat then
+                    target = threat
+                elseif group then
                     for _,p in ipairs(group) do
                         local d=ready and ((p.x-gx)^2+(p.z-gz)^2)
                         local los=d and d<=range*range and Spring.GetUnitLosState(p.id,ally)
@@ -510,7 +586,7 @@ function M.New(Spring, Game, UnitDefs, UnitDefNames, CMD, getExit, isProtected, 
                         end
                     end
                 end
-                if guard and group and focus and not (line and line.edge==index) then
+                if guard and not threat and group and focus and not (line and line.edge==index) then
                     local subject=target
                     if not subject and incident and incident.edge==index then subject=incident.runner end
                     if not subject then

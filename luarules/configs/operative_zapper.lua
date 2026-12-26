@@ -25,7 +25,7 @@ registerNames(machines,{
 
 return {
     command=CMD_OPERATIVE_ZAPPER, contact="MosaicZapperContact",
-    range=180, reloadSeconds=20, stunSeconds=3,
+    range=180, reloadSeconds=60, stunSeconds=3,
     readyParam="zapper_ready_frame", deathParam="zapper_death_frame",
     operatives=operatives, machines=machines,
 }
