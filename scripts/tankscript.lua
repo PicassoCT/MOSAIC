@@ -24,6 +24,8 @@ function delayedResetFirestate()
 end
 
 function script.HitByWeapon(x, z, weaponDefID, damage) 
+    -- Checkpoint tanks use explicit targets, even under fire.
+    if GG.RefugeeExitGuards and GG.RefugeeExitGuards.IsGuard(unitID) then return damage end
     StartThread(delayedResetFirestate)
     setFireState(unitID, "fireatwill")
 return damage

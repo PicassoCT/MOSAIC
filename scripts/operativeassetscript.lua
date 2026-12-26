@@ -1127,6 +1127,8 @@ end
 function spawnDecoyCivilian()
     -- spawnDecoyCivilian
     Sleep(10)
+    if (GG.DefusersActive and GG.DefusersActive[unitID])
+        or (GG.RaidersActive and GG.RaidersActive[unitID]) then return end
     if swimming and swimming.CloakBlocked() then return end
     if hasHumanShield() then return end
     if ownsCivilianDisguise(unitID, civilianID) then
@@ -1171,7 +1173,8 @@ end
 
 function setWantCloak(boolWantCloak)
     if swimming and swimming.CloakBlocked() then boolWantCloak = false end
-    if GG.RaidersActive and GG.RaidersActive[unitID] then boolWantCloak = false end
+    if (GG.RaidersActive and GG.RaidersActive[unitID])
+        or (GG.DefusersActive and GG.DefusersActive[unitID]) then boolWantCloak = false end
     if hasHumanShield() then boolWantCloak = false end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then boolWantCloak = false end
     if boolWantCloak == true then
@@ -1183,7 +1186,8 @@ end
 
 function transitionToCloaked()
     if swimming and swimming.CloakBlocked() then return transitionToUncloaked() end
-    if GG.RaidersActive and GG.RaidersActive[unitID] then return transitionToUncloaked() end
+    if (GG.RaidersActive and GG.RaidersActive[unitID])
+        or (GG.DefusersActive and GG.DefusersActive[unitID]) then return transitionToUncloaked() end
     if GG.HumanShield and GG.HumanShield.IsHostage(unitID) then return "cloaked" end
     if hasHumanShield() then return transitionToUncloaked() end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then return transitionToUncloaked() end
@@ -1196,7 +1200,8 @@ function transitionToCloaked()
 end
 
 function OperativesDiscovered()
-    if GG.RaidersActive and GG.RaidersActive[unitID] then return true end
+    if (GG.RaidersActive and GG.RaidersActive[unitID])
+        or (GG.DefusersActive and GG.DefusersActive[unitID]) then return true end
     if hasHumanShield() then return true end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then return true end
     if GG.PoliceExposureUntil and (GG.PoliceExposureUntil[unitID] or 0) > Spring.GetGameFrame() then
@@ -1453,7 +1458,19 @@ function visibleAfterWeaponsFireTimer()
     boolFireForcedVisible = false
 end
 
+local spGetUnitWeaponVectors = Spring.GetUnitWeaponVectors
+local spSpawnCEG = Spring.SpawnCEG
+
+local function firearmDischarge(weaponID, effect)
+    if GG.WarheadDefusal then GG.WarheadDefusal.Interrupt(unitID) end
+    -- The exported flash pieces have their own rotated local axes. Use the
+    -- cannon's actual emission position and aim direction for the directional CEG.
+    local x, y, z, dx, dy, dz = spGetUnitWeaponVectors(unitID, weaponID)
+    if x and dx then spSpawnCEG(effect, x, y, z, dx, dy, dz) end
+end
+
 function pistolFireFunction(weaponID)
+    firearmDischarge(weaponID, "pistolmuzzle")
     StartThread(visibleAfterWeaponsFireTimer)
     boolAiming = false
     if boolCloaked == true then
@@ -1462,19 +1479,16 @@ function pistolFireFunction(weaponID)
         Spring.PlaySoundFile("sounds/weapons/pistol/operativepistol"..math.random(1,2)..".ogg", 1.0)
     end
     spawnCegAtPiece(unitID, Pistol, "pistol_casing")
-    EmitSfx(MuzzleFlashPistol, PistolMuzzleFlash)
     return true
 end
 
 function gunFireFunction(weaponID)
+    firearmDischarge(weaponID, "gunmuzzle")
     StartThread(visibleAfterWeaponsFireTimer)
     boolAiming = false
-    EmitSfx(MuzzleFlashGun, GunMuzzleFlash)
     return true
 end
 
-GunMuzzleFlash = 1024
-PistolMuzzleFlash = 1025
 MuzzleFlashSniperRifle = piece ("MuzzleFlashSniperRifle")
 MuzzleFlashGun = piece ("MuzzleFlashGun")
 MuzzleFlashPistol = piece ("MuzzleFlashPistol")
@@ -1492,11 +1506,11 @@ function sniperFireLaserFunction(weaponID)
 end
 
 function sniperFireFunction(weaponID)
+    firearmDischarge(weaponID, "gunmuzzle")
     StartThread(visibleAfterWeaponsFireTimer)
     boolAiming = false
     Spring.PlaySoundFile("sounds/weapons/sniper/sniperEject.wav", 0.8)
     spawnCegAtPiece(unitID, Gun, "gun_casing")
-    EmitSfx(MuzzleFlashSniperRifle, GunMuzzleFlash)
     return true
 end
 
@@ -1571,7 +1585,8 @@ end
 
 
 lastShownWeapon = Pistol
-gunMaxRange = WeaponDefNames["submachingegun"].range
+local pistolRange = WeaponDefNames["pistol"].range
+local gunMaxRange = WeaponDefNames["submachingegun"].range
 function script.AimWeapon(weaponID, heading, pitch)
     if swimming and swimming.Active() then return false end
     if hasHumanShield() then return false end
@@ -1613,9 +1628,9 @@ function script.AimWeapon(weaponID, heading, pitch)
         end
     end
 
-    -- if distance to target is smaller then 500 switch to pistol
+    -- Switch to the longer weapons at the actual pistol range.
 
-    if dist < 250 then
+    if dist < pistolRange then
         lastShownWeapon = Pistol
 		showFireArm()
         boolPistol = true

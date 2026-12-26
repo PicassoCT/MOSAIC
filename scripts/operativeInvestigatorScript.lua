@@ -1206,6 +1206,8 @@ end
 function spawnDecoyCivilian()
 --spawnDecoyCivilian
 		Sleep(10)	
+    if (GG.DefusersActive and GG.DefusersActive[unitID])
+        or (GG.RaidersActive and GG.RaidersActive[unitID]) then return end
     if swimming and swimming.CloakBlocked() then return end
 		if ownsCivilianDisguise(unitID, civilianID) then return end
 
@@ -1241,7 +1243,8 @@ end
 
 function setWantCloak(boolWantCloak)
     if swimming and swimming.CloakBlocked() then boolWantCloak = false end
-    if GG.RaidersActive and GG.RaidersActive[unitID] then boolWantCloak = false end
+    if (GG.RaidersActive and GG.RaidersActive[unitID])
+        or (GG.DefusersActive and GG.DefusersActive[unitID]) then boolWantCloak = false end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then boolWantCloak = false end
 	if boolWantCloak == true then
 		Spring.UnitScript.SetUnitValue(COB.WANT_CLOAK, 1)
@@ -1252,7 +1255,8 @@ end
 
 function transitionToCloaked()
     if swimming and swimming.CloakBlocked() then return transitionToUncloaked() end
-    if GG.RaidersActive and GG.RaidersActive[unitID] then return transitionToUncloaked() end
+    if (GG.RaidersActive and GG.RaidersActive[unitID])
+        or (GG.DefusersActive and GG.DefusersActive[unitID]) then return transitionToUncloaked() end
     if GG.HumanShield and GG.HumanShield.IsHostage(unitID) then return "cloaked" end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then return transitionToUncloaked() end
 	setWantCloak(true)
@@ -1263,7 +1267,8 @@ function transitionToCloaked()
 end
 
 function OperativesDiscovered()
-    if GG.RaidersActive and GG.RaidersActive[unitID] then return true end
+    if (GG.RaidersActive and GG.RaidersActive[unitID])
+        or (GG.DefusersActive and GG.DefusersActive[unitID]) then return true end
     if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then return true end
 	if  GG.OperativesDiscovered == nil then
 	 return false 
@@ -1469,6 +1474,9 @@ end
 PistolMuzzleFlash = 1024
 
 function pistolFireFunction(weaponID, heading, pitch)
+    if GG.WarheadDefusal then GG.WarheadDefusal.Interrupt(unitID) end
+    local raid = GG.RaidersActive and GG.RaidersActive[unitID]
+    if raid then raid.interrupt("fired_back") end
     StartThread(visibleAfterWeaponsFireTimer)
     boolAiming = false
     -- The stun dart's weapon definition owns its positional electrical audio.

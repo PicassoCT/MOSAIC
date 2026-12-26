@@ -4,8 +4,8 @@ function widget:GetInfo()
 end
 
 local labels = {violence='Police incident', cybercrime='Cybercrime reported',
-    bomber='Bomber charging',
-    swimming='Figure entered water to swim',
+    bomber='Bomber charging', close_combat='Close combat',
+    defusal='Warhead defusal attempted', swimming='Figure entered water to swim',
     hostage='Hostage taken', hostage_death='Hostage killed', enemy='Enemy sighting'}
 local contacts = {}
 local history, team, ally, sequence = {}, nil, nil, 0

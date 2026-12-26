@@ -116,23 +116,18 @@ function accountForBuiltLauncherSteps()
     end
 end
 
-function isNotDamaged(id)
- return GG.WarHeadState and GG.WarHeadState[id] == "dormant"
-end
-
+local spAreTeamsAllied = Spring.AreTeamsAllied
 function payloadCheck(id)
-    if spGetUnitRulesParam(id, "standoff_mounted") == 1 then return false end
-    defID = spGetUnitDefID(id)   
-    if payLoadTypes[defID] or payLoadTypes[defID] then
-        if isNotDamaged(id) then
-            GG.Launchers[teamID][unitID].payload = defID
-            spSetUnitRulesParam(unitID, "launcher_payload_loaded", 1, allied)
-            echo("Payload recieved")
-            Spring.DestroyUnit(id, true, false)
-            return true
-        end
-    end
-    return false
+    local defID = spGetUnitDefID(id)
+    if not payLoadTypes[defID] or not GG.WarHeadState or GG.WarHeadState[id] ~= "dormant"
+        or spGetUnitRulesParam(id, "standoff_mounted") == 1 then return false end
+    local owner = spGetUnitTeam(id)
+    if not owner or (owner ~= teamID and not spAreTeamsAllied(owner, teamID)) then return false end
+    GG.Launchers[teamID][unitID].payload = defID
+    spSetUnitRulesParam(unitID, "launcher_payload_loaded", 1, allied)
+    echo("Payload received")
+    Spring.DestroyUnit(id, true, false)
+    return true
 end
 
 function detectArrivingPayload()

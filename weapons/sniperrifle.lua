@@ -10,6 +10,8 @@ local weaponDef = {
 	soundStart = "sounds/weapons/sniper/sniperFire.ogg",
 	soundHit= "sounds/weapons/sniper/sniperHit.wav",
 	noSelfDamage = true,
+	-- Apply a bullet hit directly, without a second blast-radius test on the hit piece.
+	impactOnly = true,
 	areaOfEffect = 1,
 	--physics
 	startVelocity  = 2400,

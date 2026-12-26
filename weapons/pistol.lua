@@ -16,6 +16,8 @@ local weaponDef = {
     --physics
     weaponVelocity = 850,
     noSelfDamage = true,
+    -- Apply a bullet hit directly, without a second blast-radius test on the hit piece.
+    impactOnly = true,
     reloadtime = 3,
     range = 200,
     sprayAngle = 300,

@@ -4,12 +4,15 @@ include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 
 TablesOfPiecesGroups = {}
-local defuseCapableUnitTypes = getDefusalCapableTypeTable(UnitDefs)
 local GameConfig = getGameConfig()
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitHealth = Spring.GetUnitHealth
 local publicRevealProgress = 0.8
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetUnitTransporter = Spring.GetUnitTransporter
+local spGetUnitPieceMap = Spring.GetUnitPieceMap
+local spUnitAttach = Spring.UnitAttach
 
 local TruckTypeTable = getCultureUnitModelTypes(GameConfig.game.culture, "truck", UnitDefs)
 local LoadableTruckTypeTable = getLoadAbleTruckTypes(UnitDefs, GameConfig.game.culture)
@@ -31,7 +34,8 @@ BaseRotor = piece"BaseRotor1"
     end
 end
 
-function moveAItoLauncher()	
+function moveAItoLauncher()
+    if not waitTillComplete(unitID) then return end
 	goal = unitID
 	truckID  = createUnitAtUnit(myTeamID, randDict(TruckTypeTable) , unitID)
 	while true do
@@ -307,31 +311,11 @@ function displayProgressBar(timeInMs)
         showT(TablesOfPiecesGroups["ProgressBars"], 1, math.max(1,progressBarIndex))
 end
 
-function getOperatorsNearby(unitID)
-	Allies = {}
-	Enemies = {}
-	foreach(getAllNearUnit(unitID, GameConfig.military.warheads.defusalStartRange),
-				   function(id)			
-					   defID = spGetUnitDefID(id)
-					   pTeamID = spGetUnitTeam(id) 
-					   if defuseCapableUnitTypes[defID] and (not GG.EyeForAnEye
-                           or GG.EyeForAnEye.CanDefuse(unitID, id)) then
-						  if pTeamID == myTeamID or (Spring.GetUnitRulesParam(unitID, "standoff_mounted") == 1
-                              and Spring.AreTeamsAllied(pTeamID, myTeamID)) then
-						  	Allies[#Allies+1] = id
-						  else
-							Enemies[#Enemies+1] = id
-						  end
-					   end						
-					end						
-					)
-
-	return Allies, Enemies
-end
-
-
 openDistance = 500
+local SIG_OPEN = 1
 function openWarHeadDefusalRepair()
+    Signal(SIG_OPEN)
+    SetSignalMask(SIG_OPEN)
 	for i=2, #TablesOfPiecesGroups["WarHead"] do
 		Move(TablesOfPiecesGroups["WarHead"][i], y_axis, openDistance, 500)
 	end
@@ -340,6 +324,7 @@ function openWarHeadDefusalRepair()
 end
 
 function closeWarhead()
+    Signal(SIG_OPEN)
 	Hide(RepairDefuseRod)
 	resetT(TablesOfPiecesGroups["WarHead"], 500)	
 end
@@ -381,156 +366,73 @@ end
 function showDamagedIcon()
 	hideAllLogos()
 	Show(BaseRotor)	
-	openWarHeadDefusalRepair()
+    StartThread(openWarHeadDefusalRepair)
 	showT(TablesOfPiecesGroups["DamagedRotor"])
 	spinT(TablesOfPiecesGroups["DamagedRotor"],y_axis, 25, 5, 25)
 end
 
 
-defuseStatesMachine = {
-    dormant =   function(oldState, frame, persPack)
-                    nextState = "dormant"
-
-					Allies, Enemies = getOperatorsNearby(unitID)
-
-					-- if both sides are nearby do nothing
-					if #Allies > 0 and #Enemies > 0 then
-						return "dormant", persPack
-					end
-
-
-					if #Enemies > 0 then
-						StartThread(showDefusalIcon)
-						return "defuse_in_progress", persPack
-					end
-	
-					if #Allies > 0 and persPack.defuseTimeMs < GameConfig.military.warheads.defusalTimeMs then
-						StartThread(showRepairIcon)
-						return "repair_in_progress", persPack
-					end
-
-					if persPack.defuseTimeMs < GameConfig.military.warheads.defusalTimeMs then
-
-						StartThread(showDamagedIcon)
-						return "kaputt", persPack
-					end					
-							
-					return nextState, persPack
-					end,
-					
-    defuse_in_progress= function(oldState, frame, persPack)
-						nextState = "defuse_in_progress"
-
-						Allies, Enemies = getOperatorsNearby(unitID)
-						if #Allies > 0 and #Enemies > 0 then
-							return "dormant", persPack
-						end
-						
-						if #Allies > 0 then
-							StartThread(showRepairIcon)
-							return "repair_in_progress", persPack
-						end
-
-						if #Enemies == 0 then
-							StartThread(showDamagedIcon)
-							return "kaputt", persPack
-						end
-					
-                      	persPack.defuseTimeMs = persPack.defuseTimeMs - 100
-						
-						displayProgressBar( persPack.defuseTimeMs)
-						if  not persPack.soundStart and persPack.defuseTimeMs < 12000  then
-							persPack.soundStart = true
-					        StartThread(PlaySoundByUnitDefID, unitDefID, "sounds/icons/warhead_defusal"..math.random(1,2)..".ogg", 1,  25000, 2)
-						end
-
-						if persPack.defuseTimeMs <= 0 then --"defused"
-							-- Resolve the public doctrine before destruction reaches UnitDestroyed.
-                            if GG.EyeForAnEye then GG.EyeForAnEye.Defused(unitID, Enemies[1]) end
-                            -- show Graph
-							 registerBombLocationAndProducer(unitID)
-							-- Reward Defuser Team
-							GG.Bank:TransferToTeam(GameConfig.military.payloads.defusedRewardMoney, Spring.GetUnitTeam(Enemies[1]), Enemies[1], {r=255,g=255,b=255})
-							--DestroyUnit
-							Spring.DestroyUnit(unitID, false, true)
-						end
-
-							return nextState, persPack
-						end,
-	repair_in_progress= function(oldState, frame, persPack)
-			nextState = "repair_in_progress"
-
-			Allies, Enemies = getOperatorsNearby(unitID)
-			if #Allies == 0 or #Allies > 0 and #Enemies > 0 then
-				StartThread(showDamagedIcon)
-				return "kaputt", persPack
-			end
-							
-	
-			persPack.defuseTimeMs = persPack.defuseTimeMs + 100
-			displayProgressBar(persPack.defuseTimeMs)
-			
-			if persPack.defuseTimeMs > GameConfig.military.warheads.defusalTimeMs then
-				StartThread(showDormantIcon)
-				return "dormant", persPack
-			end
-			 
-		
-        return nextState, persPack
-    end,
-
-    kaputt = function(oldState, frame, persPack)
-    	nextState = "kaputt"
-		Allies, Enemies = getOperatorsNearby(unitID)
-		if  #Allies > 0 and #Enemies > 0 then
-			return "kaputt", persPack
-		end
-
-		if  #Allies > 0  then
-			StartThread(showRepairIcon)
-			return "repair_in_progress", persPack
-		end
-
-		if  #Enemies > 0  then
-			StartThread(showDefusalIcon)
-			return "defuse_in_progress", persPack
-		end
-
-    	return nextState, persPack
-    end
-  
+local indicators = {
+    dormant = showDormantIcon,
+    kaputt = showDamagedIcon,
+    repair_in_progress = showRepairIcon,
+    defuse_in_progress = showDefusalIcon,
 }
 
+-- The synced service owns worker lifetimes even when a loaded payload is
+-- destroyed without script.Killed. The script owns presentation and rewards.
+function updateDefusal(pack)
+    local full = GameConfig.military.warheads.defusalTimeMs
+    local nearby = getAllNearUnit(unitID, GameConfig.military.warheads.defusalStartRange)
+    local state, remaining, actor = GG.WarheadDefusal.Update(unitID, myTeamID, nearby, full)
+    if state == "defused" then
+        -- Resolve a mounted standoff before destruction reaches UnitDestroyed.
+        if GG.EyeForAnEye then GG.EyeForAnEye.Defused(unitID, actor) end
+        registerBombLocationAndProducer(unitID)
+        GG.Bank:TransferToTeam(GameConfig.military.payloads.defusedRewardMoney,
+            spGetUnitTeam(actor), actor, {r=255,g=255,b=255})
+        Spring.DestroyUnit(unitID, false, true)
+        return true
+    end
+
+    local indicator = state
+    if state == "contested" then indicator = remaining < full and "kaputt" or "dormant" end
+    if pack.indicator ~= indicator then
+        pack.indicator = indicator
+        StartThread(indicators[indicator])
+    end
+    if remaining ~= pack.remaining and remaining < full then displayProgressBar(remaining) end
+    pack.remaining = remaining
+    if remaining == full then pack.soundStart = false end
+    if state == "defuse_in_progress" and not pack.soundStart and remaining < 12000 then
+        pack.soundStart = true
+        StartThread(PlaySoundByUnitDefID, unitDefID, "sounds/icons/warhead_defusal"..math.random(1,2)..".ogg",
+            1, 25000, 2)
+    end
+end
 
 function defuseStateMachine()
-	if not GG.WarHeadState then GG.WarHeadState = {} end
-    myTeamID = Spring.GetUnitTeam(unitID)
-    currentState = "dormant"
     StartThread(showDormantIcon)
-    persPack={defuseTimeMs = GameConfig.military.warheads.defusalTimeMs}
+    -- An unfinished payload cannot be disarmed, loaded or mounted.
+    if not waitTillComplete(unitID) then return end
+    local pack = {indicator = "dormant"}
     while true do
-     newState, persPack = defuseStatesMachine[currentState](currentState, Spring.GetGameFrame(), persPack)
-     GG.WarHeadState[unitID] = newState
-     -- if currentState ~= newState then	  echo("defuseStatesMachine in "..currentState) end
-	  currentState = newState
-	 -- echo("defuseStatesMachine alive: with "..currentState)
-	  Sleep(100)
-        if Spring.GetUnitRulesParam(unitID, "standoff_mounted") ~= 1
-            and not Spring.GetUnitTransporter(unitID) then
-      	 --detect transports nearby and autoload
-      	 boolLoaded = false
-      	 foreach(getAllNearUnit(unitID, 75),
-      	 			function(id)
-      	 				if boolLoaded ==true then return end
-      	 				if spGetUnitTeam(id) == myTeamID and LoadableTruckTypeTable[spGetUnitDefID(id)] then
-  	 					    pieceMap = Spring.GetUnitPieceMap(id)
-       						assert(pieceMap["attachPoint"], "Truck Type has not attachPoint "..getUnitName(id))
-       						Spring.UnitAttach(id, unitID, pieceMap["attachPoint"])
-							boolLoaded= true
-      	 				end
-      	 			end
-      	 		)
-     	end
+        myTeamID = spGetUnitTeam(unitID)
+        if updateDefusal(pack) then return end
+        Sleep(100)
+        -- Damaged cargo can still be evacuated for repair.
+        if spGetUnitRulesParam(unitID, "standoff_mounted") ~= 1 and not spGetUnitTransporter(unitID) then
+            local trucks = getAllNearUnit(unitID, 75, spGetUnitTeam(unitID))
+            for i = 1, #trucks do
+                local id = trucks[i]
+                if LoadableTruckTypeTable[spGetUnitDefID(id)] then
+                    local pieceMap = spGetUnitPieceMap(id)
+                    assert(pieceMap.attachPoint, "Truck has no attachPoint "..getUnitName(id))
+                    spUnitAttach(id, unitID, pieceMap.attachPoint)
+                    break
+                end
+            end
+        end
     end
 end
 

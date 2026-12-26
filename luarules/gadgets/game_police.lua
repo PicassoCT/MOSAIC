@@ -290,7 +290,7 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
         revealSafehouses(id,spGetGameFrame())
     end
     if not attackerTeam or attackerTeam==gaia or damage<=0 or paralyzer then return end
-    -- Silent stabbing remains outside the gunfire/report mechanism.
+    -- The arena reports the start of a fight once. Melee hits do not dispatch police.
     if weaponID==WeaponDefNames.closecombat.id then return end
     if civilians[defID] or trucks[defID] or houses[defID] or policeTypes[defID] then
         report(id,attacker)
@@ -308,6 +308,19 @@ function gadget:Initialize()
     end
     GG.ReportBomberCharge = function(id)
         report(id,id,"bomber")
+        scanner.Flush()
+    end
+    GG.ReportDefusal = function(payload)
+        local p = position(payload)
+        if not p then return end
+        scanner.Flush()
+        scanner.Report("defusal", p)
+        scanner.Flush()
+    end
+    GG.ReportCloseCombat = function(x, y, z)
+        -- Report the arena once, without starting a pursuit or tracking either fighter.
+        scanner.Flush()
+        scanner.Report("close_combat", {x=x, y=y, z=z})
         scanner.Flush()
     end
     GG.ReportSwimming = function(id)
@@ -424,6 +437,8 @@ function gadget:Shutdown()
     if waterSearch then waterSearch.Shutdown() end
     if GG.PoliceSpinners==waterSearch then GG.PoliceSpinners=nil end
     GG.ReportBomberCharge = nil
+    GG.ReportDefusal = nil
+    GG.ReportCloseCombat = nil
     GG.ReportSwimming = nil
     if carChase then carChase.Shutdown() end
     if patrols then patrols.Shutdown() end

@@ -2251,6 +2251,10 @@ function startCookingOff()
     SetUnitValue(COB.CLOAKED, 0)    
 end
 
+function script.FireWeapon(weaponID)
+    if GG.WarheadDefusal then GG.WarheadDefusal.Interrupt(unitID) end
+end
+
 function script.AimWeapon(weaponID, heading, pitch)
     if boolDying then return false end
     if bodyConfig.boolInfluenced then return false end

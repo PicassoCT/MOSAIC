@@ -18,18 +18,19 @@ if (gadgetHandler:IsSyncedCode()) then
     local raidExposure = VFS.Include("luarules/gadgets/include/raid_exposure.lua")(Spring, GG)
 
     local swimmingPolicy = VFS.Include("scripts/lib_operative_swimming.lua")
+    local defusalExposure = VFS.Include("luarules/gadgets/include/raid_exposure.lua")(Spring, GG, true)
     local swimmingDefs = {}
     for defID, def in pairs(UnitDefs) do
         if swimmingPolicy.names[def.name] then swimmingDefs[defID] = true end
     end
 
     function gadget:AllowUnitCloak(id)
-        return not GG.RaidersActive[id] and not (swimmingDefs[Spring.GetUnitDefID(id)] and swimmingPolicy.CloakBlocked(id))
+        return not GG.RaidersActive[id] and not (GG.DefusersActive and GG.DefusersActive[id]) and not (swimmingDefs[Spring.GetUnitDefID(id)] and swimmingPolicy.CloakBlocked(id))
     end
 
     function gadget:AllowCommand(id, defID, teamID, command, params)
         return not (command == CMD.CLOAK and params[1] ~= 0 and
-            (GG.RaidersActive[id] or (swimmingDefs[defID] and swimmingPolicy.CloakBlocked(id))))
+            (GG.RaidersActive[id] or (GG.DefusersActive and GG.DefusersActive[id]) or (swimmingDefs[defID] and swimmingPolicy.CloakBlocked(id))))
     end
 
     if not GG.AerosolAffectedCivilians then GG.AerosolAffectedCivilians = {} end
@@ -49,6 +50,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local turnCoatFactoryType = getTurnCoatFactoryType(UnitDefs)
 
     local spGetGameFrame = Spring.GetGameFrame
+    local spGetUnitCurrentCommand = Spring.GetUnitCurrentCommand
     local spGetUnitIsDead = Spring.GetUnitIsDead
     local spGetUnitDefID = Spring.GetUnitDefID
     local spGetUnitTeam = Spring.GetUnitTeam
@@ -118,6 +120,8 @@ if (gadgetHandler:IsSyncedCode()) then
 
     function gadget:Initialize()
         conditionalEcho(boolDebugProjectile,GetInfo().name .. " Initialization started")
+        GG.WarheadDefusal = VFS.Include("luarules/gadgets/include/warhead_defusal.lua")(
+            Spring, GG, defusalExposure, getDefusalCapableTypeTable(UnitDefs), swimmingPolicy, isInterrogatingAttacker)
         if not GG.houseHasSafeHouseTable then
             GG.houseHasSafeHouseTable = {}
         end 
@@ -327,6 +331,17 @@ if (gadgetHandler:IsSyncedCode()) then
         spSetUnitRotation(arenaID, rx, ry, rz)
         GG.CloseCombatInvolved[DamagedUnitID] = arenaID
         GG.CloseCombatInvolved[AttackerID] = arenaID
+
+        -- Only a successfully created fight commits either participant.
+        local victimRaid = GG.RaidersActive and GG.RaidersActive[DamagedUnitID]
+        local attackerRaid = GG.RaidersActive and GG.RaidersActive[AttackerID]
+        if victimRaid then victimRaid.interrupt("close_combat") end
+        if attackerRaid then attackerRaid.interrupt("close_combat") end
+        if GG.WarheadDefusal then
+            GG.WarheadDefusal.Interrupt(DamagedUnitID)
+            GG.WarheadDefusal.Interrupt(AttackerID)
+        end
+        if GG.ReportCloseCombat then GG.ReportCloseCombat(px, py, pz) end
         
         env = Spring.UnitScript.GetScriptEnv(arenaID)        
         if env and env.addCloseCombatants then
@@ -406,10 +421,18 @@ if (gadgetHandler:IsSyncedCode()) then
                                         makeHouseVisible(persPack.civilianHouseID)
                                     end
 
-                                    --Stop Attacker form reintterogating the same building
-                                    if doesUnitExistAlive(persPack.attackerID) == true then
-                                       Command(persPack.attackerID, "stop")
-                                    end  
+                                    -- Drop a standing raid order, preserving a new combat order.
+                                    if doesUnitExistAlive(persPack.attackerID) then
+                                        if reason == "fired_back" or reason == "close_combat" then
+                                            local cmd, _, tag, target = spGetUnitCurrentCommand(persPack.attackerID)
+                                            if cmd == CMD.ATTACK and tag and (target == persPack.civilianHouseID
+                                                or target == persPack.raidedSafeHouseOrHouse_ID) then
+                                                spGiveOrderToUnit(persPack.attackerID, CMD.REMOVE, {tag}, 0)
+                                            end
+                                        else
+                                            Command(persPack.attackerID, "stop")
+                                        end
+                                    end
 
                                     if persPack.basePlateID then GG.myParent[persPack.basePlateID] = nil end
                                     if persPack.basePlateID and doesUnitExistAlive(persPack.basePlateID) then
@@ -449,9 +472,8 @@ if (gadgetHandler:IsSyncedCode()) then
         end
 
         if GG.InterrogationTable[raidedSafeHouseOrHouse_ID][attackerID] == false then
+            if GG.WarheadDefusal then GG.WarheadDefusal.Interrupt(attackerID) end
             GG.InterrogationTable[raidedSafeHouseOrHouse_ID][attackerID] = true
-            raidExposure.Begin(attackerID)
-            -- Stun
             local raidFunction = function(persPack)
             if persPack.boolRaidHasEnded then return true, persPack end
             boolDebugProjectile = true
@@ -654,7 +676,29 @@ if (gadgetHandler:IsSyncedCode()) then
             echo("Starting Raid Event Stream")
             -- The target, host and raider exist now. Bind the temporary
             -- pieces once created so their IDs cannot be reused by an old raid.
-            GG.EventStream:CreateEvent(function(eventID, frame, pack)
+            local raidPack = {
+                interrogatorID = attackerID,
+                raidedSafeHouseOrHouse_ID = raidedSafeHouseOrHouse_ID,
+                suspectDefID = unitDefID,
+                targetTeam = unitTeam,
+                attackerTeam = attackerTeam,
+                attackerID = attackerID,
+                houseTypeTable = houseTypeTable,
+                civilianHouseID = civilianHouseID,
+                boolRaidedEmptyHouse = boolRaidedEmptyHouse
+            }
+            local raidEventID
+            raidExposure.Begin(attackerID, function(reason)
+                if raidPack.boolRaidHasEnded then return end
+                if raidEventID then GG.EventStream:DeactivateEvent(raidEventID) end
+                local status = raidPack.IconID and GG.raidStatus[raidPack.IconID]
+                if status then
+                    status.state = raidStates.Aborted
+                    status.boolInterogationComplete = true
+                end
+                postRaidCleanup(raidPack, reason)
+            end)
+            raidEventID = GG.EventStream:CreateEvent(function(eventID, frame, pack)
                 local ok, done = pcall(raidFunction, pack)
                 if not ok then
                     spEcho("[Raid] callback failed: "..tostring(done))
@@ -668,17 +712,7 @@ if (gadgetHandler:IsSyncedCode()) then
                     pack.boundIcon = true
                 end
                 return frame + 31, pack
-            end, {
-                interrogatorID = attackerID,
-                raidedSafeHouseOrHouse_ID = raidedSafeHouseOrHouse_ID,
-                suspectDefID = unitDefID,
-                targetTeam = unitTeam,
-                attackerTeam = attackerTeam,
-                attackerID = attackerID,
-                houseTypeTable = houseTypeTable,
-                civilianHouseID = civilianHouseID,
-                boolRaidedEmptyHouse = boolRaidedEmptyHouse
-            }, spGetGameFrame() + 1, {attackerID, raidedSafeHouseOrHouse_ID, civilianHouseID},
+            end, raidPack, spGetGameFrame() + 1, {attackerID, raidedSafeHouseOrHouse_ID, civilianHouseID},
             function(pack, deadID)
                 local reason = "target_or_host_destroyed"
                 if deadID == pack.attackerID then reason = "raider_destroyed"
@@ -986,6 +1020,8 @@ if (gadgetHandler:IsSyncedCode()) then
 
         attackerID = attackerID or spGetUnitLastAttacker(unitID)
         if not attackerID or attackerID == unitID or not houseTypeTable[unitDefID] then return damage end
+        -- A raid projectile can still be in flight when a fight starts.
+        if GG.CloseCombatInvolved and GG.CloseCombatInvolved[attackerID] then return damage end
 
         local houseID = unitID
         local occupant = GG.houseHasSafeHouseTable[houseID]
@@ -1083,8 +1119,10 @@ if (gadgetHandler:IsSyncedCode()) then
             conditionalEcho(boolDebugProjectile,"UnitDamaged called with weapon"..WeaponDef[weaponDefID].name)
         end
 
-        --If Interrogator abort running interrogation 
-        if isInterrogatingAttacker(unitID) and not (GG.InterrogationTable[attackerID] and GG.InterrogationTable[attackerID][unitID]) then
+        -- Only interrogations break on incoming damage. Raiders still need
+        -- weapon dispatch below, particularly when attacked in close combat.
+        if not (GG.RaidersActive and GG.RaidersActive[unitID]) and isInterrogatingAttacker(unitID)
+            and not (GG.InterrogationTable[attackerID] and GG.InterrogationTable[attackerID][unitID]) then
             RaidExternalAbort[unitID] = true
             return damage
         end
@@ -1145,6 +1183,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local shotBirdSwarms = GG.ShotBirdSwarms
 
     function gadget:UnitDestroyed(unitID, unitDefID)
+        if GG.WarheadDefusal then GG.WarheadDefusal.Remove(unitID) end
         RaidExternalAbort[unitID] = nil
         filterUnitDamageEvents[unitID] = nil
         local arena = GG.CloseCombatInvolved[unitID]

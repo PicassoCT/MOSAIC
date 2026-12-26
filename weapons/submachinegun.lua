@@ -12,6 +12,8 @@ local weaponDef = {
     areaOfEffect = 8,
     explosionGenerator = "custom:gunimpact",
     noSelfDamage = true,
+    -- Apply a bullet hit directly, without a second blast-radius test on the hit piece.
+    impactOnly = true,
     cegTag = "gunprojectile",
 --[[    texture1 = "gunshot",--]]
     avoidFriendly= true,
