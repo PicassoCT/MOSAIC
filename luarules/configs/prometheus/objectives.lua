@@ -6,6 +6,9 @@ return {
     airspaceFrames = 4*60*30,
     transport = 'truck_western0',
     payload = 'physicspayload',
+    -- Two 1,600-damage Javelins can defeat a 1,800 HP battery. Unlike
+    -- cruise missiles these aren't in the Helion interception set.
+    counterHelion = {aircraft='air_copter_antiarmor', limit=2, memory=4*60*30, approach=420},
     infrastructure = {warheadfactory=true, launcher=true},
     productionValues = {
         antagonsafehouse=12, protagonsafehouse=12, propagandaserver=14,

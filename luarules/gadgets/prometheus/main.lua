@@ -39,6 +39,13 @@ if not gadgetHandler:IsSyncedCode() then
         if gadget.zapperPolicy then
             gadgetHandler:AddSyncAction(gadget.zapperPolicy.contact,function() contact=true end)
         end
+        -- The trail renderer and AI independently check their own ally LOS.
+        -- Do not consume the event or forward a hidden unit handle.
+        gadgetHandler:AddSyncAction("helion_beam",function(_,_,x,y,z,tx,ty,tz,owner)
+            for _,team in pairs(teams) do
+                if team.HelionBeam then team.HelionBeam(x,y,z,tx,ty,tz,owner) end
+            end
+        end)
         gadgetHandler:AddChatAction("prometheus",function()
             debug=not debug
             Spring.Echo("Prometheus diagnostics",debug and "on" or "off")
@@ -85,6 +92,7 @@ if not gadgetHandler:IsSyncedCode() then
         deadTeams[id]=true
     end
     function gadget:Shutdown()
+        gadgetHandler:RemoveSyncAction("helion_beam")
         if gadget.zapperPolicy then gadgetHandler:RemoveSyncAction(gadget.zapperPolicy.contact) end
         for _,team in pairs(teams) do team.Shutdown() end
         if gadgetHandler.RemoveChatAction then gadgetHandler:RemoveChatAction("prometheus") end

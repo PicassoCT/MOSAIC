@@ -14,6 +14,7 @@ function CreateTeam(teamID, allyTeamID, side)
         rescue.GameFrame(f)
         strategy.GameFrame(f)
     end
+    team.HelionBeam=strategy.HelionBeam
     team.UnitCreated=strategy.UnitCreated
     team.UnitFinished=strategy.UnitFinished
     team.UnitDestroyed=strategy.UnitDestroyed

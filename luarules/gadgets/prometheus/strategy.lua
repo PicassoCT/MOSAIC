@@ -98,6 +98,17 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if x then return {x=x,y=y,z=z} end
     end
     local function distance(a,b) return (a.x-b.x)^2+(a.z-b.z)^2 end
+    local counter=objectivePolicy.counterHelion
+    local battery,visibleBattery
+    local spIsPosInLos=Spring.IsPosInLos
+    if side=='antagon' then
+        function S.HelionBeam(x,y,z,tx,ty,tz,owner)
+            if owner and not Spring.AreTeamsAllied(teamID,owner)
+                and (spIsPosInLos(x,y,z,allyTeamID) or spIsPosInLos(tx,ty,tz,allyTeamID)) then
+                battery={x=x,y=y,z=z,expires=frame+counter.memory}
+            end
+        end
+    end
     local zapPolicy=gadget.zapperPolicy
     local zap=VFS.Include("luarules/gadgets/prometheus/zapper.lua")(zapPolicy,teamID,allyTeamID,gaia,distance,position)
     local function siteDistance(id,site)
@@ -205,6 +216,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function scan()
         healthyCombat=0
         zap.Begin()
+        visibleBattery=nil
         owned=Spring.GetTeamUnits(teamID) or {};table.sort(owned)
         ready,counts,ownedWalkers={},{},{}
         for _,id in ipairs(owned) do
@@ -343,6 +355,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         local target={id=id,pos=pos,value=hijacked and 12 or value,def=def,kind="enemy",hijacked=hijacked}
                         targets[#targets+1]=target
                         if enemy then zap.Observe(target) end
+                        if side=='antagon' and enemy and def.name==helionPolicy.name
+                            and (not visibleBattery or distance(home,pos)<distance(home,visibleBattery.pos)) then
+                            visibleBattery=target
+                        end
                     elseif neutral then
                         local defender=spGetUnitRulesParam(id,"objective_protagon")
                         local destroyed=spGetUnitRulesParam(id,"objective_destroyed")==1
@@ -361,6 +377,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     end
                 end
             end
+        end
+        if visibleBattery then
+            local p=visibleBattery.pos
+            battery={x=p.x,y=p.y,z=p.z,expires=frame+counter.memory}
+        elseif battery and (frame>=battery.expires or spIsPosInLos(battery.x,battery.y,battery.z,allyTeamID)) then
+            -- A fresh look at an empty site invalidates the lead. Never
+            -- query a remembered enemy ID after it drops out of sight.
+            battery=nil
         end
         table.sort(houses,function(a,b) return a.id<b.id end)
         local ownedSites={}
@@ -938,6 +962,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     -- when an older skirmish roster already fills its own cap.
                     choices[#choices+1]=name
                 end
+                -- Even in survival mode, leave room for a limited sortie.
+                -- Ordinary funding and real menus below protect launch reserves.
+                if battery and count(counter.aircraft)<counter.limit and combatCount<caps.combat then
+                    choices[#choices+1]=counter.aircraft
+                end
                 if not doctrine.surviving then
                     if combatCount<caps.combat and count("propagandaserver")>=1 then
                         for _,name in ipairs(counters[adaptation.mode]) do
@@ -1153,6 +1182,17 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             if busy(id) then send(id,CMD.STOP,{},job) end
         end
     end
+    local function counterBattery(u)
+        if visibleBattery then
+            return send(u.id,CMD.ATTACK,{visibleBattery.id},"attack Helion")
+        end
+        -- Fly within the drone's 640 sight range. Do not ground-fire into
+        -- fog or require a ground route across a river to reach the site.
+        local d=math.sqrt(distance(u.pos,battery))
+        local k=d>counter.approach and counter.approach/d or 0
+        return move(u.id,{x=battery.x+k*(u.pos.x-battery.x),
+            z=battery.z+k*(u.pos.z-battery.z)},"attack Helion search")
+    end
     local function tactics()
         local force={}
         local assignments={}
@@ -1202,6 +1242,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     sector=sector,surveyed=surveyedSectors,penalty=sectorPenalty},force)
             end
         end
+        local sortie=0
         local withdrawn,defending,attacking,covert,scouting=0,0,0,0,0
         for index,u in ipairs(fighters) do
             local id=u.id
@@ -1220,6 +1261,9 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     move(id,nearestHome(p),"retreat wounded unit")
                     if def.canCloak then send(id,CMD.CLOAK,{1},"retreat cloak") end
                     withdrawn=withdrawn+1
+                elseif battery and def.name==counter.aircraft and sortie<counter.limit and counterBattery(u) then
+                    sortie=sortie+1
+                    if visibleBattery then attacking=attacking+1 else scouting=scouting+1 end
                 elseif u.role then
                     deploy(u)
                     if u.role=="assault" then attacking=attacking+1 else defending=defending+1 end
@@ -1291,6 +1335,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
             end
         end
+        diagnostics.counterHelion=battery and ((visibleBattery and "engage" or "search").." aircraft="..sortie)
         diagnostics.tactics=("%s balance=%d available=%d offensive=%d holding=%d withdrawing=%d covert=%d scouting=%d"):format(
             doctrine.status,balance,#force,attacking,defending,withdrawn,covert,scouting)
     end
@@ -1383,6 +1428,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 .." queued_total="..diagnostics.queued.." rejected_total="..diagnostics.rejected.."; economy="..diagnostics.economy
                 .."; economy blocker="..(diagnostics.economyBlocker or "none")
                 .."; recon="..diagnostics.recon.."; tactics="..diagnostics.tactics
+                ..(diagnostics.counterHelion and "; Helion="..diagnostics.counterHelion or "")
                 .."; strategic="..launchProgram.status.." production_leads="..(diagnostics.productionLeads or 0)
                 .." revealed_leads="..(diagnostics.revealedLeads or 0)
                 .." servers="..count('propagandaserver').." assemblies="..count(assembly)
