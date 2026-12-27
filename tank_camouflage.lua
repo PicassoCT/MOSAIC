@@ -85,7 +85,25 @@ night = false; step(); assert(rules.tank_camo_count == 14)
 boolCloaked = false; step(); hideCloakAnimation()
 assert(rules.tank_camo_count == 0)
 SFX = {EXPLODE = 1, SMOKE = 2, FIRE = 4}; Explode = noop; createTankCorpse = noop
+Spring.GetUnitPosition = function(id) assert(id==unitID);return 20,3,44 end
+local blasts,fragments=0,{}
+SendToUnsynced=function(name,x,y,z)
+    assert(name=="tank_blast" and x==20 and y==3 and z==44)
+    blasts=blasts+1
+end
+groups.Body={pieces.Body1}
+Explode=function(id)
+    assert(not fragments[id] and shown[id], "duplicate or hidden mesh exploded")
+    fragments[id]=true
+end
 showCloakAnimation(); script.Killed(10, 100)
+assert(blasts==1 and fragments[pieces.Body1])
+for _,id in ipairs(groups.StealthShieldFold) do assert(fragments[id]) end
+hideAllStealth()
+fragments={}
+script.Killed(10, 100)
+assert(blasts==2 and fragments[pieces.Body1])
+for id in pairs(fragments) do assert(id==pieces.Body1) end
 assert(rules.tank_camo_count == 0 and not isStealthTank)
 
 UnitDefNames.armsdealersmuggleroutpost={id=2}
