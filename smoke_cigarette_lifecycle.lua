@@ -38,6 +38,9 @@ local env=setmetatable({
     showT=function(pieces) for _,id in pairs(pieces) do visible[id]=true end end,
     hideT=function() end,
     doesUnitExistAlive=function() return false end,
+    ownsCivilianDisguise=function() return false end,
+    SIG_ANIM=512,SIG_UP=128,SIG_LOW=256,SIG_STOP=64,
+    SetSignalMask=function()end,Signal=function()end,proceduralDeath=function()end,
     PlayAnimation=function() end,
 }, {__index=_G})
 local code=assert(source:match('(local cigaretteSmoke = [^\n]+)'))..'\n'..
