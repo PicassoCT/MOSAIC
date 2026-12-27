@@ -279,12 +279,9 @@ function script.FireWeapon1()
     -- One shot stamp drives the muzzle ribbon and radiance together. No timer
     -- thread: clients expire it against the game frame, including after reload.
     Spring.SetUnitRulesParam(unitID, "mosaic_tank_muzzle_frame", Spring.GetGameFrame(), camoRulesAccess)
-    tP(FireEmit,5*45,0,10,0)
     Explode(Shell, SFX.FALL)
     EmitSfx(FireEmit, 1026)
-    EmitSfx(FireEmit, 1024)
-    spawnCegAtPieceGround(unitID, FireEmit,"tankfireshockwave",0, 20, 0)
-    spawnCegAtPieceGround(unitID, FireEmit,"bigbulletimpact",0, 20, 0)
+    spawnCegAtPieceGround(unitID, FireEmit,"tankfireshockwave",0, 0, 1, 0)
 
  return true 
 end

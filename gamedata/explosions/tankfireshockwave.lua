@@ -1,22 +1,13 @@
---lowest part of the fire
-
+-- One short expanding pressure front below the muzzle, visible only in LOS.
 return {
-  ["tankfireshockwave"] = {
-  
+  tankfireshockwave = {
     groundflash = {
-      class = [[CSimpleGroundFlash]],
-      count = 1,
-      ground = true,
-      water = true,
-      alwaysvisible      = true,
-
-     properties = {
-                colormap = [[0.9 0.2 0.0 0.5   1.0 0.3 0 0.01]],
-                size = 66,
-                sizegrowth = 0.012,
-                texture = [[groundflash]],
-                ttl = 47
-            }
-    }
-  }
+      class = [[CSimpleGroundFlash]], count = 1,
+      ground = true, water = true,
+      properties = {
+        colormap = [[0.28 0.24 0.18 0.36   0.11 0.10 0.085 0.16   0 0 0 0]],
+        size = 6, sizegrowth = 4.5, texture = [[groundring]], ttl = 9,
+      },
+    },
+  },
 }
