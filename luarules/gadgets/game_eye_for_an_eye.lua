@@ -452,7 +452,10 @@ local function impact(strike)
     strike.impacted = true
     -- Godrod's ordinary 5,000 damage does not kill a 15,000 HP airport. A
     -- doctrine strike explicitly condemns its participating building as well.
-    if alive(strike.building) then Spring.DestroyUnit(strike.building, false, false) end
+    if alive(strike.building) then
+        if GG.StrikeAftermath then GG.StrikeAftermath.Mark(strike.building) end
+        Spring.DestroyUnit(strike.building, false, false)
+    end
 end
 function gadget:ProjectileDestroyed(projectile)
     for _, strike in ipairs(state.strikes) do

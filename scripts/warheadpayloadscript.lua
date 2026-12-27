@@ -131,6 +131,7 @@ if UnitDefs[unitDefID].name == "physicspayload" then
                     function(id)
                         local defID = spGetUnitDefID(id)
                         if defID and defID ~= rubbleDefID and UnitDefs[defID].name ~= "icon_honeypot" then
+                            if GG.StrikeAftermath then GG.StrikeAftermath.Mark(id, defID, 10) end
                             return id
                         end
                     end,

@@ -69,6 +69,13 @@ if gadgetHandler:IsSyncedCode() then
         scale=scale or 1
         if not p or not p.duration or not Config.finite(x) or not Config.finite(y) or not Config.finite(z)
             or not Config.finite(scale) or scale<=0 or scale>8 then return false end
+        if preset=='nuclear' then SendToUnsynced('nuclear_blast',x,y,z) end
+        if preset=='ruinFire' then
+            -- A house and the production building inside can die together.
+            for _,r in pairs(records) do
+                if r.preset=='ruinFire' and (r.x-x)^2+(r.z-z)^2<64^2 then return true end
+            end
+        end
         serial=serial+1
         -- Bound registry growth during mass payload events; visuals never affect damage.
         records['burst:'..(serial-256)]=nil

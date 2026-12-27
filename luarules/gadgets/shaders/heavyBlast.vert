@@ -27,8 +27,23 @@ void main() {
     seed=rnd.y;
     effect=vec4(0.,t,1.,age);
     lighting=vec3(dot(sun,right),dot(sun,up),sun.y);
-    if (part<=32 && params.w==0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
-    if(part==0) {
+    if(part>=59) {
+        // Small irregular flakes in world space. Stagger the descent, then
+        // fade at both ends of each cycle so there is no visible respawn.
+        float seconds=age/30.;
+        float f=fract((seconds-4.)*(.041+.047*rnd.z)+random1(id+37.));
+        float flutter=seconds*(1.15+.68*rnd.y)+id;
+        vec2 drift=vec2(.55,.21)*f+.045*vec2(sin(flutter),cos(flutter*.74));
+        p.xz+=radius*(dir*sqrt(rnd.y)*1.58+drift);
+        p.y=mix(max(site.y,terrain.x)+radius*1.17,max(0.,terrain.x),f);
+        float size=mix(1.1,3.8,random1(id+53.));
+        float turn=sin(flutter*1.43);
+        p+=size*(right*(corner.x*(.6+.35*turn)+corner.y*.33*turn)+up*corner.y);
+        float fade=smoothstep(120.,310.,age)*(1.-smoothstep(.68,1.,age/terrain.w));
+        effect=vec4(6.,f,fade*smoothstep(0.,.16,f)*(1.-smoothstep(.88,1.,f)),turn);
+    } else if(t>=1.) {gl_Position=vec4(2.,2.,2.,1.);return;}
+    else if (part<=32 && params.w==0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
+    else if(part==0) {
         vec2 delta=mat2(dir,vec2(-dir.y,dir.x))*corner*radius*1.14;
         p.xz+=delta;
         p.y=terrain.x+dot(delta,terrain.yz)+1.2;

@@ -52,6 +52,14 @@ return function(Config)
         if x1<=x0 or y1<=y0 then return end
         return {x0,y0,x1-x0,y1-y0}
     end
+    local function nearer(a,b)
+        if a.d2==b.d2 then return a.key<b.key end
+        return a.d2<b.d2
+    end
+    local function admitFirst(a,b)
+        if a.p.priority~=b.p.priority then return (a.p.priority or 0)>(b.p.priority or 0) end
+        return nearer(a,b)
+    end
     function self:Draw()
         local vw,vh,vx,vy=Spring.GetViewGeometry()
         vx,vy=vx or 0,vy or 0
@@ -117,7 +125,8 @@ return function(Config)
             end
         end
         if #candidates==0 then return end
-        table.sort(candidates,function(a,b) if a.d2==b.d2 then return a.key<b.key end return a.d2<b.d2 end)
+        -- Admit the main cloud ahead of the burning ruins below it.
+        table.sort(candidates,admitFirst)
         local proj={gl.GetMatrixData(GL.PROJECTION)}
         local draw,budget={},vw*vh*64 -- two full-screen 32-step volumes worth of samples
         for i=1,math.min(#candidates,24) do
@@ -131,6 +140,7 @@ return function(Config)
             end
         end
         if #draw==0 then return end
+        if candidates[1].p.priority then table.sort(draw,nearer) end -- preserve compositing order
         -- MODELVIEW here is the camera view, before any unit/piece transform.
         -- The vertex shader maps these vectors into each animated volume.
         local view={gl.GetMatrixData(GL.MODELVIEW)}

@@ -118,7 +118,13 @@ if (gadgetHandler:IsSyncedCode()) then
 
     if not GG.houseHasSafeHouseTable then GG.houseHasSafeHouseTable = {} end
 
+    local aftermath = VFS.Include('luarules/gadgets/include/strike_aftermath.lua')(
+        Spring, GG, getObjectiveTypes(UnitDefs), houseTypeTable, houseOccupantDefs)
+    function gadget:Shutdown()
+        if GG.StrikeAftermath == aftermath then GG.StrikeAftermath = nil end
+    end
     function gadget:Initialize()
+        GG.StrikeAftermath = aftermath
         conditionalEcho(boolDebugProjectile,GetInfo().name .. " Initialization started")
         GG.WarheadDefusal = VFS.Include("luarules/gadgets/include/warhead_defusal.lua")(
             Spring, GG, defusalExposure, getDefusalCapableTypeTable(UnitDefs), swimmingPolicy, isInterrogatingAttacker)
@@ -164,9 +170,10 @@ if (gadgetHandler:IsSyncedCode()) then
 
   local explosionFunc = {
   
-    [impactorWeaponDefID] =  function(weaponDefID, px, py, pz, AttackerID)
-            id = Spring.CreateUnit("impactor", px, py, pz, 1, GaiaTeamID)
-            Spring.SetUnitBlocking(id, false)
+    [impactorWeaponDefID] =  function(weaponDefID, px, py, pz, AttackerID, projectileID)
+            aftermath.Impact(projectileID, px, py, pz)
+            local id = Spring.CreateUnit("impactor", px, py, pz, 1, GaiaTeamID)
+            if id then Spring.SetUnitBlocking(id, false) end
     end,
     [antiscoutlettWeaponDefID] =  function(weaponDefID, px, py, pz, AttackerID)
         if doesUnitExistAlive(AttackerID) then
@@ -1115,6 +1122,9 @@ if (gadgetHandler:IsSyncedCode()) then
         -- Absorbed hits can still reach UnitDamaged. Prevent their scripted stun,
         -- close-combat and fire effects before resolving civilian disguises.
         if humanShieldProtects(unitID, attackerID, attackerTeam, weaponDefID) then return 0 end
+        if weaponDefID == impactorWeaponDefID and not paralyzer and damage > 0 then
+            aftermath.Hit(unitID, unitDefID)
+        end
         if weaponDefID and WeaponDef and WeaponDef[weaponDefID] then
             conditionalEcho(boolDebugProjectile,"UnitDamaged called with weapon"..WeaponDef[weaponDefID].name)
         end
@@ -1183,6 +1193,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local shotBirdSwarms = GG.ShotBirdSwarms
 
     function gadget:UnitDestroyed(unitID, unitDefID)
+        if GG.StrikeAftermath then GG.StrikeAftermath.Destroyed(unitID) end
         if GG.WarheadDefusal then GG.WarheadDefusal.Remove(unitID) end
         RaidExternalAbort[unitID] = nil
         filterUnitDamageEvents[unitID] = nil
@@ -1282,6 +1293,7 @@ if (gadgetHandler:IsSyncedCode()) then
     local projectileDestroyedFunctions = {}
 
     function gadget:ProjectileDestroyed(proID)
+        aftermath.RemoveProjectile(proID)
         defid = spGetProjectileDefID(proID)
         if projectileDestroyedFunctions[defID] then
             return projectileDestroyedFunctions[defID](proID, defID,

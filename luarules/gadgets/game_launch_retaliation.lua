@@ -83,6 +83,7 @@ local function impact(strike)
             GG.SafehouseTrace.Removal(strike.launcher, "launch_retaliation",
                 {missile = strike.missile, launch_frame = strike.launchFrame})
         end
+        if GG.StrikeAftermath then GG.StrikeAftermath.Mark(strike.launcher) end
         Spring.DestroyUnit(strike.launcher, false, false)
     end
 end

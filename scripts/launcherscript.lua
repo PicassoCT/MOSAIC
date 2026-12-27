@@ -257,7 +257,10 @@ function script.Killed(recentDamage, _)
                 ttl = 1, gravity = 1.0, maxRange = 9000,
                 startAlpha = 0.0, endAlpha = 0.1, model = "emptyObjectIsEmpty.s3o", cegTag = "",
             })
-            if projectile then Spring.SetProjectileAlwaysVisible(projectile, true) end
+            if projectile then
+                if GG.StrikeAftermath then GG.StrikeAftermath.LoadedLauncher(projectile) end
+                Spring.SetProjectileAlwaysVisible(projectile, true)
+            end
         elseif payload.name == "informationpayload" then
             for i = 1, 3 do
                 local id = createUnitAtUnit(gaiaTeamID, "icon_socialengineering", unitID)

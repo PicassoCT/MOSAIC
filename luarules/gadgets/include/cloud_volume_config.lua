@@ -7,7 +7,18 @@ M.presets = {
     plume = {shape=1, density=3.2, speed=1.4, emission=3, color={.25,.22,.2}, hot={1,.72,.32}},
     ring = {shape=2, density=2.8, speed=.35, emission=.4, color={.62,.58,.52}, hot={1,.4,.08}},
     impact = {shape=3, density=5, speed=.3, emission=3.5, color={.24,.21,.18}, hot={1,.5,.1}, duration=16, radius=460, height=700},
-    nuclear = {shape=3, density=5, speed=.25, emission=4, color={.27,.26,.25}, hot={1,.72,.3}, duration=32, radius=850, height=1500},
+    nuclear = {shape=4, density=5.8, speed=.46, emission=3.9, color={.31,.27,.245}, hot={1,.48,.14},
+        duration=32, radius=850, height=1500, priority=1,
+        opacityCurve={{0,.6},{.09,1},{12,.99},{20,.76},{32,0}},
+        densityCurve={{0,1.3},{5,1},{20,.85},{32,.3}},
+        emissionCurve={{0,1.6},{.65,1},{2.5,.75},{5,.45},{10,0}},
+        expansionCurve={{0,.18},{.45,.46},{2,.68},{8,1},{32,1.12}}},
+    ruinFire = {shape=5, density=4.8, speed=1.15, emission=4, color={.22,.195,.18}, hot={1,.4,.085},
+        duration=60, radius=110, height=355, windDeform=.19,
+        opacityCurve={{0,0},{.65,1},{32,.95},{47,.72},{60,0}},
+        densityCurve={{0,1},{24,1},{60,.5}},
+        emissionCurve={{0,1},{15,.92},{28,.5},{39,0}},
+        expansionCurve={{0,.55},{3,1},{60,1.12}}},
     bio = {shape=0, density=2, speed=.2, emission=.15, color={.48,.55,.27}, hot={.7,.8,.35}, duration=12, radius=100, height=100},
     electric = {shape=0, density=1.8, speed=2, emission=3, color={.25,.35,.6}, hot={.55,.8,1}, duration=1.5, radius=70, height=110},
 }
@@ -91,7 +102,7 @@ M.presets.launchRing=variant('ring',{
     densityCurve={{0,.85},{1,1},{16,.8},{32,.2}},
     expansionCurve={{0,1},{4,1.15},{16,1.3},{32,1.4}},
 })
-for _,name in ipairs({'impact','nuclear','bio','electric'}) do
+for _,name in ipairs({'impact','bio','electric'}) do
     local p=M.presets[name];local t=p.duration
     p.opacityCurve={{0,0},{math.min(.12,t*.08),1},{t*.5,.85},{t,0}}
     p.densityCurve={{0,1},{t*.3,1},{t,.2}}

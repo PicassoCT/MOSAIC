@@ -1,5 +1,5 @@
 function gadget:GetInfo()
-    return {name="Heavy impacts GL4", desc="Standard cruise missile and tank destruction",
+    return {name="Heavy impacts GL4", desc="Standard cruise missile, tank destruction and nuclear fallout",
         author="MOSAIC contributors", license="GNU GPL v2 or later", layer=1, enabled=true}
 end
 if gadgetHandler:IsSyncedCode() then return false end
@@ -10,6 +10,8 @@ if gadgetHandler:IsSyncedCode() then return false end
 local capacity=32
 local atlas=":c:bitmaps/heavy_blast.png"
 local tank={radius=43,life=112}
+local nuclear={radius=410,life=210,fallout=46*30}
+local flakes=512
 local warheads={}
 local missileProfiles={
     cm_airstrike={radius=108,life=156},
@@ -57,6 +59,7 @@ local function add(profile,x,y,z)
     rows[slot]=row
     row.x,row.y,row.z=x,mathMax(y,ground),z
     row.born,row.life,row.radius,row.seed=frame,profile.life,profile.radius,serial
+    row.fallout=profile.fallout
     row.ground,row.nx,row.nz=ground,onGround and -nx/mathMax(ny,.5) or 0,onGround and -nz/mathMax(ny,.5) or 0
     row.dust=onGround and 1 or 0
     dirty=true
@@ -66,6 +69,9 @@ local function weaponBlast(_,x,y,z,weapon)
     local profile=warheads[weapon]
     if profile then add(profile,x,y,z) end
     -- Leave this event available to the combat light bridge.
+end
+local function nuclearBlast(_,x,y,z)
+    add(nuclear,x,y,z)
 end
 local function tankBlast(_,x,y,z)
     add(tank,x,y,z)
@@ -77,7 +83,7 @@ local function upload()
         local k=(i-1)*12
         data[k+1],data[k+2],data[k+3],data[k+4]=r.x,r.y,r.z,r.born
         data[k+5],data[k+6],data[k+7],data[k+8]=r.radius,r.life,r.seed,r.dust
-        data[k+9],data[k+10],data[k+11],data[k+12]=r.ground,r.nx,r.nz,0
+        data[k+9],data[k+10],data[k+11],data[k+12]=r.ground,r.nx,r.nz,r.fallout or 0
     end
     instances:Upload(data,-1,0,1,count*12)
     dirty=false
@@ -99,10 +105,10 @@ local function setup()
     instances=gl.GetVBO(GL.ARRAY_BUFFER,true)
     vao=gl.GetVAO()
     if not (mesh and instances and vao) then return false end
-    mesh:Define(6*quads,{{id=0,name="corner",size=2}})
+    mesh:Define(6*(quads+flakes),{{id=0,name="corner",size=2}})
     local vertices={}
     local quad={-1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1}
-    for i=1,quads do for j=1,12 do vertices[#vertices+1]=quad[j] end end
+    for i=1,quads+flakes do for j=1,12 do vertices[#vertices+1]=quad[j] end end
     mesh:Upload(vertices)
     instances:Define(capacity,{{id=1,name="site",size=4},{id=2,name="params",size=4},{id=3,name="terrain",size=4}})
     vao:AttachVertexBuffer(mesh)
@@ -126,23 +132,26 @@ function gadget:Initialize()
     end
     gadgetHandler:AddSyncAction("explosion_light",weaponBlast)
     gadgetHandler:AddSyncAction("tank_blast",tankBlast)
+    gadgetHandler:AddSyncAction("nuclear_blast",nuclearBlast)
 end
 
 function gadget:DrawWorld()
     if count==0 then return end
     local frame=spGetGameFrame()+spGetFrameTimeOffset()
-    local visible=false
+    local visible,fallout=false,false
     for i=count,1,-1 do
         local r=rows[i]
-        if frame>=r.born+r.life or frame<r.born-1 then
+        r.snow=false
+        if frame>=r.born+(r.fallout or r.life) or frame<r.born-1 then
             rows[i],rows[count]=rows[count],r
             count=count-1
             dirty=true
-        elseif not visible and spIsSphereInView(r.x,r.y,r.z,r.radius*2.7) then
-            visible=true
+        elseif (not visible or r.fallout) and spIsSphereInView(r.x,r.y,r.z,r.radius*2.7) then
+            if frame<r.born+r.life then visible=true end
+            if r.fallout and frame>=r.born+120 then r.snow=true;fallout=true end
         end
     end
-    if not visible then return end
+    if not visible and not fallout then return end
     if dirty then upload() end
     gl.PushAttrib(GL.ALL_ATTRIB_BITS)
     gl.DepthTest(true)
@@ -155,7 +164,14 @@ function gadget:DrawWorld()
     glUniformMatrix(loc.viewInv,"viewinverse")
     glUniform(loc.frame,frame)
     glUniform(loc.sun,gl.GetSun("pos"))
-    vao:DrawArrays(GL.TRIANGLES,quads*6,0,count,0)
+    if visible then vao:DrawArrays(GL.TRIANGLES,quads*6,0,count,0) end
+    -- Same instance buffer, separate mesh range. No particle update loop or
+    -- extra vertices submitted for ordinary blasts.
+    if fallout then
+        for i=1,count do
+            if rows[i].snow then vao:DrawArrays(GL.TRIANGLES,flakes*6,quads*6,1,i-1) end
+        end
+    end
     glTexture(0,false)
     glUseShader(0)
     gl.PopAttrib()
@@ -163,5 +179,6 @@ end
 function gadget:Shutdown()
     gadgetHandler:RemoveSyncAction("explosion_light")
     gadgetHandler:RemoveSyncAction("tank_blast")
+    gadgetHandler:RemoveSyncAction("nuclear_blast")
     release()
 end

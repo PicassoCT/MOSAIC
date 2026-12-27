@@ -5,8 +5,6 @@ include "lib_UnitScript.lua"
 include "lib_Animation.lua"
 
 local function impact()
-    local x,y,z=Spring.GetUnitPosition(unitID)
-    if GG.CloudVolume and x then GG.CloudVolume.Burst('impact',x,y,z) end
     Spring.PlaySoundFile("sounds/weapons/godrod/nuke.ogg",1)
     Sleep(3500)
     Spring.PlaySoundFile("sounds/weapons/godrod/nukular.wav",1)

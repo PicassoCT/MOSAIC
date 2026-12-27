@@ -13,7 +13,11 @@ vec4 cell(float index,vec2 pos) {
 void main() {
     float r2=dot(uv,uv),t=effect.y,fade=effect.z;
     int part=int(effect.x);
-    if(part==3) {
+    if(part==6) {
+        float a=(1.-smoothstep(.17,1.,r2))*fade*(.67+.19*effect.w);
+        vec3 ash=mix(vec3(.21,.19,.175),vec3(.97,.92,.84),smoothstep(.05,.52,seed));
+        color=vec4(ash*a,a);
+    } else if(part==3) {
         vec2 pos=.5+.5*vec2(uv.x,-uv.y);
         float f=min(t*63.,62.999);
         vec4 field=mix(cell(floor(f),pos),cell(floor(f)+1.,pos),fract(f));
