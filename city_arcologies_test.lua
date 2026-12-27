@@ -41,7 +41,7 @@ local function standalone(shared, id, opts)
         GetSetSharedOneTimeResult = function(_, create) return create() end,
         getGameConfig = function() return config end,
         getBuildingRadianceShadowTypeTable=shadowProperties.getBuildingRadianceShadowTypeTable,
-        getPieceTableByNameGroups = function() return groups end,
+        getPieceTableByNameGroups = function() return opts.groups or groups end,
         Spring = {
             GetGaiaTeamID = function() return 0 end,
             SetUnitRulesParam = function(_,key,value) rules[key]=value end,
@@ -65,7 +65,7 @@ local function standalone(shared, id, opts)
         end,
         hideT=function(t) for _,piece in ipairs(t) do shown[piece]=nil end end,
         showT = function(t) for _, piece in ipairs(t) do shown[piece] = true end end,
-        showTSubSubSpins = function() return {} end,
+        showTSubSubSpins = opts.selectParts or function() return {} end, maRa = opts.roll,
         showTSubSpins = function() return {} end,
         count = count, foreach = foreach, toString = tostring,
         getNthDictElement = function(t, n) return n, t[n] end,
@@ -85,6 +85,42 @@ end
 local function containsAny(shown, pieces)
     for _, id in ipairs(pieces) do if shown[id] then return true end end
     return false
+end
+
+-- Arcology21 is landscaping until at least one of its four buildings appears.
+do
+    local pieces = {Arcology={210}, Project=projectPieces, Arcology21Sub={211,212,213,214}, Arcology21Spin={215}}
+    pieceNames[210],pieceNames[215] = 'Arcology21','Arcology21Spin1'
+    for i, id in ipairs(pieces.Arcology21Sub) do pieceNames[id]='Arcology21Sub'..i end
+    local lib = loadEnv('scripts/lib_UnitScript.lua', {
+        VFS={Include=noop}, GG={}, Game={mapSizeX=1000,mapSizeZ=1000}, unitID=1, Show=noop, Spin=noop,
+        Spring={GetUnitPieceList=function() return pieceNames end, GetGameFrame=function() return 0 end},
+    })
+    for mask=0,31 do
+        local bit=1
+        local function roll()
+            local selected=math.floor(mask/bit)%2==1
+            bit=bit*2
+            return selected
+        end
+        local house, shown, _, rules = standalone({},1,{
+            groups=pieces, selectParts=lib.showTSubSubSpins, roll=roll, x=99,
+        })
+        assert(shown[210] and containsAny(shown,pieces.Arcology21Sub),'empty Arcology21 lot')
+        local selected=count(shown)
+        if mask%16==0 then
+            assert(shown[215]==(mask==16 and true or nil),'spinner selection changed')
+            assert(selected==(mask==16 and 3 or 2),'failed rolls need exactly one fallback')
+        end
+        for i,id in ipairs(pieces.Arcology21Sub) do
+            if mask%16~=0 and shown[id] then assert(math.floor(mask/2^(i-1))%2==1,'extra building') end
+        end
+        assert(rules.mosaic_window_piece_count==selected,'missing facade geometry')
+        house.hideHouse()
+        assert(not next(shown),'raid left sub-buildings visible')
+        house.showHouse()
+        assert(count(shown)==selected and containsAny(shown,pieces.Arcology21Sub),'lost buildings after raid')
+    end
 end
 
 -- Map-authored cities: all copies used to fail the same UnitDef-based chance.
