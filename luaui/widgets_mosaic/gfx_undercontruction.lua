@@ -29,6 +29,7 @@ local maxShaderUnits = 100
 local edgeExponent = 5
 
 local spIsUnitIcon = Spring.IsUnitIcon
+local spGetDrawMask = Spring.GetUnitEngineDrawMask
 local spIsUnitInView = Spring.IsUnitInView
 local spGetTeamColor = Spring.GetTeamColor
 local spGetUnitTeam = Spring.GetUnitTeam
@@ -201,7 +202,10 @@ function widget:DrawWorld()
   for unitID,teamID in pairs(unitList) do
     if not spIsUnitIcon(unitID) and spIsUnitInView(unitID) then
       local health,maxHealth,paralyzeDamage,captureProgress,buildProgress=Spring.GetUnitHealth(unitID)
-      if maxHealth ~= nil then
+      -- The assembly shader owns the opaque pass. Redrawing the full model
+      -- here would reveal the unfinished cells as a team-coloured silhouette.
+      local mask = spGetDrawMask and spGetDrawMask(unitID)
+      if maxHealth ~= nil and (not mask or mask % 2 == 1) then
         if teamID ~= prevTeamID then
           r,g,b = spGetTeamColor(teamID)
         end
