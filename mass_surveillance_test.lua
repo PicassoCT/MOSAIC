@@ -80,17 +80,34 @@ unit(32,7,0,500);gadget:GameFrame(12);assert(credits==0,'activation farmed a cro
 for id=40,43 do unit(id,1,1,500);gadget:UnitFinished(id,1,1) end
 unit(33,7,0,600);unit(34,7,0,500).carrier=100;unit(35,7,0,500);GG.DisguiseCivilianFor[35]=11
 unit(36,7,0,500).cloaked=true
+local sweeps,parked=0,{}
+Spring.UnitScript={
+    GetScriptEnv=function(id)
+        return {surveillanceSweep=function(frame,list,n)
+            if not frame then parked[id]=true end
+            if frame~=18 then return end
+            local seen={}
+            for i=1,n do seen[list[i]]=true end
+            assert(n==3 and seen[32] and seen[33] and seen[35],'track visible civilians and the disguise only')
+            sweeps=sweeps+1
+        end}
+    end,
+    CallAsUnit=function(id,fn,...) return fn(...) end,
+}
+local scansBefore=scans
 gadget:GameFrame(18);assert(credits==37.5,'duplicate or fake civilian')
+assert(sweeps==6 and scans-scansBefore==6,'one shared sample per tower')
 units[33].x=950;gadget:GameFrame(24);assert(credits==37.5,'moving between overlapping views')
 units[33].x=1000;gadget:GameFrame(30);units[33].x=501;gadget:GameFrame(36);assert(credits==75)
 for id=40,43 do gadget:UnitDestroyed(id);units[id]=nil end
 units[30].stun=true;gadget:UnitStunned(30,1,1,true)
-assert(paused[20] and units[30].sensors.los==0)
+assert(paused[20] and units[30].sensors.los==0 and parked[30])
 gadget:UnitDestroyed(31);units[31]=nil
 assert(not paused[20] and gadget:AllowUnitBuildStep(20,2,100,6,.1))
 units[30].stun=false;gadget:UnitStunned(30,1,1,false);assert(paused[20])
 units[20].team=1;gadget:UnitGiven(20,2,1);assert(not paused[20])
-units[30].team=2;gadget:UnitGiven(30,1,2);assert(not paused[26] and units[30].sensors.los==0)
+parked[30]=nil
+units[30].team=2;gadget:UnitGiven(30,1,2);assert(not paused[26] and units[30].sensors.los==0 and parked[30])
 gadget:UnitDestroyed(30);units[30]=nil
 gadget:GameFrame(42);scans=0;gadget:GameFrame(48);assert(scans==0)
 local zap=VFS.Include('luarules/configs/operative_zapper.lua')
