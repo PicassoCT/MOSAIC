@@ -7,6 +7,12 @@
 --  authors: jK
 --  last updated: Jan. 2008
 --
+--  GL4 reference for future work: SpringMCLegacy, branch master.
+--  Dispatcher: https://github.com/SpringMCLegacy/SpringMCLegacy/blob/master/LuaRules/Gadgets/fx_emitSfx.lua
+--  Five renderers at the reviewed commit:
+--  https://github.com/SpringMCLegacy/SpringMCLegacy/tree/6330610fa585a5165e81f9fad7f76821c2141792/LuaRules/Includes
+--  Keep MOSAIC's piece glow and cloak paths if revisiting the port.
+--
 --  Copyright (C) 2007,2008.
 --  Licensed under the terms of the GNU GPL, v2 or later.
 --
@@ -743,7 +749,12 @@ function GetUnitLosState(unitID)
 	return LocalAllyTeamID == Script.ALL_ACCESS_TEAM or (LocalAllyTeamID ~= Script.NO_ACCESS_TEAM and (spGetUnitLosState(unitID, LocalAllyTeamID) or {}).los) or false
 end
 
+-- The camera can move between updates even when the simulation is paused.
+local visibilityPass = 0
 local function IsUnitFXVisible(fx)
+	if fx.InViewRange and not fx:InViewRange(visibilityPass) then
+		return false
+	end
 	local unitActive = true
 	local unitID = fx.unit
 	local unitHealth = spGetUnitHealth(unitID)
@@ -766,7 +777,7 @@ local function IsUnitFXVisible(fx)
 		if fx.alwaysVisible then
 			return true
 		elseif (fx.Visible) then
-			return fx:Visible()
+			return fx:Visible(visibilityPass)
 		else
 			local unitRadius = (spGetUnitRadius(unitID) or 0) + 40
 			local r = fx.radius or 0
@@ -808,6 +819,7 @@ end
 
 
 local function CreateVisibleFxList()
+	visibilityPass = visibilityPass + 1
 	local removeFX = {}
 	local removeCnt = 1
 

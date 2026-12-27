@@ -319,8 +319,50 @@ local function visiblePiece(self, focal, cx, cy, cz, fx, fy, fz)
   return true
 end
 
-function UnitPieceLight:Visible()
-  if shaderFailed or self.a <= 0 or spIsUnitIcon(self.unit) or not GetUnitLosState(self.unit) then return false end
+-- Live handles keep their shared owner alive. No unit IDs survive permanently.
+local owners = setmetatable({}, {__mode="v"})
+local cameraPass, cx, cy, cz, fx, fy, fz, focal, fadeDistance
+
+function UnitPieceLight:InViewRange(pass)
+  if shaderFailed or self.a <= 0 then return false end
+  local owner = self.owner
+  if not pass or owner.pass ~= pass then
+    owner.pass, owner.distanceSq, owner.visible = pass, nil, nil
+  end
+  if not pass or cameraPass ~= pass then
+    cameraPass = pass
+    cx, cy, cz = spGetCameraPosition()
+    fx, fy, fz = spGetCameraDirection()
+    focal = 0.5 / tan(rad(spGetCameraFOV()) * 0.5)
+    fadeDistance = focal / fadeStart
+  end
+
+  -- Only mounted lamps opt in. If the nearest possible emitter has already
+  -- faded to zero, skip script queries and animated mesh transforms entirely.
+  -- Unbounded emitters (airport navigation, rocket plumes) use their own pose.
+  if self.maxPieceOffset and spGetUnitDrawPosition then
+    if not owner.distanceSq then
+      local x, y, z = spGetUnitDrawPosition(self.unit)
+      if x then
+        local dx, dy, dz = x-cx, y-cy, z-cz
+        owner.distanceSq = dx*dx + dy*dy + dz*dz
+      end
+    end
+    local limit = fadeDistance + self.maxPieceOffset
+    if owner.distanceSq and owner.distanceSq >= limit*limit then return false end
+  end
+  if owner.visible == nil then
+    owner.visible = not spIsUnitIcon(self.unit) and GetUnitLosState(self.unit)
+  end
+  if not owner.visible then return false end
+  self.rangePass = pass
+  return true
+end
+
+function UnitPieceLight:Visible(pass)
+  -- LUPS normally preflights the range before reading unit health. Direct
+  -- calls without a visibility pass must always sample the current camera.
+  if (not pass or self.rangePass ~= pass) and not self:InViewRange(pass) then return false end
   local active
   if self.pieceSetSource then
     active = self.pieceSetSource(self.unit)
@@ -330,9 +372,6 @@ function UnitPieceLight:Visible()
     if not piece or piece < 0 then return false end
     if piece ~= self.piecenum and not self:SetPiece(piece) then return false end
   end
-  local cx, cy, cz = spGetCameraPosition()
-  local fx, fy, fz = spGetCameraDirection()
-  local focal = 0.5 / tan(rad(spGetCameraFOV()) * 0.5)
   if not active then return visiblePiece(self, focal, cx, cy, cz, fx, fy, fz) end
 
   -- Only visit live emitters. Cache geometry once, but project each lamp at
@@ -428,6 +467,8 @@ function UnitPieceLight.Create(options)
   elseif not fx:SetPiece(fx.piecenum) then
     return false
   end
+  fx.owner = owners[fx.unit] or {}
+  owners[fx.unit] = fx.owner
   fx.alwaysVisible = false
   fx.clife, fx.life = fx.life, 0
   fx.dieGameFrame = spGetGameFrame() + fx.clife

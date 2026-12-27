@@ -26,8 +26,8 @@ local function treePanels(id)
     local selected = spGetUnitRulesParam(id, "skytree_ad_panels")
     if not selected then return end
     local panels = {}
-    for piece in selected:gmatch("%d+") do panels[#panels+1] = tonumber(piece) end
-    return panels
+    for piece in selected:gmatch("%d+") do panels[tonumber(piece)] = 1 end
+    return function() return panels end
 end
 
 local function billboardPanels(id)
@@ -47,30 +47,23 @@ local function blimpLights(id)
     if not map then return end
     local lights = {}
     for name, piece in pairs(map) do
-        if name:match("^LightOn%d+$") then lights[#lights+1] = piece end
+        if name:match("^LightOn%d+$") then lights[piece] = 1 end
     end
-    -- All beacons blink together. Read their shared state once per frame.
-    local lastFrame, lit
-    local function signalPiece(unit, piece)
-        local frame = spGetGameFrame()
-        if lastFrame ~= frame then
-            lastFrame = frame
-            lit = spGetUnitRulesParam(unit, "blimp_signal_lit") == 1
-        end
-        if lit then return piece end
+    -- Every beacon follows the same switch. The two ads still change independently.
+    return function(unit)
+        if spGetUnitRulesParam(unit, "blimp_signal_lit") == 1 then return lights end
     end
-    return lights, signalPiece
 end
 
 local profiles = {
     [UnitDefNames.advert_billboard.id] = {panels=billboardPanels, strength=0.65},
     [UnitDefNames.advert_signpost.id] = {panels=signpostPanels, strength=0.65},
     [UnitDefNames.innercitydeco_inter1.id] = {panels=polePanels, strength=0.54},
-    [UnitDefNames.innercitydeco_inter5.id] = {panels=treePanels, strength=0.52},
+    [UnitDefNames.innercitydeco_inter5.id] = {panelSet=treePanels, strength=0.52},
 }
 if UnitDefNames.advertising_blimp then
     profiles[UnitDefNames.advertising_blimp.id] = {
-        panels=blimpLights, strength=1.0, screenStrength=0.65,
+        panelSet=blimpLights, strength=1.0, screenStrength=0.65,
         screens={
             function(id) return spGetUnitRulesParam(id, "blimp_screen_a") end,
             function(id) return spGetUnitRulesParam(id, "blimp_screen_b") end,
@@ -141,7 +134,14 @@ local waitingForFire = {}
 local pending, effects = {}, {}
 local lups, fullView
 
+-- Generous world-space reach from the unit origin, including tower height
+-- and panel animation. Leave free-moving objective pieces and raw icons unbounded.
+local function mountedLights()
+    return {maxPieceOffset=1024}
+end
+
 local function add(handles, options)
+    options.maxPieceOffset = handles.maxPieceOffset
     local fx = lups.AddParticles("UnitPieceLight", options)
     if fx and fx >= 0 then handles[#handles+1] = fx end
 end
@@ -230,11 +230,21 @@ local function attachIcon(id, artwork, profile)
 end
 
 local function attachPanels(id, artwork, profile)
-    local panels, source = profile.panels(id)
-    if not panels then return end
-    local handles = {}
-    for _,piece in pairs(panels) do
-        attach(handles, id, artwork, piece, profile.strength, source)
+    local handles = mountedLights()
+    if profile.panelSet then
+        -- One handle per set, with the original mesh, artwork and fade per panel.
+        local source = profile.panelSet(id)
+        if not source then return end
+        add(handles, {
+            unit=id, artwork=artwork, colormap={{1,1,1,profile.strength}},
+            pieceSetSource=source, pieceStyle=pieceStrength,
+        })
+    else
+        local panels = profile.panels(id)
+        if not panels then return end
+        for _, piece in pairs(panels) do
+            attach(handles, id, artwork, piece, profile.strength)
+        end
     end
     if profile.screens then
         for _,screen in ipairs(profile.screens) do
@@ -273,7 +283,7 @@ local function attachBase(id, _, profile)
             return lit
         end
     end
-    local handles = {}
+    local handles = mountedLights()
     add(handles, {
         unit=id, colormap={{1,0.09,0.045,1}},
         pieceSetSource=profile.source, pieceStyle=pieceStrength,
@@ -290,7 +300,7 @@ end
 local function attachHelion(id)
     local map = spGetUnitPieceMap(id)
     if not map then return end
-    local handles = {}
+    local handles = mountedLights()
     if map.Lens then
         -- Match the beam. The hidden Emitor is only a firing origin.
         add(handles, {
@@ -325,7 +335,7 @@ local function attachCloakIcon(id,_,profile)
             return pieces
         end
     end
-    local handles={}
+    local handles = mountedLights()
     add(handles,{unit=id,teamTint=true,colormap={{1,1,1,1}},
         pieceSetSource=profile.source,pieceStyle=pieceStrength})
     return handles
@@ -341,7 +351,7 @@ end
 local function attachRoofBeacons(id)
     local count = spGetUnitRulesParam(id, "roof_beacon_count")
     if not count then return end -- still choosing the towers
-    local handles = {}
+    local handles = mountedLights()
     for i=1,count do
         local key = "roof_beacon_"..i
         add(handles, {
@@ -400,7 +410,7 @@ local function attachTank(id, _, profile)
         return profile.lit
     end
     local function steelStyle(_, strength) return strength * heat, hotSteel end
-    local handles = {}
+    local handles = mountedLights()
     add(handles, {
         unit=id, colormap={{1,1,1,1}}, life=expires-frame, repeatEffect=false,
         pieceSetSource=burningPieces, pieceStyle=steelStyle,
