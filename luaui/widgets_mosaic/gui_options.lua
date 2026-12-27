@@ -130,13 +130,14 @@ local resettedTonemapDefault = false
 
 local rainQuality = VFS.Include("luaui/widgets_mosaic/include/rain_quality.lua")
 local radianceQuality = VFS.Include("luaui/widgets_mosaic/include/radiance_quality.lua")
+local weatherQuality = VFS.Include("luaui/widgets_mosaic/include/weather_quality.lua")
 local function qualityOption(id, name, description, quality, setter)
     return {
         id=id, group="gfx", basic=true, name=name, type="select", description=description,
         options=quality.names, value=quality.read(),
         onload=function(i) options[i].value = quality.read() end,
         onchange=function(i, value)
-            if WG[setter] then
+            if setter and WG[setter] then
                 options[i].value = WG[setter](value)
             else
                 quality.save(value)
@@ -258,6 +259,7 @@ local presets = {
 for level, name in ipairs(presetNames) do
     presets[name].rainquality = level
     presets[name].radiancequality = level
+    presets[name].weatherquality = level
 end
 local customPresets = {}
 
@@ -1987,6 +1989,10 @@ function init()
 		qualityOption("rainquality", "Rain and wet reflections",
 			"Lowest uses broad pools of light. Low adds adaptive screen-space reflections and textured splashbacks.\nMedium, High and Ultra add close-up 3D droplets and extend reflection detail further into the distance.",
 			rainQuality, "SetMosaicRainQuality"),
+
+		qualityOption("weatherquality", "Volumetric weather",
+			"Automatic Dubai weather. Lowest and Low show sandstorms only. Medium adds dawn fog. High and Ultra also show city smog. Explicit map weather and previews take precedence.",
+			weatherQuality),
 
 		qualityOption("radiancequality", "Radiance cascades",
 			"Controls how densely the map and close-up view sample indirect light. Low is the default.\nHigher settings capture finer lighting around small emitters and walls, with more GPU work per update.",

@@ -387,15 +387,20 @@ local dubaiWidgets = {
   ["luaui/widgets_map/gfx_dhubai_sky.lua"] =
     "292711234ae1d6f070f15318f4e03182335b135ac94c626d9ff1344a0603a9556ddbf7220f9184e4fa9e400cc8bc02f427674cacf0db6f9e3a43c6fc12273475",
   ["luaui/widgets_map/gfx_dhubai_volumetric_weather.lua"] =
-    "961a7f1451dfccf69f3ceb0a1755453daa93203a6ab83fd9d09e85cf42b74eba18b21bea5346b4094cb30d3a178d831b4ffb8d6de813e704bdeac6a88c9b2166",
+    "882e9fae801d5f5cde4d3b663aa75aa658dd7e7694c1357f4c44b972da82f0a84ee85607bad958da9282046334cbf67478bf026ede43919e328bc8822f9a7b0d",
 }
+
+-- Released Dubai archives still contain the original automatic weather widget.
+local previousWeatherDigest = "961a7f1451dfccf69f3ceb0a1755453daa93203a6ab83fd9d09e85cf42b74eba18b21bea5346b4094cb30d3a178d831b4ffb8d6de813e704bdeac6a88c9b2166"
 
 local function readWidget(filename)
   local expected = dubaiWidgets[filename]
   if not expected then return VFS.LoadFile(filename, vfsGame) end
   local text = VFS.LoadFile(filename, VFS.MAP)
-  if text and VFS.CalculateHash and VFS.CalculateHash((text:gsub("\r\n", "\n")), 1):lower() == expected then
-    return text
+  if text and VFS.CalculateHash then
+    local digest = VFS.CalculateHash((text:gsub("\r\n", "\n")), 1):lower()
+    if digest == expected or (filename == "luaui/widgets_map/gfx_dhubai_volumetric_weather.lua"
+        and digest == previousWeatherDigest) then return text end
   end
   Spring.Echo("Skipping unrecognized MOSAIC map widget: " .. filename)
 end
