@@ -285,6 +285,75 @@ assert clean[:, :, :3].sum() > 0 and np.allclose(control[:, :, :3], clean[:, :, 
 checks = [("actual Lua neon mesh capture", np.allclose(affected, clean), float(affected[:, :, :3].sum()))]
 print("Mesh RGB sums: alpha off", float(clean[:, :, :3].sum()), "inherited alpha", checks[-1][2], "old alpha=1 control", float(control[:, :, :3].sum()))
 
+# Real compatibility-profile display lists, framebuffer and emission shader.
+# Exercise both projected height bands and camera-local coordinates without units.
+if not args.source_ref:
+    allocated, called, freed = [], [], []
+
+    def compile_list(draw, batch):
+        name = fn(G, "glGenLists", U, I)(1)
+        assert name
+        allocated.append(name)
+        fn(G, "glNewList", None, U, U)(name, 0x1300)
+        draw(batch)
+        fn(G, "glEndList", None)()
+        return name
+
+    def call_list(name):
+        called.append(name)
+        fn(G, "glCallList", None, U)(name)
+
+    def delete_list(name):
+        freed.append(name)
+        fn(G, "glDeleteLists", None, U, I)(name, 1)
+
+    g.GL.TRIANGLES = 4
+    g.gl.CreateList, g.gl.CallList, g.gl.DeleteList = compile_list, call_list, delete_list
+    set_mesh_shader()
+    lua.execute("""
+    local include=VFS.Include
+    VFS.MAP='map'
+    VFS.FileExists=function(path,mode)assert(path=='mosaic/lights.lua' and mode==VFS.MAP);return true end
+    VFS.Include=function(path,env,mode)
+        if path~='mosaic/lights.lua' then return include(path,env) end
+        assert(mode==VFS.MAP)
+        return {{x=32,z=48,height=12,color={1,.5,0},strength=2,nightOnly=false}}
+    end
+    local build=include('luaui/widgets_mosaic/include/radiance_map_lights.lua')
+    lamps=build()
+    VFS.Include=include;VFS.FileExists=nil;VFS.MAP=nil
+    assert(WG.SetMosaicMapLights('pier',{{x=64,z=48,y=190,color={0,.25,1},strength=4}}))
+    assert(not WG.SetMosaicMapLights('pier',{{x=64,z=48,y=0/0,color={1,0,0}}}))
+    upvalue(neonCapture,'mapLights',lamps,true)
+    upvalue(neonCapture,'neonUnitTables',{},true)
+    lamps.Refresh()
+    upvalue(neonCapture,'neonLightPercent',0,true)
+    """)
+    day = capture_mesh(True)
+    assert np.allclose(day[48, 32, :3], [2, 1, 0]) and day[48, 64].max() == 0
+    assert np.isclose(day[48, 32, 3], (2*.2126+.7152)*12/2048, atol=.0001)
+    assert len(allocated) == 2 and len(called) == 1
+    lua.execute("lamps.Refresh();upvalue(neonCapture,'neonLightPercent',.5,true)")
+    dusk = capture_mesh(True)
+    assert np.allclose(dusk[48, 64, :3], [0, .5, 2]) and np.allclose(day[48, 32], dusk[48, 32])
+    assert np.isclose(dusk[48, 64, 3], (.5*.7152+2*.0722)*190/2048, atol=.0001)
+    activate(textures[target], g.neonCapture, 2, lua.table_from(dict(x=16,z=32,span=64)), restore_fbo=False)
+    local = pixels(target)
+    assert np.allclose(local[32, 32, :3], [2, 1, 0]) and np.allclose(local[32, 96, :3], [0, .5, 2])
+    assert len(allocated) == 2 and len(called) == 5
+    lua.execute("assert(WG.SetMosaicMapLights('pier',nil));lamps.Refresh()")
+    assert np.allclose(capture_mesh(True), day)
+    lua.execute("""
+    assert(WG.SetMosaicMapLights('map',nil));lamps.Refresh()
+    lamps.Shutdown();assert(not WG.SetMosaicMapLights)
+    upvalue(neonCapture,'mapLights',nil,true)
+    upvalue(neonCapture,'neonUnitTables',{[1]={1}},true)
+    upvalue(neonCapture,'neonLightPercent',1,true)
+    """)
+    assert allocated == freed
+    g.gl.CreateList, g.gl.CallList, g.gl.DeleteList = None, None, None
+    print('PASS: map file and runtime lights, HDR, night fade, actual height, camera-local capture, removal and list lifetime')
+
 # The real live-atlas and combat renderer use their own capture entry points.
 lua.execute("""
 local sources={Collect=function()return {{x=64,y=14,z=64,radius=60,strength=1,color={1,.3,.1}}}end}

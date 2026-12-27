@@ -55,6 +55,20 @@ local function run(optimized, saved, reject)
         if path==root..'include/radiance_scene.lua' then return function() return {Shutdown=noop} end end
         return dofile(path)
     end}
+    local listCalls = 0
+    gl.CreateList=function(draw,batch) draw(batch);return alloc('list') end
+    gl.CallList=function(id)assert(live[id].kind=='list');listCalls=listCalls+1 end
+    gl.DeleteList=release('list')
+    if optimized==1 then
+        local include=VFS.Include
+        VFS.MAP='map'
+        VFS.FileExists=function(path,mode)return path=='mosaic/lights.lua' and mode==VFS.MAP end
+        VFS.Include=function(path,env,mode)
+            if path~='mosaic/lights.lua' then return include(path,env,mode) end
+            assert(mode==VFS.MAP)
+            return {{x=100,z=200,y=10,color={1,.5,0},nightOnly=false}}
+        end
+    end
     local q=dofile(root..'include/radiance_quality.lua')
     dofile(root..'gfx_neonlights_radiancecascade.lua')
     widget:Initialize()
@@ -73,6 +87,8 @@ local function run(optimized, saved, reject)
     local set=assert(WG.SetMosaicRadianceQuality)
     widget:DrawWorldPreUnit()
     check(WG.NeonRadiance,128)
+    assert(WG.SetMosaicMapLights)
+    assert((listCalls>0)==(optimized==1),'only configured maps should draw lights')
     local initial,old=count(),serial
     assert(set(2)==2 and set(6)==2 and serial==old)
     assert(set(3)==3 and count()==initial and not WG.GetRainRadiance())
@@ -103,7 +119,17 @@ local function run(optimized, saved, reject)
         widget:Update(.19);widget:DrawWorldPreUnit()
         assert(draws==before,'quality changed lighting frequency')
     end
+    local before=listCalls
+    assert(WG.SetMosaicMapLights('port',{{x=10,z=20,y=90,color={0,1,1},nightOnly=false}}))
+    assert(not WG.SetMosaicMapLights('port',{{x=-10,z=20,y=90,color={0,1,1}}}))
+    widget:Update(.21);widget:DrawWorldPreUnit()
+    assert(listCalls>=before+2,'missing coarse or local source')
+    assert(count()==total+(optimized==1 and 0 or 1),'unexpected additional lists or FBOs')
+    assert(WG.SetMosaicMapLights('port',nil))
+    widget:Update(.21);widget:DrawWorldPreUnit()
+    assert(count()==total)
     widget:Shutdown()
+    assert(not WG.SetMosaicMapLights)
     assert(not WG.SetMosaicRadianceQuality and not WG.GetRainRadiance and not next(live))
 end
 run(0,99)
