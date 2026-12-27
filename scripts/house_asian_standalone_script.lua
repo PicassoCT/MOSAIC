@@ -275,19 +275,30 @@ function setArcologyProjectsName(id, isArcology)
         end
 end
 
-function addTableToShowTable(element)
-    for i=1, #element do
-    ToShowTable[#ToShowTable + 1] = element[i]
-    toShowDict[element] = true
-    end
-end
-
-
 function addToShowTable(element)
     ToShowTable[#ToShowTable + 1] = element
     toShowDict[element] = true
 end
 
+
+function addTableToShowTable(elements)
+    for i = 1, #elements do
+        addToShowTable(elements[i])
+    end
+end
+
+-- Arcology21 is just the grounds. Its spinners are independent of the
+-- buildings, so a non-empty list of accessories can still leave a vacant lot.
+local function ensureArcology21Building(hash)
+    local buildings = TablesOfPieceGroups.Arcology21Sub
+    for _, id in ipairs(buildings) do
+        if toShowDict[id] then return end
+    end
+    -- Use the plot hash without consuming another synced random number.
+    local id = buildings[hash % #buildings + 1]
+    addToShowTable(id)
+    Show(id)
+end
 
 function initilization()
     ArcoT =  TablesOfPieceGroups["Arcology"]
@@ -579,6 +590,7 @@ function buildBuilding()
         if Mega[pieceToShow] then     GG.MegaBuildingCount = GG.MegaBuildingCount  +1 end
         addToShowTable(pieceToShow)
         addTableToShowTable(showTSubSubSpins(pieceToShow, TablesOfPieceGroups, maRa, math.random(2,4)))
+        if pieceNr_pieceName[pieceToShow] == "Arcology21" then ensureArcology21Building(hash) end
         registerRooftopSubPieces(pieceToShow)
         pieceToShowLightBlink(pieceToShow)
     else --Project
