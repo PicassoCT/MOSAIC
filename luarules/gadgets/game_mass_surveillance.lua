@@ -55,8 +55,19 @@ local function refreshAll()
     for id,b in pairs(buildings) do refresh(id,b) end
 end
 
+-- The unit script framework installs GetScriptEnv after this gadget loads.
+-- Resolve the live script on demand so script reloads never leave stale callbacks.
+local function sweep(id,frame,list,count)
+    local scripts=Spring.UnitScript
+    local env=scripts and scripts.GetScriptEnv and scripts.GetScriptEnv(id)
+    if env and env.surveillanceSweep then
+        scripts.CallAsUnit(id,env.surveillanceSweep,frame,list,count)
+    end
+end
+
 local function setActive(id,t,active)
     if active==t.active then return end
+    if not active then sweep(id) end
     t.active=active
     t.new=active
     local sight=active and cfg.sight or 0
@@ -116,6 +127,7 @@ end
 
 -- Count crossings of the union. One pedestrian in three overlapping views
 -- generates one entry. Seed a new camera without farming a stationary crowd.
+local passers={}
 local function sample(frame)
     local payouts={}
     for id,t in pairs(towers) do
@@ -123,14 +135,19 @@ local function sample(frame)
         local active=not stunned and not building and GG.MaterialEconomy.Side(t.team)=="protagon"
         if active~=t.active then setActive(id,t,active) end
         if active then
+            local count=0
             for _,u in ipairs(spGetUnitsInCylinder(t.x,t.z,cfg.sight,gaia) or {}) do
-                if people[spGetUnitDefID(u)] and not (GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[u])
-                    and not spGetUnitTransporter(u) and not spGetUnitIsCloaked(u) then
-                    if not inside[u] and not t.new and (not seen[u] or id<seen[u]) then
-                        seen[u]=id
-                    elseif not seen[u] then seen[u]=false end
+                if people[spGetUnitDefID(u)] and not spGetUnitTransporter(u) and not spGetUnitIsCloaked(u) then
+                    count=count+1
+                    passers[count]=u
+                    if not (GG.DisguiseCivilianFor and GG.DisguiseCivilianFor[u]) then
+                        if not inside[u] and not t.new and (not seen[u] or id<seen[u]) then
+                            seen[u]=id
+                        elseif not seen[u] then seen[u]=false end
+                    end
                 end
             end
+            sweep(id,frame,passers,count)
             t.new=false
         end
     end
