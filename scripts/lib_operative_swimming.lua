@@ -10,25 +10,30 @@ local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spGetUnitTeam, spGetTeamInfo = Spring.GetUnitTeam, Spring.GetTeamInfo
 local spGetUnitStates, spGetUnitCurrentCommand = Spring.GetUnitStates, Spring.GetUnitCurrentCommand
 local mathSin, mathRad, abs, min, floor = math.sin, math.rad, math.abs, math.min, math.floor
-local M = {names = {operativeasset=true, operativepropagator=true, operativeinvestigator=true}}
+local M = {names = {civilianagent=true, operativeasset=true, operativepropagator=true, operativeinvestigator=true}}
 local fps = (Game and Game.gameSpeed) or 30
 local cloakCooldownFrames = 60 * fps
 local damageInterval = 10 * fps
 local spAddUnitDamage = Spring.AddUnitDamage
+local spGetUnitIsDead = Spring.GetUnitIsDead
 local allied = {allied=true}
 
-function M.InWater(id, depth)
-    if spGetUnitTransporter(id) then return false end
+local function waterDepth(id)
+    if spGetUnitTransporter(id) then return 0 end
     local x,y,z = spGetUnitPosition(id)
-    return x ~= nil and y <= 2 and spGetGroundHeight(x,z) < -(depth or 1)
+    if not x or y > 2 then return 0 end
+    return -spGetGroundHeight(x,z)
 end
 
--- Unit rules share the wet/drying state between unit scripts and the engine's
--- cloak gate. Only water-entry/exit transitions write; no per-tick timer spam.
-function M.CloakBlocked(id)
+function M.InWater(id, depth)
+    return waterDepth(id) > (depth or 1)
+end
+
+-- Share wet/drying state with the engine cloak gate. Write only on transitions.
+local function cloakBlocked(id, depth)
     local wet = spGetUnitRulesParam(id, 'swim_cloak_pending') == 1
-    if M.InWater(id) then
-        if not wet and M.InWater(id, 8) then
+    if depth > 1 then
+        if not wet and depth > 8 then
             spSetUnitRulesParam(id, 'swim_cloak_pending', 1, allied)
         end
         return true
@@ -40,6 +45,39 @@ function M.CloakBlocked(id)
         return true
     end
     return frame < (spGetUnitRulesParam(id, 'swim_cloak_until') or 0)
+end
+
+function M.CloakBlocked(id)
+    return cloakBlocked(id, waterDepth(id))
+end
+
+-- Militia use the civilian rig. Exposure belongs to the actual unit, independent
+-- of its animation, or whether the civilian disguise can follow it into water.
+function M.NewExposure(id)
+    local nextDamageFrame, reported
+    return function(suspended)
+        local depth = waterDepth(id)
+        local blocked = cloakBlocked(id, depth)
+        if blocked then spSetUnitCloak(id, false) end
+        if depth <= 1 then reported = false end
+        if depth <= 8 then
+            nextDamageFrame = nil
+            return
+        end
+        local frame = spGetGameFrame()
+        if not nextDamageFrame then
+            nextDamageFrame = frame + damageInterval
+        elseif frame >= nextDamageFrame then
+            local ticks = 1 + floor((frame - nextDamageFrame) / damageInterval)
+            nextDamageFrame = nextDamageFrame + ticks * damageInterval
+            spAddUnitDamage(id, 100 * ticks)
+            if spGetUnitIsDead(id) then return end
+        end
+        if not suspended and not reported and GG and GG.ReportSwimming then
+            reported = GG.ReportSwimming(id) == true
+        end
+        return frame
+    end
 end
 
 -- One cycle in equal time steps. Shoulder sweep (forward positive), lift,
@@ -92,8 +130,7 @@ function M.New(id, turn, move, translationScale)
     local owner,style,lastFrame,phase,effort
     local surgeUntil = 0
     local active = false
-    local nextDamageFrame
-    local reportedSwimming = false
+    local updateExposure = M.NewExposure(id)
     local bodyNames = {"center", "Torso", "Head", "UpArm1", "UpArm2", "LowArm1", "LowArm2",
         "UpLeg1", "UpLeg2", "LowLeg1", "LowLeg2"}
     local function rotate(name, axis, degrees)
@@ -161,35 +198,15 @@ function M.New(id, turn, move, translationScale)
         Active = function() return active end,
         Hit = function() surgeUntil=spGetGameFrame()+4*fps end,
         Update = function(suspended)
-            local inWater = M.InWater(id)
-            if M.CloakBlocked(id) then spSetUnitCloak(id, false) end
-            if not inWater then reportedSwimming = false end
-            -- Exposure continues even while combat owns the animation.
-            local swimming = inWater and M.InWater(id, 8)
-            local frame = swimming and spGetGameFrame()
-            if not swimming then
-                nextDamageFrame = nil
-            elseif not nextDamageFrame then
-                nextDamageFrame = frame + damageInterval
-            elseif frame >= nextDamageFrame then
-                local ticks = 1 + floor((frame - nextDamageFrame) / damageInterval)
-                nextDamageFrame = nextDamageFrame + ticks * damageInterval
-                spAddUnitDamage(id, 100 * ticks)
-                if Spring.GetUnitIsDead(id) then return end
-            end
+            local frame = updateExposure(suspended)
             if suspended then active=false; return end
-            if not swimming then
+            if not frame then
                 if active then reset() end
                 active = false
                 return
             end
             if not active then reset() end
             active = true
-            -- One fixed-location radio report per swim, even if another body
-            -- animation temporarily suspends the strokes or we reach shallows.
-            if not reportedSwimming and GG and GG.ReportSwimming then
-                reportedSwimming = GG.ReportSwimming(id) == true
-            end
             refreshStyle()
             local dt=lastFrame and min((frame-lastFrame)/fps,.2) or 0
             lastFrame=frame

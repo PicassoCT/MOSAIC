@@ -3156,7 +3156,7 @@ end
                 -- Preserve the visible captive's attachment and pose; ordinary
                 -- following/transport mirroring must not take ownership back.
                 if GG.HumanShield and GG.HumanShield.IsHostage(persPack.myID) then
-                    transferUnitStatusToUnit(persPack.myID, persPack.syncedID, true)
+                    transferUnitStatusToUnit(persPack.myID, persPack.syncedID, true, true)
                     persPack.boolMoving, persPack.boolTransported = false, false
                     persPack.followGoal, persPack.oldSyncedPos = nil, nil
                     return frame + 5, persPack
@@ -3168,7 +3168,7 @@ end
 
                 -- The follower can be turning to catch up. Its heading must
                 -- never steer the operative away from the player's move order.
-                transferUnitStatusToUnit(persPack.myID, persPack.syncedID, true)
+                transferUnitStatusToUnit(persPack.myID, persPack.syncedID, true, true)
 
                 local x, y, z = Spring.GetUnitPosition(persPack.syncedID)
                 local mx, my, mz = Spring.GetUnitPosition(persPack.myID)

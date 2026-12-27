@@ -721,7 +721,7 @@ function transferStates(orgID, targID)
 end
 
 -- > Transfer UnitStats
-function transferUnitStatusToUnit(id, targetID, preserveFacing)
+function transferUnitStatusToUnit(id, targetID, preserveFacing, preventHealing)
     exP = Spring.GetUnitExperience(id)
     hp, maxHP, para, cap, bP = Spring.GetUnitHealth(id)
     newhp, newmaxHP, _, _, _ = Spring.GetUnitHealth(targetID)
@@ -729,6 +729,8 @@ function transferUnitStatusToUnit(id, targetID, preserveFacing)
 
     factor = (hp / maxHP)
     hp = math.ceil(newmaxHP * factor)
+    -- A healthy cover body must not heal damage dealt directly to its owner.
+    if preventHealing then hp = math.min(hp, newhp) end
 
     Spring.SetUnitHealth(targetID, {
         health = hp,

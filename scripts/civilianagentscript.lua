@@ -719,7 +719,8 @@ function script.HitByWeapon(x, z, weaponDefID, damage)
     end
     bodyBuild()
     StartThread(setAnimationState, getWalkingState(), getWalkingState())
-    damagedCoolDown = damagedCoolDown + (damage )
+    damagedCoolDown = damagedCoolDown + damage
+    return damage
 end
 
 function setCivilianUnitInternalStateMode(unitID, State, name)
@@ -2313,12 +2314,15 @@ function script.Killed(recentDamage, maxHealth)
 end
 
 
+local waterPolicy = include "lib_operative_swimming.lua"
+local updateExposure = waterPolicy.names[UnitDefs[unitDefID].name] and waterPolicy.NewExposure(unitID)
 local civilianID
 
 function spawnDecoyCivilian()
     -- spawnDecoyCivilian
     Sleep(10)
-    if boolBomberCharging or ownsCivilianDisguise(unitID, civilianID) then return end
+    if boolDying or boolBomberCharging or ownsCivilianDisguise(unitID, civilianID) then return end
+    if updateExposure and waterPolicy.CloakBlocked(unitID) then return end
     x, y, z = Spring.GetUnitPosition(unitID)
     civilianID = Spring.CreateUnit(randT(civilianWalkingTypeTable),
                                    x + randSign() * 5, y, z + randSign() * 5, 1,
@@ -2348,33 +2352,31 @@ function cloakLoop()
     Sleep(100)
 
     Spring.GiveOrderToUnit(unitID, CMD.FIRE_STATE, {0}, {})
-    if not boolBomberCharging and Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1 and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1 then
+    local function canDisguise()
+        return not boolBomberCharging and not boolDying
+            and Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1
+            and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1
+            and not (updateExposure and waterPolicy.CloakBlocked(unitID))
+    end
+    if canDisguise() then
         SetUnitValue(COB.WANT_CLOAK, 1)
         SetUnitValue(COB.CLOAKED, 1)
-        while spGetUnitIsCloaked(unitID) == false and not boolBomberCharging do
-            if Spring.GetUnitRulesParam(unitID, "betrayal_defector") == 1 or Spring.GetUnitRulesParam(unitID, "betrayal_pending") == 1 then break end
-            Sleep(100)
-        end
-        if not boolBomberCharging and Spring.GetUnitRulesParam(unitID, "betrayal_defector") ~= 1 and Spring.GetUnitRulesParam(unitID, "betrayal_pending") ~= 1 then
-            StartThread(spawnDecoyCivilian)
-        end
+        while not spGetUnitIsCloaked(unitID) and canDisguise() do Sleep(100) end
+        if canDisguise() then StartThread(spawnDecoyCivilian) end
     end
-    boolCloaked = spGetUnitIsCloaked(unitID)
-    --	echoOverload("invisible")
-    while true do
-        -- Keep the captured cover body until the hostage is released.
+    while not boolDying do
+        -- A hostage keeps the captured cover body until released.
         while GG.HumanShield and GG.HumanShield.IsHostage(unitID) do Sleep(100) end
-        boolCloaked = spGetUnitIsCloaked(unitID)
-        Sleep(100)
-        -- Capture may have happened during the sleep above.
-        while GG.HumanShield and GG.HumanShield.IsHostage(unitID) do
-            Sleep(100)
-            boolCloaked = spGetUnitIsCloaked(unitID)
+        if boolDying then return end
+        if updateExposure then
+            updateExposure()
+            if boolDying then return end
         end
-
+        boolCloaked = spGetUnitIsCloaked(unitID)
         if boolCloaked == false and boolDeCloaked == false then
             --			echoOverload("revealed")
             boolDeCloaked = true
+            SetUnitValue(COB.WANT_CLOAK, 0)
             Spring.SetUnitTooltip(unitID, "Militia : Cover blown")
             boolArmed = true
             Show(ak47)
