@@ -40,6 +40,7 @@ local glGetMatrix, glGetSun = gl.GetMatrixData, gl.GetSun
 local bitAnd, bitOr = math.bit_and, math.bit_or
 local profiles, active, loc = {}, {}, {}
 local shader, owner
+local layers = 15
 
 local function release(id)
     local item = active[id]
@@ -73,7 +74,7 @@ local function measure(id, def)
         end
     end
     if high<=low then return end
-    local profile={low=low, scale=30/(high-low),
+    local profile={low=low, scale=layers/(high-low),
         paint="%"..def..":0", material="%"..def..":1"}
     profiles[def]=profile
     return profile
@@ -172,7 +173,7 @@ function gadget:DrawWorld()
                 glUniform(loc.diffuseLight,glGetSun("diffuse","unit"))
             end
             local p=item.profile
-            glUniform(loc.build,p.low,p.scale,progress*33)
+            glUniform(loc.build,p.low,p.scale,progress,layers)
             glTexture(0,p.paint)
             glTexture(1,p.material)
             glPushMatrix()

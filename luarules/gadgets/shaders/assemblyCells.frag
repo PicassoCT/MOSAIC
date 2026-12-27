@@ -5,7 +5,7 @@ uniform vec3 teamColor;
 uniform vec3 sunDirection;
 uniform vec3 diffuseLight;
 uniform vec3 ambientLight;
-uniform vec3 build; // base height, cells per model unit, completed layers
+uniform vec4 build; // base height, cells per model unit, progress, layer count
 in vec3 localPos;
 in vec3 worldNormal;
 in vec2 uv;
@@ -18,11 +18,13 @@ float orderInLayer(vec3 cell) {
 
 void main() {
     vec3 cell = floor((localPos - vec3(0., build.x, 0.)) * build.y);
-    // Stagger four adjacent rows. Stable per cell, even when construction stalls.
-    float layer = clamp(cell.y, 0., 29.) + 4. * orderInLayer(cell);
+    // Stagger two adjacent rows. Stable per cell, even when construction stalls.
+    const float stagger = 2.;
+    float last = build.w - 1.;
+    float layer = clamp(cell.y, 0., last) + stagger * orderInLayer(cell);
     vec4 paint = texture(diffuseTex, uv);
     vec4 material = texture(materialTex, uv);
-    if (build.z <= layer || material.a < 0.5) discard;
+    if (build.z * (last + stagger) <= layer || material.a < 0.5) discard;
     vec3 base = mix(paint.rgb, teamColor, paint.a);
     float sun = max(dot(normalize(worldNormal), sunDirection), 0.);
     if (!gl_FrontFacing) {
