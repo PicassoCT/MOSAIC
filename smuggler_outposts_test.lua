@@ -24,7 +24,19 @@ local function add(id,def,team,x,z,built)
  return u[id]
 end
 local function all() local r={};for id,v in pairs(u) do if not v.dead then r[#r+1]=id end end;table.sort(r);return r end
+-- Team 4 shares team 1's sight. Team 3 is a separate, dynamic ally of team 2.
+local allyOf={[0]=10,11,12,13,11}
+local vision,queries,allied=false,0,true
 local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u[id]~=nil end,
+ GetTeamList=function() return {0,1,2,3,4} end,
+ GetTeamAllyTeamID=function(team) return allyOf[team] end,
+ IsPosInLos=function(x,y,z,ally)
+  assert(x==100 and y==0 and z==1000)
+  queries=queries+1
+  if ally==11 then return vision end
+  assert(ally==13,'owner, Gaia or invalid sight query')
+  return true
+ end,
  GetUnitIsDead=function(id) return not u[id] or u[id].dead end,GetUnitTeam=function(id) return u[id].team end,
  GetUnitDefID=function(id) return u[id] and u[id].def end,GetAllUnits=function()error('departure scanned the whole city')end,
  GetTeamUnitsByDefs=function(team,def)
@@ -39,7 +51,9 @@ local S={GetGaiaTeamID=function() return 0 end,ValidUnitID=function(id) return u
  SetUnitNeutral=function(id,v) u[id].neutral=v end,
  SetUnitAlwaysVisible=function(id,v) u[id].visible=v end,
  SetUnitCloak=function(id,v) u[id].cloaked=v end,SetUnitStealth=function(id,v) u[id].stealth=v end,
- AreTeamsAllied=function(a,b) return a==b end,GetUnitIsBuilding=function(id) return u[id].making end,
+ AreTeamsAllied=function(a,b)
+  return allyOf[a]==allyOf[b] or (allied and ((a==2 and b==3) or (a==3 and b==2)))
+ end,GetUnitIsBuilding=function(id) return u[id].making end,
  GetUnitsInCylinder=function(x,z,r) local a={};for _,id in ipairs(all()) do
   if (u[id].x-x)^2+(u[id].z-z)^2<=r*r then a[#a+1]=id end end;return a end,
  GetGroundHeight=function() return 0 end,TestMoveOrder=function() return true end,
@@ -95,7 +109,7 @@ add(21,2,2);api.Finish(21,2,2);assert(pay==2*cfg.batchMaterial)
 add(22,2,2,100,1000,.5);api.Track(22,2,2,10);api.Capture(10);u[10].team=1
 assert(not api.BuildStep(10,2,22,2,.1));api.Finish(22,2,1);assert(pay==2*cfg.batchMaterial)
 u[10].team=2
--- No reveal from friendly armor, airborne aircraft, or agents.
+-- Without LOS, proximity alone still requires hostile mobile ground military.
 add(40,5,2,110,1000);add(41,6,1,120,1000);add(42,7,1,130,1000)
 api.Frame(465);assert(u[10].cloaked and api.Cloak(10))
 add(43,5,0,150,1000);api.Frame(480)
@@ -132,5 +146,24 @@ u[stolen].team=1;S.SetUnitNeutral(stolen,false)
 api.Frame(645)
 assert(not G.SmugglerTraffic[stolen] and not u[stolen].neutral and not u[stolen].dead)
 api.Frame(9000);assert(not next(G.SmugglerTraffic))
+-- A disguised scout provides sight even though the cloaked post is not yet a visible unit.
+u[42].cloaked=true
+u[41].dead=true
+queries=0
+api.Frame(9015)
+assert(queries==1 and api.Cloak(50),'shared sight must be checked once, allied sight ignored')
+vision=true
+api.Frame(9030)
+assert(not api.Cloak(50) and u[50].cloaked==false and u[50].stealth==false)
+assert(u[50].rules.smuggler_revealed==1 and u[42].cloaked,'scouting exposed the observer')
+vision=false
+queries=0
+api.Frame(9045)
+assert(queries==0 and not api.Cloak(50),'lost sight retriggered discovery or allowed recloak')
+add(52,1,2);api.Track(52,1,2)
+allied=false
+api.Frame(9060)
+assert(not api.Cloak(52),'changed alliances did not update discovery')
+print('PASS: enemy sight, shared vision, live alliances and permanent discovery')
 print('PASS: older pickups, nearest completed team safehouse, capture, rerouting and waiting')
-print('PASS: border and faction placement, paid production, stalls, bounded inbound traffic, one-time payout, captures, military-only discovery and convoy cleanup')
+print('PASS: border and faction placement, paid production, stalls, bounded inbound traffic, one-time payout, captures, ground military discovery and convoy cleanup')
