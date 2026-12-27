@@ -239,9 +239,34 @@ local boolAiming = false
 local boolIsBuilding = false
 if not GG.OperativesDiscovered then GG.OperativesDiscovered = {} end
 
+-- One sequence per team across all safehouses. The starting Investigator
+-- takes the original look. Reveals and transfers never advance the sequence.
+local function selectInvestigatorAppearance(groups, teamID)
+    if not groups.CoatBody then return end -- standalone rig
+    GG.InvestigatorCoatNext = GG.InvestigatorCoatNext or {}
+    local coat = GG.InvestigatorCoatNext[teamID]
+    GG.InvestigatorCoatNext[teamID] = not coat
+    if coat then
+        for index, mesh in pairs(groups.CoatHeadDeco) do
+            groups.HeadDeco[index] = mesh
+        end
+    else
+        groups.CoatBody, groups.CoatTail = nil, nil
+        groups.LockLeft, groups.LockRight = nil, nil
+    end
+end
+
 function showBody()
-	showT(upperBodyPieces)
-	showT(lowerBodyPieces)
+    -- The coat meshes inherit the same bones. Keep animation masks and
+    -- weapon, backpack and laptop attachments on the original rig.
+    if TablesOfPiecesGroups.CoatBody then
+        showT(TablesOfPiecesGroups.CoatBody)
+        Show(Pistol)
+        Show(backpack)
+    else
+        showT(upperBodyPieces)
+        showT(lowerBodyPieces)
+    end
 	Show(FoldtopFolded)
 	showT(shownPieces)
     -- This model's cigarette is HeadDeco7 (HeadDeco5 on the propagator).
@@ -255,7 +280,7 @@ function showBody()
         ponyTailChosen = true
         boolHasPonyTail = tail[1] ~= nil and getGlobalLimitedRessource("investigatorponytail", 5)
     end
-    if boolHasPonyTail then showT(tail) end
+    if boolHasPonyTail then showT(TablesOfPiecesGroups.CoatTail or tail) end
     if not tailWindStarted and boolHasPonyTail
         and tail[1] ~= nil and (Spring.GetUnitPieceMap(unitID) or {}).TailRotator then
         tailWindStarted = true
@@ -275,10 +300,12 @@ function script.Create()
 	GG.OperativesDiscovered[unitID] = nil
 
     TablesOfPiecesGroups = getPieceTableByNameGroups(false, true)
+    selectInvestigatorAppearance(TablesOfPiecesGroups, myTeamID)
 	hideAll(unitID)
 	shownPieces = randShowHide(unpack(TablesOfPiecesGroups["HeadDeco"]))
 	showBody()
 	setupAnimation()
+    Hide(FoldtopFolded)
     Show(FoldtopUnfolded)
     Hide(MuzzleFlashPistol)
 	StartThread(flyingMonitored)

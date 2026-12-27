@@ -30,7 +30,7 @@ local OperativeInvestigator = Human:New{
 	CanStop = true,
 
 	script 				= "operativeInvestigatorScript.lua",
-	objectName        	= "operative_investigator.dae",
+	objectName        	= "operative_investigator_variants.dae",
 
 		buildPic = "operativeinvestigator.png",
 	iconType ="operativeinvestigator",
@@ -78,7 +78,7 @@ local OperativeInvestigator = Human:New{
 	customParams = {
 		helptext		= "Investigative Operative",
 		baseclass		= "Human", -- TODO: hacks
-		normaltex = "unittextures/operative_investigator_normal.dds",
+		normaltex = "unittextures/operative_investigator_variants_normal.dds",
     },
 	
 	fireState= 1,
