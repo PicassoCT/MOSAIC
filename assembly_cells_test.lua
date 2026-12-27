@@ -39,8 +39,8 @@ local env=setmetatable({
         GetUniformLocation=function(_,n) return n end,GetSun=rgb,GetMatrixData=matrix,
         Uniform=function(n,...)
             if n=='build' then
-                local low,scale,value=...
-                assert(low==0 and scale==2.5)
+                local low,scale,value,layers=...
+                assert(low==0 and scale==1.25 and layers==15)
                 build=value
             elseif n=='teamColor' then assert(select('#',...)==3) end
         end,UnitRaw=function(id,raw) assert(raw);drawn[id]=build end},{__index=function() return noop end})
@@ -65,9 +65,9 @@ g:UnitCreated(16,11,0,nil)
 for id=12,16 do assert(not masks[id]) end
 assert(masks[10]==192 and masks[11]==192)
 g:DrawWorld()
-assert(drawn[10]==8.25 and drawn[11]==24.75)
+assert(drawn[10]==.25 and drawn[11]==.75)
 drawn={};hidden=true;g:DrawWorld();assert(not next(drawn));hidden=false
-progress[10]=.5;g:DrawWorld();assert(drawn[10]==16.5 and drawn[11]==24.75)
+progress[10]=.5;g:DrawWorld();assert(drawn[10]==.5 and drawn[11]==.75)
 masks[10]=128
 g:UnitFinished(10);assert(masks[10]==191)
 g:UnitTaken(11);assert(masks[11]==255)
