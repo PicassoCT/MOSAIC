@@ -8,6 +8,26 @@ function M.New(S,G,Game,defs,names,CMD,policy)
     local receiverDef=names[cfg.destination].id
     local getTeamUnitsByDefs=S.GetTeamUnitsByDefs
     local gaia=S.GetGaiaTeamID()
+    -- Each ally team shares one sight map. Keep a representative team for
+    -- live alliance checks, and exclude the city's Gaia sight altogether.
+    local observers={}
+    local gaiaAlly=S.GetTeamAllyTeamID(gaia)
+    for _,team in ipairs(S.GetTeamList()) do
+        local ally=S.GetTeamAllyTeamID(team)
+        if ally~=gaiaAlly then observers[ally]=team end
+    end
+    local function discovered(owner,x,y,z)
+        -- Test the location: the outpost itself is still cloaked.
+        for ally,team in pairs(observers) do
+            if not S.AreTeamsAllied(owner,team) and S.IsPosInLos(x,y,z,ally) then return true end
+        end
+        for _,other in ipairs(S.GetUnitsInCylinder(x,z,cfg.revealRadius) or {}) do
+            local def=defs[S.GetUnitDefID(other)]
+            if def and policy.militaryNames[def.name] and not def.canFly and (def.speed or 0)>0
+                and not S.AreTeamsAllied(owner,S.GetUnitTeam(other)) then return true end
+        end
+        return false
+    end
     local function alive(id) return id and S.ValidUnitID(id) and not S.GetUnitIsDead(id) end
     local function ready(id)
         local hp,_,stun,_,built=S.GetUnitHealth(id)
@@ -168,17 +188,12 @@ function M.New(S,G,Game,defs,names,CMD,policy)
         if frame%15~=0 then return end
         for id,post in pairs(posts) do
             if alive(id) then
-                local x,_,z=S.GetUnitPosition(id)
-                if S.GetUnitRulesParam(id,'smuggler_revealed')~=1 then
-                    for _,other in ipairs(S.GetUnitsInCylinder(x,z,cfg.revealRadius) or {}) do
-                        local def=defs[S.GetUnitDefID(other)]
-                        if def and policy.militaryNames[def.name] and not def.canFly and (def.speed or 0)>0
-                            and not S.AreTeamsAllied(S.GetUnitTeam(id),S.GetUnitTeam(other)) then
-                            api.Reveal(id);break
-                        end
-                    end
+                local x,y,z=S.GetUnitPosition(id)
+                local owner=S.GetUnitTeam(id)
+                if x and S.GetUnitRulesParam(id,'smuggler_revealed')~=1 and discovered(owner,x,y,z) then
+                    api.Reveal(id)
                 end
-                if ready(id) and G.MaterialEconomy.Side(S.GetUnitTeam(id))=='antagon' then
+                if ready(id) and G.MaterialEconomy.Side(owner)=='antagon' then
                     local making=S.GetUnitIsBuilding(id)
                     local producing=false
                     local batch=batches[making]
