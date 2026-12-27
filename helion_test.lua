@@ -212,10 +212,19 @@ print('PASS: intercepted decoy cancels exhaust, arcs into the city, trails smoke
 -- Exercise the client event with and without sight of the beam.
 do
     local receive,heard,los,full=nil,0,false,false
-    local env=setmetatable({gadget={},VFS={Include=dofile},
+    local frame,draws,vertices,colors=1,0,0,{}
+    local function noop() end
+    local env=setmetatable({gadget={},VFS={Include=dofile},Game={gameSpeed=30},
         gadgetHandler={IsSyncedCode=function()return false end,
             AddSyncAction=function(_,key,fn)assert(key=='helion_beam');receive=fn end},
-        Spring={GetGameFrame=function()return 1 end,GetSpectatingState=function()return full,full end,
+        GL={ONE=1,TRIANGLE_STRIP=5,SRC_ALPHA=770,ONE_MINUS_SRC_ALPHA=771},
+        gl={DepthTest=noop,DepthMask=noop,Blending=noop,
+            BeginEnd=function(mode,fn,...)assert(mode==5); draws=draws+1;fn(...) end,
+            Color=function(...) colors[#colors+1]={...} end,
+            Vertex=function(x,y,z) assert(x==x and y==y and z==z);vertices=vertices+1 end},
+        Spring={GetGameFrame=function()return frame end,GetSpectatingState=function()return full,full end,
+            GetCameraPosition=function()return 1,100,1 end,
+            GetTeamColor=function(team)assert(team==7);return .95,.23,.17 end,
             GetMyAllyTeamID=function()return 3 end,IsPosInLos=function()return los end,
             PlaySoundFile=function(path,volume,x,y,z)
                 assert(path=='sounds/weapons/laser/helion.ogg' and volume>0 and x==2 and y==3 and z==4)
@@ -224,9 +233,23 @@ do
             end}},{__index=_G})
     setfenv(assert(loadfile('luarules/gadgets/game_helion.lua')),env)()
     env.gadget:Initialize()
-    local function fire() receive('helion_beam',1,2,3,4,10,20,30) end
-    fire();assert(heard==0)
+    local function fire() receive('helion_beam',1,2,3,4,10,20,30,7) end
+    local function draw(at)
+        frame,draws,vertices,colors=at,0,0,{}
+        env.gadget:DrawWorld()
+        return draws
+    end
+    fire();assert(heard==0 and draw(1)==0)
     los=true;fire();assert(heard==1)
+    assert(draw(1)==1 and vertices==14 and colors[4][1]>.95)
+    assert(draw(451)==1)
+    local r,g,b=unpack(colors[4])
+    assert(math.abs(g/r-.23/.95)<1e-6 and math.abs(b/r-.17/.95)<1e-6,'trail lost team colour')
+    local halfAlpha=colors[4][4]
+    assert(halfAlpha>0 and halfAlpha<1)
+    assert(draw(900)==1 and colors[4][4]>0 and colors[4][4]<halfAlpha)
+    assert(draw(901)==0 and draw(902)==0 and heard==1)
+    print('PASS: team-coloured afterglow, fading and cleanup at 30 game seconds')
     los=false;full=true;fire();assert(heard==2)
     print('PASS: Helion positional sound is limited to visible beams or full-view spectators')
 end
