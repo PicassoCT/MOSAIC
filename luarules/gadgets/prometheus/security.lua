@@ -308,6 +308,9 @@ return function(side)
                             reason='waiting: perimeter budget'
                         elseif c.risk(slot.pos,500)>=2 or not laneClear(plan) or not buildable(slot) then
                             slot.retry=c.frame+policy.retryFrames;reason='waiting: safe perimeter site / clear exit'
+                        elseif slot.name=='brehmerwall' and c.wallAllowed and not c.wallAllowed(slot) then
+                            slot.retry=c.frame+policy.retryFrames
+                            return 'waiting: preserve vehicle access'
                         elseif c.build(builder,slot.name,{pos=slot.pos,facing=slot.facing,security=slot.key}) then
                             construction={builder=builder,site=site.id}
                             slot.retry=c.frame+policy.retryFrames

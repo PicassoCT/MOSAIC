@@ -472,6 +472,10 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         if side~='protagon' or not materialPolicy.militaryNames[def.name] then return cost end
         return cost*(spGetTeamRulesParam(teamID,'military_material_multiplier') or materialPolicy.protagonMaterialMultiplier)
     end
+    local checkWall=VFS.Include("luarules/gadgets/prometheus/wall_access.lua")(safe,assembly)
+    local function wallAllowed(slot)
+        return checkWall(slot,owned,pending,houses)
+    end
     local function build(id,name,h)
         if debt>0 and name~=trade.sell and name~="icon_cybercrime" then return false end
         local def=UnitDefNames[name]
@@ -483,7 +487,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
             params={h.pos.x,Spring.GetGroundHeight(h.pos.x,h.pos.z),h.pos.z,h.facing or 0}
         end
         if send(id,-def.id,params,"produce "..name) then
-            pending[id]={target=name,source=definition(id).id,house=h and h.id,pos=h and h.pos,
+            pending[id]={target=name,source=definition(id).id,house=h and h.id,pos=h and h.pos,facing=h and h.facing,
                 progressDistance=h and (h.smuggler or (h.id and name==safe)) and siteDistance(id,h.pos),
                 containment=h and h.containment,security=h and h.security,smuggler=h and h.smuggler,expires=frame+1800}
             counts[name]=count(name)+1
@@ -544,7 +548,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local function securityContext()
         return {frame=frame,owned=owned,ready=ready,pending=pending,threats=threats,
             definition=definition,position=position,available=available,count=count,
-            productionBusy=productionBusy,build=build,send=send,move=move,risk=risk,funded=afford,
+            productionBusy=productionBusy,build=build,wallAllowed=wallAllowed,send=send,move=move,risk=risk,funded=afford,
             walkers=caution.walkers,busy=busy,job=function(id) return orders[id] and orders[id].job end}
     end
     local function borderSite(defID,builders,limit)
@@ -1079,7 +1083,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local context={frame=frame,home=home,houses=houses,targets=targets,servers=count('propagandaserver'),
             metal=budgetM,energy=budgetE,reserveMetal=diagnostics.reserveMetal or 0,
             reserveEnergy=diagnostics.reserveEnergy or 0,builders={},guards={},structures={},pending={},
-            build=build,move=move,risk=risk}
+            build=build,wallAllowed=wallAllowed,move=move,risk=risk}
         for _,p in pairs(pending) do if p.containment then context.pending[p.containment]=true end end
         for _,id in ipairs(owned) do
             local def=definition(id)

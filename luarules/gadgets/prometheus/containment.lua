@@ -511,6 +511,12 @@ return function(side,terrain)
                     local d=distance(u.pos,slot.pos)
                     if d<=policy.maximumBuilderDistance^2 and (not score or d<score) then builder,score=u,d end
                 end
+                if builder and slot.name=='brehmerwall' and context.wallAllowed and not context.wallAllowed(slot) then
+                    failedLines[plan.axis..':'..plan.cut]=context.frame+policy.retryFrames*10
+                    plan=nil;search=nil;nextSearch=context.frame+policy.retryFrames
+                    M.status='replanning: preserve vehicle access'
+                    return
+                end
                 if builder and context.build(builder.id,slot.name,{pos=slot.pos,facing=slot.facing,containment=slot.key}) then
                     slot.attempts=slot.attempts+1;slot.retry=context.frame+policy.retryFrames
                     M.status='building '..slot.name
