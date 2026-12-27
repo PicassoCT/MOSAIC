@@ -4,6 +4,16 @@ local mathMax,mathMin,mathFloor=math.max,math.min,math.floor
 return function(teamID, gaia, baseCaps)
     local self={tier=0,opponentVictories=0,won=0,drawn=0,mode='balanced',visible=0,material=0}
     local observed,hits,conflicts={},{},{}
+    local results={}
+    function self.RecentBalance(frame,window)
+        local balance=0
+        for i=#results,1,-1 do
+            local r=results[i]
+            if frame-r.frame>window then table.remove(results,i)
+            else balance=balance+r.delta end
+        end
+        return balance
+    end
     local function value(def) return mathMax(100,def and def.metalCost or 100) end
     local function relevant(def)
         return def and (#(def.weapons or {})>0 or def.name:find('operative')
@@ -80,6 +90,9 @@ return function(teamID, gaia, baseCaps)
                     result='opponent victory'
                 elseif c.won>c.lost*1.1 then self.won=self.won+1;result='AI victory'
                 else self.drawn=self.drawn+1 end
+                if result~='draw' then
+                    results[#results+1]={frame=frame,delta=c.won>c.lost and 1 or -1}
+                end
                 Spring.Echo('Prometheus engagement team '..teamID..' vs '..team..': '..result
                     ..'; lost_material='..c.lost..'; destroyed_material='..c.won..'; response_tier='..self.tier)
                 conflicts[team]=nil

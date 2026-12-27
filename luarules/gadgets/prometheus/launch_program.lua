@@ -11,7 +11,11 @@ return function(side,policy)
     end
     function M.Reserved(id) return reserved[id] end
     function M.Courier() return delivery and reserved[delivery.truck] and delivery.truck end
-    function M.Upgrade(count,frame)
+    function M.Upgrade(count,frame,urgent)
+        -- The safehouse can build the delivery truck. Under severe pressure
+        -- the assembly is optional, the two-server supply floor still applies.
+        if urgent and side=='antagon' and frame>=policy.establishFrames
+            and count('propagandaserver')>=policy.minimumServers then committed=true end
         if side~='antagon' or not established(count,frame) then return end
         -- Rebuild income after losses, while Update keeps existing cargo and
         -- launchers working. Commitment must not prevent economic recovery.

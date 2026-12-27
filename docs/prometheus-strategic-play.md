@@ -41,7 +41,7 @@ combat rules change. Runtime skirmish strength has **not** been validated in Rec
 - Assassin assets approach exposed enemy operatives for targeted attacks rather
   than being misassigned to building raids. Anti-air trucks select airborne
   targets and anti-armour gunships select ground targets.
-- Send at most three combat units to a target per decision pass, use offset
+- In ordinary skirmishes start with three attackers per target, use offset
   approaches, prefer valuable low-threat targets, defend a threatened hub and
   withdraw units below 40% health or facing overwhelming visible threats.
 - Attack hostile live public objectives and restore friendly destroyed ones.
@@ -69,6 +69,41 @@ it ignores dynamic obstacles, and passages smaller than a sample cell may be
 missed. Construction retries still handle actual local access failures.
 The expansion log reports the selected house, district, entrance count/width
 and existing investment. Tuning lives in `configs/prometheus/expansion.lua`.
+
+## Endgame
+
+The strategy evaluates the last eight minutes of observed engagements on its
+usual three-second tick. A win adds one, a loss subtracts one. Neither side
+can read the other team's inventory or bank balance. The thresholds live in
+`luarules/configs/prometheus/endgame.lua`.
+
+**Protagon** enters **close the net** with a positive balance, 12 available
+combatants, 8,000 spare material and an active, charged Helion with both
+sentries in range. Perimeter construction can continue. Debt, a threat at
+home or near the Helion, loss of protection, a negative balance, fewer than
+eight available combatants or less than 3,000 spare material ends the push.
+A 30-second delay prevents immediate re-entry.
+
+After reserving guards, escorts and specialists, aim for 55% assault, 25%
+flank cover and 20% defence. The assault waits for two thirds to assemble.
+Wounded units fall back individually. Local opposition can force the group
+to withdraw. Launch facilities and payloads come first, then rebuilding
+operatives, safehouses, assemblies and income. An investigator can pursue
+a production lead. The assault force can approach that block but cannot
+fire on a suspect house or a graph position. With no priority leads, use
+public buildings and sector visits to alternate sweeps with objective work.
+
+**Antagon** enters **survive and launch** at a balance of −2 or worse with
+five or fewer healthy combatants. Restore two Propagators first. Spread
+new safehouses across safer districts. Preserve two income servers, skip
+optional expansion and use the safehouse's delivery truck menu to pursue
+the launch without requiring an assembly. Guards and escorts remain on duty.
+After a minimum minute, recover normal play with nine healthy combatants or
+a nonnegative balance.
+
+The periodic `tactics` report lists decisions for available fighters. It
+counts assignments, not successful hits. The assault count includes members
+forming up. Reserved guards and active raids have separate owners.
 
 ## Operative routes near water
 

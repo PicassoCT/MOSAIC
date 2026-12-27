@@ -38,7 +38,7 @@ return function(policy, teamID, gaia)
                             local old=raids[host.id]
                             if not old or value>old.value then
                                 raids[host.id]={id=host.id,pos=host.pos,def=host.def,value=value,
-                                    kind='production',confirmed=true,network=true}
+                                    kind='production',producerName=def.name,confirmed=true,network=true}
                             end
                         elseif not seen then
                             local old=contacts[id]

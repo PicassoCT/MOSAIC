@@ -22,11 +22,14 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
     local spGetUnitIsBuilding=Spring.GetUnitIsBuilding
     local spGetUnitPosition=Spring.GetUnitPosition
     local spGetUnitTeam=Spring.GetUnitTeam
+    local spGetUnitIsActive=Spring.GetUnitIsActive
     local spGetUnitIsStunned=Spring.GetUnitIsStunned
     local spGetUnitRulesParam=Spring.GetUnitRulesParam
     local spGetTeamRulesParam=Spring.GetTeamRulesParam
     local caution=VFS.Include("luarules/gadgets/prometheus/unit_caution.lua")(allyTeamID)
     local adaptation=VFS.Include("luarules/gadgets/prometheus/adaptation.lua")(teamID,gaia,caps)
+    local doctrine=VFS.Include("luarules/gadgets/prometheus/endgame.lua")()
+    local balance,healthyCombat=0,0
     local productionCapacity=VFS.Include("luarules/gadgets/prometheus/production_capacity.lua")()
     local containment=VFS.Include("luarules/gadgets/prometheus/containment.lua")(side,terrain)
     local objectivePolicy=VFS.Include("luarules/configs/prometheus/objectives.lua")
@@ -196,7 +199,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         return value
     end
+    local function combatUnit(def)
+        return mobile(def) and not specialistNames[def.name] and #(def.weapons or {})>0
+    end
     local function scan()
+        healthyCombat=0
         zap.Begin()
         owned=Spring.GetTeamUnits(teamID) or {};table.sort(owned)
         ready,counts,ownedWalkers={},{},{}
@@ -206,7 +213,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 counts[def.name]=count(def.name)+1
                 if caution.walkers[def.name] then ownedWalkers[#ownedWalkers+1]=id end
                 local hp,maxHP,paralyze,_,built=Spring.GetUnitHealth(id)
-                if hp and (built or 0)>=1 and (paralyze or 0)<hp then ready[id]=true end
+                if hp and (built or 0)>=1 and (paralyze or 0)<hp then
+                    ready[id]=true
+                    if side=="antagon" and maxHP and hp>=maxHP*.4 and combatUnit(def) and available(id) then
+                        healthyCombat=healthyCombat+1
+                    end
+                end
                 local order=orders[id]
                 if zapPolicy.operatives[def.id] and order and order.job=="covert sabotage" then
                     -- A moving ground target can lead a cloaked agent away
@@ -428,7 +440,13 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         for _,h in ipairs(candidates) do
             if scores[h.id] then
                 local failure=blockedSites[h.id]
-                local s=scores[h.id]+risk(h.pos,1000)*800
+                local exposure=risk(h.pos,1000)
+                local s=scores[h.id]+exposure*800
+                if doctrine.surviving then
+                    -- Prefer a separate low-risk district, preserving all hard
+                    -- connectivity, placement and launch separation checks.
+                    s=s+exposure*2400+4000*(details[h.id] and details[h.id].concentration or 0)
+                end
                 local failures=failure and failure.failures or 0
                 -- Try untested sites before recycling failed construction.
                 if not score or failures<bestFailures or (failures==bestFailures and s<score) then
@@ -737,12 +755,19 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         if builder then build(builder,cfg.product,{pos=nearest}) end
     end
+    local function replaceOperatives()
+        for _,id in ipairs(owned) do
+            if count(operative)>=2 then break end
+            if available(id) and definition(id).name==safe and not busy(id) then build(id,operative) end
+        end
+    end
     local function economy()
         diagnostics.economy="waiting: producers busy / roster at role limits"
         diagnostics.economyBlocker=nil
         emergencySale()
         local defenceM,defenceE=0,0
         if debt<=0 then
+            if doctrine.surviving then replaceOperatives() end
             if side=="antagon" then diagnostics.smuggling=smuggle() end
             defenceM,defenceE=airspaceDefense()
         else
@@ -753,9 +778,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         -- A second assembly must not consume the Helion morph or first shot.
         reserve(defenceM,defenceE)
         local desiredServers=math.min(caps.servers,1+math.floor(frame/5400)+math.min(2,caps.tier))
-        local wantsAssembly=count(assembly)<caps.assemblies and count("propagandaserver")>=2
+        -- Keep the supply floor. Extra income and conventional expansion
+        -- can wait until both launch facilities and their cargo are funded.
+        if doctrine.surviving then desiredServers=objectivePolicy.minimumServers end
+        local wantsAssembly=not doctrine.surviving and count(assembly)<caps.assemblies and count("propagandaserver")>=2
         local wantsBase=wantsAirspaceDefense() and count(helionPolicy.morphFrom)==0
-        local wantedUpgrade=launchProgram.Upgrade(count,frame)
+        local wantedUpgrade=launchProgram.Upgrade(count,frame,doctrine.surviving)
             or (wantsBase and helionPolicy.morphFrom)
             or (wantsAssembly and count(assembly)>=1 and assembly or nil)
             or count("propagandaserver")<desiredServers and "propagandaserver"
@@ -839,11 +867,11 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         local combatCount=0
         for _,id in ipairs(owned) do
             local def=definition(id)
-            if def and mobile(def) and not specialistNames[def.name] and #(def.weapons or {})>0 then combatCount=combatCount+1 end
+            if def and combatUnit(def) then combatCount=combatCount+1 end
         end
         for _,p in pairs(pending) do
             local def=UnitDefNames[p.target]
-            if def and mobile(def) and not specialistNames[p.target] and #(def.weapons or {})>0 then combatCount=combatCount+1 end
+            if def and combatUnit(def) then combatCount=combatCount+1 end
         end
         diagnostics.combatCount=combatCount
         diagnostics.productionCapped=combatCount>=caps.combat or count(operative)>=caps.operatives
@@ -895,28 +923,30 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 -- before filling optional specialist slots. Actual build menus
                 -- and costs below still decide what this producer can supply.
                 if count(operative)<2 then choices[#choices+1]=operative end
-                if count("air_copter_scoutlett")<1 then choices[#choices+1]="air_copter_scoutlett" end
-                if count("civilianagent")<1 then choices[#choices+1]="civilianagent" end
+                if not doctrine.surviving and count("air_copter_scoutlett")<1 then choices[#choices+1]="air_copter_scoutlett" end
+                if not doctrine.surviving and count("civilianagent")<1 then choices[#choices+1]="civilianagent" end
                 for _,name in ipairs(security.Recruitment(securityState) or {}) do
                     -- The bounded security complement must still be recruited
                     -- when an older skirmish roster already fills its own cap.
                     choices[#choices+1]=name
                 end
-                if combatCount<caps.combat and count("propagandaserver")>=1 then
-                    for _,name in ipairs(counters[adaptation.mode]) do
-                        if count(name)<caps.counterPerType then choices[#choices+1]=name end
+                if not doctrine.surviving then
+                    if combatCount<caps.combat and count("propagandaserver")>=1 then
+                        for _,name in ipairs(counters[adaptation.mode]) do
+                            if count(name)<caps.counterPerType then choices[#choices+1]=name end
+                        end
                     end
-                end
-                if count(operative)<caps.operatives then choices[#choices+1]=operative end
-                if count("air_copter_scoutlett")<caps.scouts then choices[#choices+1]="air_copter_scoutlett" end
-                if count("operativeasset")<caps.assets and count("propagandaserver")>=1 then choices[#choices+1]="operativeasset" end
-                if count("civilianagent")<caps.agents then choices[#choices+1]="civilianagent" end
-                if combatCount<caps.combat and count("propagandaserver")>=1 then
-                    local roster=side=="antagon" and {"ground_walker_mg","ground_walker_drone","civilian_truck_mg","ground_walker_flame","air_copter_antiarmor"}
-                        or {"ground_walker_mg","ground_truck_mg","air_copter_mg","air_copter_antiarmor"}
-                    if armored>0 then table.insert(roster,1,"air_copter_antiarmor") end
-                    if airborne>0 then table.insert(roster,1,"ground_truck_rocket") end
-                    for _,name in ipairs(roster) do if count(name)<caps.rosterPerType then choices[#choices+1]=name end end
+                    if count(operative)<caps.operatives then choices[#choices+1]=operative end
+                    if count("air_copter_scoutlett")<caps.scouts then choices[#choices+1]="air_copter_scoutlett" end
+                    if count("operativeasset")<caps.assets and count("propagandaserver")>=1 then choices[#choices+1]="operativeasset" end
+                    if count("civilianagent")<caps.agents then choices[#choices+1]="civilianagent" end
+                    if combatCount<caps.combat and count("propagandaserver")>=1 then
+                        local roster=side=="antagon" and {"ground_walker_mg","ground_walker_drone","civilian_truck_mg","ground_walker_flame","air_copter_antiarmor"}
+                            or {"ground_walker_mg","ground_truck_mg","air_copter_mg","air_copter_antiarmor"}
+                        if armored>0 then table.insert(roster,1,"air_copter_antiarmor") end
+                        if airborne>0 then table.insert(roster,1,"ground_truck_rocket") end
+                        for _,name in ipairs(roster) do if count(name)<caps.rosterPerType then choices[#choices+1]=name end end
+                    end
                 end
                 local materialShortfall=budgetE<reserveEnergy
                 for _,name in ipairs(choices) do
@@ -1027,6 +1057,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     local d2=distance(p,t.pos)
                     if role then d2=coast.Cost(attacker,p,t.pos,d2) end
                     local s=t.value/(1+d2/1000000+danger)
+                    if doctrine.closing then s=doctrine.Priority(t)+s/(1+s) end
                     if not score or s>score then best,score=t,s end
                 end
             end
@@ -1088,8 +1119,34 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         end
         diagnostics.resting=resting
     end
+    local function deploy(u)
+        local id,p=u.id,u.pos
+        if u.target then
+            return send(id,CMD.ATTACK,{u.target.id},"attack priority contact")
+        end
+        if not u.goal then return move(id,nearestHome(p),"defend reserve") end
+        if u.role~="assault" then
+            local best,d
+            for _,t in ipairs(threats) do
+                local gap=distance(t.pos,p)
+                if gap<500^2 and distance(t.pos,u.goal)<700^2 and spGetUnitTeam(t.id)~=gaia
+                    and compatible(u.def,t.def) and (not d or gap<d) then best,d=t,gap end
+            end
+            if best then return send(id,CMD.ATTACK,{best.id},"defend district") end
+        end
+        local job=u.role=="assault" and "attack formation" or "defend "..u.role
+        local offset=64*(u.slot%3-1)
+        local dest={x=u.goal.x+offset,z=u.goal.z+64*(math.floor((u.slot-1)/3)%3-1)}
+        if distance(p,dest)<96^2 then
+            if busy(id) then send(id,CMD.STOP,{},job) end
+        elseif not move(id,dest,job) and not move(id,u.goal,job)
+            and not (u.fallback and move(id,u.fallback,job)) then
+            -- Do not keep chasing an obsolete contact through a blocked waypoint.
+            if busy(id) then send(id,CMD.STOP,{},job) end
+        end
+    end
     local function tactics()
-        diagnostics.tactics="waiting: reconnaissance / local superiority"
+        local force={}
         local assignments={}
         local fighters={}
         for _,id in ipairs(owned) do
@@ -1109,35 +1166,55 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
                 raidJobs[id]=nil;raid=nil
             end
-            if available(id) and not raid and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] and not busy(id) then
-                -- idle operatives get real orders; base construction remains
-                -- reserved while its order is active.
-                if def.name==operative or def.name=="operativeasset" then fighters[#fighters+1]=id
-                elseif not specialistNames[def.name] and #(def.weapons or {})>0 then fighters[#fighters+1]=id end
-            elseif available(id) and not raid and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id) and mobile(def) and not pending[id] then
-                -- Ongoing tactical orders are revisited for defence and retreat.
+            if not raid and hp and maxHP and maxHP>0 and mobile(def) and not pending[id]
+                and not security.Reserved(id) and not containment.Reserved(id) and not launchProgram.Reserved(id)
+                and available(id) then
                 local job=orders[id] and orders[id].job or ""
-                if (zapPolicy.operatives[def.id] and (job=="scout city block" or job=="reconnaissance"))
-                    or job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat") then fighters[#fighters+1]=id end
+                local agent=zapPolicy.operatives[def.id]
+                local combat=combatUnit(def)
+                -- Revisit tactical orders without claiming unrelated busy units.
+                if (agent or combat) and (not busy(id)
+                    or (agent and (job=="scout city block" or job=="reconnaissance"))
+                    or job:find("raid") or job:find("attack") or job:find("defend") or job:find("retreat")) then
+                    local u={id=id,def=def,pos=position(id),hp=hp,maxHP=maxHP}
+                    fighters[#fighters+1]=u
+                    if u.pos and hp>=maxHP*.4 and combat then force[#force+1]=u end
+                end
             end
         end
-        for index,id in ipairs(fighters) do
-            local def=definition(id)
-            local p=position(id)
-            local hp,maxHP=Spring.GetUnitHealth(id)
-            if p and hp and maxHP and maxHP>0 then
-                local retreat=hp/maxHP<0.4 or risk(p,500)>math.max(3,#fighters,(def.metalCost or 500)/500*2)
-                local isOp=def.name==operative or def.name=="operativeasset"
+        if side=="protagon" then
+            local site=security.protectedHelion
+            local armed=site and (not spGetUnitIsActive or spGetUnitIsActive(site.id))
+                and (spGetUnitRulesParam(site.id,"helion_intercepts") or 0)>0
+            doctrine.Offensive(frame,balance,#force,budgetE-(diagnostics.reserveEnergy or 0),armed,
+                debt>0 or homeThreatened() or (site and risk(site.pos,650)>0))
+            if doctrine.closing then
+                doctrine.Plan({frame=frame,home=home,start=expansion.enemyStarts[1],houses=houses,
+                    targets=targets,risk=risk,avoid=caution.Avoid,debt=debt,compatible=compatible,
+                    sector=sector,surveyed=surveyedSectors,penalty=sectorPenalty},force)
+            end
+        end
+        local withdrawn,defending,attacking,covert,scouting=0,0,0,0,0
+        for index,u in ipairs(fighters) do
+            local id=u.id
+            if u.pos then
+                local def,p,hp,maxHP=u.def,u.pos,u.hp,u.maxHP
+                local retreat=hp/maxHP<0.4 or u.withdraw or (not u.role and
+                    risk(p,500)>math.max(3,#fighters,(def.metalCost or 500)/500*2))
+                local isOp=zapPolicy.operatives[def.id]
                 -- A healthy cloaked agent can disable a superior target
                 -- already in reach without approaching an unsafe position.
-                if isOp and hp>=maxHP*.4 and zap.Sabotage(id,p,frame,send,risk,retreat) then
-                    diagnostics.tactics="covert sabotage"
-                elseif not isOp and zap.Evade(id,def,p,move) then
-                    diagnostics.tactics="keeping hardware clear of exposed operatives"
+                if isOp and hp>=maxHP*.4 and zap.Sabotage(id,p,frame,send,risk,retreat or doctrine.surviving) then
+                    covert=covert+1
+                elseif not retreat and not isOp and zap.Evade(id,def,p,move) then
+                    defending=defending+1
                 elseif retreat then
                     move(id,nearestHome(p),"retreat wounded unit")
                     if def.canCloak then send(id,CMD.CLOAK,{1},"retreat cloak") end
-                    diagnostics.tactics="retreating damaged / outmatched team"
+                    withdrawn=withdrawn+1
+                elseif u.role then
+                    deploy(u)
+                    if u.role=="assault" then attacking=attacking+1 else defending=defending+1 end
                 else
                     local intruder
                     for _,t in ipairs(threats) do
@@ -1147,11 +1224,18 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                         and compatible(def,intruder.def) then
                         assignments[intruder.id]=(assignments[intruder.id] or 0)+1
                         send(id,CMD.ATTACK,{intruder.id},"defend network")
-                        diagnostics.tactics="defending threatened network"
+                        defending=defending+1
+                    elseif doctrine.surviving then
+                        -- Local defence, no long raids or paid restorations. Keep
+                        -- the remaining propagator available for rebuilding.
+                        if def.canCloak then send(id,CMD.CLOAK,{1},"defend clandestine cover") end
+                        move(id,nearestHome(p),"defend clandestine network")
+                        defending=defending+1
                     else
                         local role=def.name==operative and "raid" or (def.name=="operativeasset" and "assassin" or nil)
                         local target=selectTarget(p,role,isOp and 1 or math.min(3+math.floor(adaptation.tier/2),#fighters),assignments,def)
                         if target then
+                            if isOp then covert=covert+1 else attacking=attacking+1 end
                             assignments[target.id]=(assignments[target.id] or 0)+1
                             if target.kind=='network' then
                                 -- A graph contact grants a position, not a
@@ -1162,8 +1246,6 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                                     local offset=(index%2==0 and -1 or 1)*target.restoreRadius*.25
                                     move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack restore objective",CMD.MOVE)
                                 else send(id,CMD.STOP,{},"attack restore objective") end
-                                diagnostics.tactics=(Spring.GetTeamResources(teamID,"metal") or 0)>0
-                                    and "paying to restore objective" or "waiting: objective restoration funds"
                             elseif isOp then
                                 if distance(p,target.pos)>(role=="raid" and objectivePolicy.raidRange or 200)^2 then
                                     if def.canCloak then send(id,CMD.CLOAK,{1},"approach cloak") end
@@ -1182,19 +1264,18 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                                 if distance(p,target.pos)>500^2 then
                                     local offset=(index%2==0 and -1 or 1)*(200+adaptation.tier*25)
                                     move(id,{x=target.pos.x+offset,z=target.pos.z-offset},"attack flank",CMD.MOVE)
-                                elseif send(id,CMD.ATTACK,{target.id},"attack strategic target") then
-                                    if target.kind=='objective' then diagnostics.tactics='attacking objective' end
-                                elseif caution.Avoid(target.id,frame) then
+                                elseif not send(id,CMD.ATTACK,{target.id},"attack strategic target")
+                                    and caution.Avoid(target.id,frame) then
                                     move(id,nearestHome(p),"retreat from stalled objective")
-                                    diagnostics.tactics="disengaging from stalled objective"
+                                    attacking=attacking-1;withdrawn=withdrawn+1
                                 end
                             end
-                            if target.kind~='objective' then diagnostics.tactics="raids / split pressure on exposed targets" end
                         elseif isOp then
                             if busy(id) and orders[id] and orders[id].job=="raid exposed network" then
-                                diagnostics.tactics="waiting: raid resolution"
-                            else scout(id) end
+                                covert=covert+1
+                            else scouting=scouting+1;scout(id) end
                         else
+                            defending=defending+1
                             local offset=(index%4)*160
                             move(id,{x=home.x+offset,z=home.z-240},"defend dispersed reserve")
                         end
@@ -1202,6 +1283,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                 end
             end
         end
+        diagnostics.tactics=("%s balance=%d available=%d offensive=%d holding=%d withdrawing=%d covert=%d scouting=%d"):format(
+            doctrine.status,balance,#force,attacking,defending,withdrawn,covert,scouting)
     end
     -- A full decision cycle lasts as long as a zap. Between cycles, revisit
     -- only local combat orders using the last scan and fresh LOS checks.
@@ -1262,6 +1345,8 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         reviewWalkers()
         adaptation.Observe(targets,home,frame,ew.active)
         adaptation.Update(frame)
+        balance=adaptation.RecentBalance(frame,doctrine.memory)
+        if side=="antagon" then doctrine.Survival(frame,balance,healthyCombat) end
         productionCapacity.Update(frame,{metal=budgetM,energy=budgetE,debt=debt,
             reserveMetal=diagnostics.reserveMetal,reserveEnergy=diagnostics.reserveEnergy,
             servers=count('propagandaserver'),assemblies=count(assembly),
@@ -1274,7 +1359,7 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
         recon();fortify(emergency)
         if ew.active then
             ew.Update({frame=frame,home=home,owned=owned,targets=targets,pending=pending,orders=orders,
-                priority=priority or diagnostics.economyBlocker,emergency=emergency,
+                priority=priority or diagnostics.economyBlocker or (doctrine.surviving and "survival"),emergency=emergency,
                 metal=budgetM,energy=budgetE,reserveMetal=diagnostics.reserveMetal,reserveEnergy=diagnostics.reserveEnergy,
                 count=count,definition=definition,position=position,available=available,busy=busy,
                 productionBusy=productionBusy,reserved=security.Reserved,site=site,materialCost=materialCost,

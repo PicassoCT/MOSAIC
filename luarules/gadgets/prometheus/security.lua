@@ -320,6 +320,7 @@ return function(side)
         return reason or ('holding perimeter '..complete..'/'..total)
     end
     function M.Update(c,reserveM,reserveE,courier)
+        M.protectedHelion=nil
         if airspace and #sites==0 and not next(jobs) then return end
         local oldJobs=jobs;jobs={}
         local force={}
@@ -389,7 +390,12 @@ return function(side)
                     local plan=plans[site.id]
                     local post=plan and localPoint(plan,rank==1 and -112 or 112,plan.radius-64)
                         or {x=site.pos.x+(rank==1 and -160 or 160),z=site.pos.z+160}
-                    guard(site.pos,'site:'..site.id..':'..rank,post)
+                    local sentry=guard(site.pos,'site:'..site.id..':'..rank,post)
+                    if airspace and sentry and distance(c.position(sentry),site.pos)<=policy.guardRadius^2 then
+                        site.present=(site.present or 0)+1
+                        if site.present==policy.guardsPerSite and c.ready[site.id]
+                            and c.definition(site.id).name=='helion' then M.protectedHelion=site end
+                    end
                 end
             end
         end

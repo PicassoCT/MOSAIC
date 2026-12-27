@@ -44,7 +44,7 @@ return function(policy)
                         local e=evidence[host.id] or {samples=0,value=10}
                         e.samples=e.samples+1;e.frame=frame;e.pos=host.pos;e.def=host.def
                         e.value=math.max(e.value,value or 10)
-                        if value then e.producer=target.id end
+                        if value then e.producer=target.id;e.producerName=target.def.name end
                         evidence[host.id]=e
                     end
                 end
@@ -53,7 +53,7 @@ return function(policy)
         local candidates={}
         for id,e in pairs(evidence) do
             if (e.producer or e.samples>=2) and frame>=(investigating[id] or 0) then
-                candidates[id]={id=id,pos=e.pos,def=e.def,value=e.value,kind='production',confirmed=e.producer~=nil}
+                candidates[id]={id=id,pos=e.pos,def=e.def,value=e.value,kind='production',producerName=e.producerName,confirmed=e.producer~=nil}
             end
         end
         -- Graph leads stay live only while published; do not turn an expired
