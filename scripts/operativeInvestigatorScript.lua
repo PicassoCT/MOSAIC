@@ -247,6 +247,9 @@ function showBody()
     -- This model's cigarette is HeadDeco7 (HeadDeco5 on the propagator).
     Show(cigarette)
     cigaretteSmoke.Show(cigarette)
+    -- V2's loose locks are part of the silhouette even without a ponytail slot.
+    if TablesOfPiecesGroups.LockLeft then showT(TablesOfPiecesGroups.LockLeft) end
+    if TablesOfPiecesGroups.LockRight then showT(TablesOfPiecesGroups.LockRight) end
     local tail = TablesOfPiecesGroups.Tail or {}
     if not ponyTailChosen then
         ponyTailChosen = true
@@ -609,6 +612,25 @@ function tailWind(tailBones)
         Turn(bone, axis, rad(angle), rad(abs(step)) * 10)
     end
 
+    -- V2 uses the Propagator coat's travelling flutter and increasing
+    -- flexibility. The roots stay outside the cheeks as the ends trail.
+    local left = TablesOfPiecesGroups and TablesOfPiecesGroups.LockLeft
+    local right = TablesOfPiecesGroups and TablesOfPiecesGroups.LockRight
+    local function swayLocks(chain, sign, offset, drift, back, motion)
+        for i = 1, min(3, #chain) do
+            local flex = i / 3
+            local flutter = motion * sin(phase + sign * 0.65 - (i - 1) * 0.9)
+            local outward = sign * drift * flex + motion * (i == 1 and 6 or 2)
+            outward = localclamp(outward + flutter * 2 * flex, i == 1 and 0 or -3, 12)
+            -- The lock joints inherit Head's basis. Their local Y (z_axis)
+            -- points backwards, unlike the ponytail swivel's upright axis.
+            local pitch = flex * (back + 4 * flutter)
+            local response = 0.55 - 0.09 * i
+            bend(offset + i, chain[i], x_axis, pitch, response)
+            bend(offset + i + 3, chain[i], z_axis, -sign * outward, response)
+        end
+    end
+
     while not bodyDying do
         local _, _, _, strength, wx, _, wz = getWind()
         local wind = localclamp((strength - 1) / 19, 0, 1)
@@ -641,6 +663,16 @@ function tailWind(tailBones)
         local pitch, _, yaw = getRotation(Head)
         pitch = (deg(pitch) + 180) % 360 - 180
         yaw = (deg(yaw) + 180) % 360 - 180
+
+        if left and right then
+            -- Include the head's own yaw after the root and torso projection.
+            local s, c = sin(rad(yaw)), cos(rad(yaw))
+            local drift = wind * (cross * c - along * s) * 9 - turn * 14
+            local back = running and 11 or -wind * (along * c + cross * s) * 5
+            local motion = running and 1 or max(wind, abs(turn))
+            swayLocks(left, -1, count + 1, drift, back, motion)
+            swayLocks(right, 1, count + 7, drift, back, motion)
+        end
 
         -- The swivel's local up is z_axis on this rig. Positive yaw sends
         -- the ponytail towards -X. Route a following wind around one shoulder.
