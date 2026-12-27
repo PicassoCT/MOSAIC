@@ -8,6 +8,7 @@ end
 defs[1].customParams.mosaic_material_income=2
 defs[2].customParams.mosaic_material_income=2
 defs[3].customParams.mosaic_material_income=10
+defs[3].customParams.mosaic_server_money=5
 local u,teams,rules,paid={},{[0]='gaia',[1]='protagon',[2]='antagon',[3]='random'},{},{}
 local balances={[1]={metal=3000,energy=2000},[2]={metal=3000,energy=2000}}
 local guarded,standoff=false,0
@@ -22,7 +23,10 @@ local S={SetGameRulesParam=function(key,value) rules[key]=value end,GetGaiaTeamI
  SetUnitCosts=function(id,c) u[id].cost=c.energyCost end,
  SetUnitRulesParam=function(id,key,v) u[id][key]=v end,
  SetTeamRulesParam=function(team,key,v) rules[team]=rules[team] or {};rules[team][key]=v end,
- SetUnitResourcing=function(id,key,v) assert(key=='ume');u[id].income=v end,
+ SetUnitResourcing=function(id,key,v)
+   if key=='umm' then assert(u[id].def==3);u[id].money=v
+   else assert(key=='ume');u[id].income=v end
+ end,
  AddUnitResource=function(id,res,amount) paid[#paid+1]={id=id,res=res,amount=amount} end,
  GetTeamResources=function(t,res) return balances[t][res],10000 end,
  UseTeamResource=function(t,res,v) if balances[t][res]<v then return false end;balances[t][res]=balances[t][res]-v;return true end,
@@ -75,12 +79,13 @@ api.Finish(33,7,1);assert(balances[1].energy==2000,'capture credited an old batc
 add(34,7,2);api.Finish(34,7,2);assert(balances[2].energy==2100,'orphan product generated income')
 -- Verify the actual post-loader transfers raw income instead of adding a second
 -- income stream beside the engine's immutable energyMake field.
-local raw={producer={energymake=7},other={energymake=0},consumer={energymake=-2}}
+local raw={propagandaserver={metalmake=5},producer={energymake=7},other={energymake=0},consumer={energymake=-2}}
 local env=setmetatable({UnitDefs=raw,Spring={GetModOptions=function() return {startmetal=1} end},
  VFS={ZIP=1,Include=function(path) if path=='gamedata/sidedata.lua' then return {} end end}},{__index=_G})
 setfenv(assert(loadfile('gamedata/unitdefs_post.lua')),env)()
 assert(raw.producer.energymake==0 and raw.producer.customparams.mosaic_material_income==7)
 assert(raw.consumer.energymake==-2)
+assert(raw.propagandaserver.metalmake==0 and raw.propagandaserver.customparams.mosaic_server_money==5)
 print('PASS: faction costs, complete/captured propaganda network, crisis/blockade/standoff income, restoration, queued exchange completion/cancellation/capture and native-income migration')
 
 local describe=dofile('luaui/configs/material_status.lua')
@@ -137,3 +142,20 @@ do
  assert(balances[2].energy==before+cfg.material)
  print('PASS: field exchange builder, faction, rate, cancellation and single credit')
 end
+
+-- A production halt interrupts only the affected server. Changing phase
+-- cannot restore it early. Resuming uses the current income multiplier.
+G.GlobalGameState='normal';guarded=false;standoff=0
+add(501,3,2);api.Frame(3000)
+local before=G.Propgandaservers[2]
+assert(u[501].income==10 and u[501].money==5)
+G.SurveillancePaused={[501]=true}
+api.SurveillanceChanged(501,true)
+assert(u[501].income==0 and u[501].money==0 and G.Propgandaservers[2]==before-1)
+G.GlobalGameState='anarchy';paid={};api.Frame(3030)
+for _,payment in ipairs(paid) do assert(payment.id~=501) end
+assert(u[501].income==0 and u[501].money==0 and G.Propgandaservers[2]==before-1)
+G.SurveillancePaused[501]=nil;api.SurveillanceChanged(501,false)
+api.Frame(3060)
+assert(u[501].income==1 and u[501].money==5 and G.Propgandaservers[2]==before)
+print('PASS surveillance pauses and restores server money, materials and propaganda network income')
