@@ -38,6 +38,7 @@ function createTankCorpse(unitID, recentDamage, turretRotation)
         dirx, diry, dirz = Spring.GetUnitDirection(unitID)
 
         heapID = Spring.CreateUnit("tankcorpse", spx, spy, spz, 1, teamID)
+        if not heapID then return end
         GG.WreckageTurretTankRotation[heapID] = turretRotation
         Spring.SetUnitDirection(heapID, dirx, diry, dirz)
     end
