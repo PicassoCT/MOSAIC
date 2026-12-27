@@ -212,18 +212,28 @@ function script.Create()
     StartThread(emitDustRotateWheels)
 end
 
+-- These groups are mutually exclusive animation frames. Exploding the entire
+-- model would throw every hidden canopy into the air, even on unequipped tanks.
+local canopyFrames = {MoveStealth=true, StealthEvening=true, StealthShieldFold=true}
+
 function script.Killed(recentDamage, _)
+    -- Both tank models share this death script. Wreck fires remain independent.
+    local x,y,z=Spring.GetUnitPosition(unitID)
+    if x then SendToUnsynced("tank_blast",x,y,z) end
     boolCloaked = false
     isStealthTank = false
+    local visibleCanopy = activeCamoPieces
     publishCamoPieces(nil)
-    for groupname, list in pairs (TablesOfPiecesGroups) do
-        if list then
+    local debris = SFX.EXPLODE + SFX.SMOKE + SFX.FIRE
+    for group, list in pairs(TablesOfPiecesGroups) do
+        if not canopyFrames[group] then
             for i=1,#list do
-                if list[i] then
-                Explode(list[i], SFX.EXPLODE + SFX.SMOKE + SFX.FIRE)
-                end
+                if list[i] then Explode(list[i], debris) end
             end
         end
+    end
+    if visibleCanopy then
+        for _,id in ipairs(visibleCanopy) do Explode(id, debris) end
     end
 
     createTankCorpse(unitID, recentDamage, lastTurretRotation + 180)
