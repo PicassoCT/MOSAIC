@@ -258,9 +258,9 @@ return function(side,terrain)
     -- The caller supplies public evidence only. Never follow a hidden unit.
     local nextWatch=0
     local directions={{1,0},{0,1},{-1,0},{0,-1}}
-    local function cameraSite(pos,offset)
+    local function cameraSite(name,pos,offset)
         for _,dir in ipairs(directions) do
-            local slot=snapped('spycam',{x=pos.x+dir[1]*offset,z=pos.z+dir[2]*offset},0)
+            local slot=snapped(name,{x=pos.x+dir[1]*offset,z=pos.z+dir[2]*offset},0)
             if slot and buildable(slot) then return slot end
         end
     end
@@ -370,7 +370,7 @@ return function(side,terrain)
         if context.emergency or context.frame<nextWatch or #context.builders==0
             or next(context.pending) then return end
         nextWatch=context.frame+policy.watchInterval
-        local totals={checkpoint=0,spycam=0}
+        local totals={checkpoint=0,spycam=0,masssurveillance=0}
         for _,u in ipairs(context.structures) do
             if totals[u.name] then totals[u.name]=totals[u.name]+1 end
         end
@@ -387,9 +387,13 @@ return function(side,terrain)
                 for _,u in ipairs(context.structures) do
                     if distance(u.pos,lead.pos)<policy.watchSpacing^2 then covered[u.name]=true end
                 end
-                local name='spycam'
+                -- Only commit to lockdown on a previously observed producer.
+                -- Traffic alone justifies an inexpensive street camera.
+                local name=lead.confirmed and UnitDefNames.masssurveillance
+                    and totals.masssurveillance<policy.localPosts.masssurveillance.limit
+                    and 'masssurveillance' or 'spycam'
                 local spec,def=policy.localPosts[name],UnitDefNames[name]
-                if not covered[name] and def and totals[name]<spec.limit
+                if not covered.masssurveillance and not covered[name] and def and totals[name]<spec.limit
                     and context.metal-(def.metalCost or 0)>=max(policy.reserveMetal,context.reserveMetal)
                     and context.energy-(def.energyCost or 0)>=max(policy.reserveEnergy,context.reserveEnergy)
                     and context.risk(lead.pos,500)<2 then
@@ -401,7 +405,7 @@ return function(side,terrain)
                         end
                     end
                     if nearest and (not best or travel<best) then
-                        local slot=cameraSite(lead.pos,spec.offset)
+                        local slot=cameraSite(name,lead.pos,spec.offset)
                         if slot then site,builder,best=slot,nearest,travel end
                     end
                 end

@@ -28,6 +28,7 @@ local protagonUnits = {
     "protagonsafehouse",
     "air_copter_ssied",
     "checkpoint",
+    "masssurveillance",
     "brehmerwall"
   },
   protagonassembly =

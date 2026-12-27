@@ -9,6 +9,7 @@ local config = getGameConfig()
 local safehouses = getSafeHouseTypeTable(UnitDefs)
 local houses = getCultureUnitModelNames_Dict_DefIDName(config.game.culture, 'house', UnitDefs)
 houses[UnitDefNames.house_asian1.id] = houses[UnitDefNames.house_asian1.id] or 'house_asian1'
+local tower = UnitDefNames.masssurveillance
 local hosts = {}
 local maxX, maxZ = math.floor(Game.mapSizeX/16)-1, math.floor(Game.mapSizeZ/16)-1
 
@@ -80,7 +81,11 @@ function gadget:UnitDestroyed(id)
     end
 end
 function gadget:AllowUnitCreation(def, builder, team, x, y, z)
-    if not safehouses[def] then return true end
+    if tower and def==tower.id then
+        if not GG.MaterialEconomy or GG.MaterialEconomy.Side(team)~="protagon"
+            or not builder or spGetUnitTeam(builder)~=team
+            or spGetUnitDefID(builder)~=UnitDefNames.operativeinvestigator.id then return false end
+    elseif not safehouses[def] then return true end
     if not x or not z then return false end
     for _, id in ipairs(spGetUnitsInCylinder(x,z,config.espionage.safehouses.buildRange) or {}) do
         if houses[spGetUnitDefID(id)] and spGetUnitTeam(id)==spGetGaiaTeamID()

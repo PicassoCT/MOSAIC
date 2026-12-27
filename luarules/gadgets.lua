@@ -976,8 +976,9 @@ end
 function gadgetHandler:AllowUnitCreation(unitDefID, builderID, builderTeam, x,
                                          y, z, facing)
     for _, g in ipairs(self.AllowUnitCreationList) do
-        if (not g:AllowUnitCreation(unitDefID, builderID, builderTeam, x, y, z,
-                                    facing)) then return false end
+        local allow, drop = g:AllowUnitCreation(unitDefID, builderID, builderTeam, x, y, z, facing)
+        -- Recoil keeps a factory order queued only on an explicit false,false.
+        if not allow then return false, drop~=false end
     end
     return true
 end

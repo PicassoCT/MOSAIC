@@ -21,8 +21,8 @@ return {
     maximumAttempts = 3,
     minimumGuardForce = 2,
     guardNames = {ground_truck_mg=true, ground_walker_mg=true},
-    structureNames = {checkpoint=true, brehmerwall=true, spycam=true},
-    localPosts = {checkpoint={limit=3}, spycam={limit=4,offset=48}},
+    structureNames = {checkpoint=true, brehmerwall=true, spycam=true, masssurveillance=true},
+    localPosts = {checkpoint={limit=3}, spycam={limit=4,offset=48}, masssurveillance={limit=2,offset=16}},
     watchInterval = 30*30,
     watchSpacing = 240,
     crossingWidth = 240, -- cover both edges with the 125-unit detection radius

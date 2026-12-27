@@ -55,6 +55,15 @@ if minimap then
     end
 end
 
+-- Route only server money through the existing per-unit income controller
+-- so a surveillance pause does not change cloak, activation or ownership.
+local server=UnitDefs.propagandaserver
+if server and (tonumber(server.metalmake) or 0)>0 then
+    server.customparams=server.customparams or {}
+    server.customparams.mosaic_server_money=server.metalmake
+    server.metalmake=0
+end
+
 -- Native energyMake bypasses Lua resource modifiers. Move the same base
 -- production into controlled per-unit resourcing so blockade income is zero.
 for _, def in pairs(UnitDefs) do

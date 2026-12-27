@@ -16,6 +16,7 @@ function M.New(S, G, defs, names, policy)
     local factions = {protagon=true, antagon=true}
     local starters = {operativeinvestigator='protagon', operativepropagator='antagon'}
     local serverDef = names.propagandaserver.id
+    local serverMoney=tonumber((defs[serverDef].customParams or {}).mosaic_server_money)
     local safehouses = {[names.protagonsafehouse.id]=true, [names.antagonsafehouse.id]=true}
     local products = {
         [names[policy.trade.buy].id]='energy',
@@ -140,9 +141,26 @@ function M.New(S, G, defs, names, policy)
         if pending then money,material=money+pending.money,material+pending.material end
         payRefund(team,money,material)
     end
+    local function uncount(id)
+        local team=counted[id]
+        if team then
+            G.Propgandaservers[team]=math.max(0,(G.Propgandaservers[team] or 0)-1)
+            counted[id]=nil
+        end
+    end
+    local function paused(id)
+        return G.SurveillancePaused and G.SurveillancePaused[id]
+    end
+    function api.SurveillanceChanged(id,disabled)
+        if not servers[id] then return end
+        if disabled then uncount(id) end
+        if serverMoney then S.SetUnitResourcing(id,'umm',disabled and 0 or serverMoney) end
+        if producers[id] then
+            S.SetUnitResourcing(id,'ume',disabled and 0 or producers[id]*api.Factor(S.GetUnitTeam(id)))
+        end
+    end
     function api.Remove(id)
-        local team = counted[id]
-        if team then G.Propgandaservers[team]=math.max(0,(G.Propgandaservers[team] or 0)-1) end
+        uncount(id)
         counted[id],servers[id],producers[id],batches[id],completed[id],costDefs[id] = nil,nil,nil,nil,nil,nil
     end
     local function authorized(def,builder,team)
@@ -167,7 +185,8 @@ function M.New(S, G, defs, names, policy)
             costDefs[id]=defID
             setCost(id,defID,team)
         end
-        if base>0 then S.SetUnitResourcing(id,'ume',base*api.Factor(team)) end
+        if defID==serverDef then api.SurveillanceChanged(id,paused(id))
+        elseif base>0 then S.SetUnitResourcing(id,'ume',base*api.Factor(team)) end
         if products[defID] then
             local _,_,_,_,built=S.GetUnitHealth(id)
             if authorized(defID,builder,team) and (built or 0)<1 then
@@ -243,7 +262,7 @@ function M.New(S, G, defs, names, policy)
         for id,base in pairs(producers) do
             local team=S.GetUnitTeam(id)
             if alive(id) and lastFactors[team]~=factors[team] then
-                S.SetUnitResourcing(id,'ume',base*(factors[team] or 1))
+                S.SetUnitResourcing(id,'ume',servers[id] and paused(id) and 0 or base*(factors[team] or 1))
             end
         end
         if pricesChanged then
@@ -262,7 +281,7 @@ function M.New(S, G, defs, names, policy)
         -- Complete, owned servers count toward the network, including captures.
         for id in pairs(servers) do
             local hp,_,_,_,built=S.GetUnitHealth(id)
-            if hp and hp>0 and (built or 0)>=1 and not counted[id] then
+            if hp and hp>0 and (built or 0)>=1 and not counted[id] and not paused(id) then
                 local team=S.GetUnitTeam(id)
                 counted[id]=team
                 G.Propgandaservers[team]=(G.Propgandaservers[team] or 0)+1

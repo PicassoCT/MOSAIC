@@ -4,6 +4,17 @@ function widget:GetInfo()
 end
 local bribeDef = UnitDefNames.icon_bribe.id
 local cyberDef = UnitDefNames.icon_cybercrime.id
+local towerDef=UnitDefNames.masssurveillance.id
+local surveillance=VFS.Include("luarules/configs/mass_surveillance.lua")
+local spGetUnitPosition=Spring.GetUnitPosition
+local glDrawGroundCircle=gl.DrawGroundCircle
+local function drawCoverage(x,y,z)
+    if not x then return end
+    gl.Color(.3,.83,1,.75)
+    glDrawGroundCircle(x,y,z,surveillance.sight,64)
+    gl.Color(1,.52,.12,.95)
+    glDrawGroundCircle(x,y,z,surveillance.shutdown,48)
+end
 local operatives = {}
 for _, name in ipairs({"operativeasset","operativepropagator","operativeinvestigator","civilianagent"}) do
     if UnitDefNames[name] then operatives[UnitDefNames[name].id] = true end
@@ -21,12 +32,23 @@ end
 local function param(id, name) return Spring.GetUnitRulesParam(id,name) end
 function widget:DrawWorld()
     if Spring.IsGUIHidden() then return end
+    local _,cmd=Spring.GetActiveCommand()
+    if cmd==-towerDef then
+        local mx,my=Spring.GetMouseState()
+        local _,pos=Spring.TraceScreenRay(mx,my,true)
+        if pos and pos[1] then drawCoverage(Spring.Pos2BuildPos(towerDef,pos[1],pos[2],pos[3],0)) end
+    end
     local frame, team = Spring.GetGameFrame(), Spring.GetMyTeamID()
     for _, id in ipairs(Spring.GetSelectedUnits()) do
         if Spring.GetUnitTeam(id) == team then
             local def = Spring.GetUnitDefID(id)
             local text, expires
-            if def == bribeDef then
+            if def==towerDef then
+                drawCoverage(spGetUnitPosition(id))
+                text="Orange  Production halt   |   Blue  Sight"
+            elseif param(id,"surveillance_paused")==1 then
+                text="Production paused   |   Zap or destroy the surveillance pole"
+            elseif def == bribeDef then
                 expires = param(id,"bribe_until")
                 if expires then
                     local count = param(id,"bribe_count") or 0
@@ -36,8 +58,8 @@ function widget:DrawWorld()
                     for n=1,count do
                         local officer = param(id,"bribe_officer_"..n)
                         if officer and officer >= 0 then
-                            local x,y,z = Spring.GetUnitPosition(officer)
-                            if x then gl.DrawGroundCircle(x,y,z,55,24) end
+                            local x,y,z = spGetUnitPosition(officer)
+                            if x then glDrawGroundCircle(x,y,z,55,24) end
                         end
                     end
                 end
@@ -55,7 +77,8 @@ function widget:DrawWorld()
                     gl.PushMatrix()
                     gl.Translate(x,y+60,z)
                     gl.Billboard()
-                    gl.Text(text.." | "..math.max(0,math.ceil((expires-frame)/30)).."s",0,0,14,"oc")
+                    if expires then text=text.." | "..math.max(0,math.ceil((expires-frame)/30)).."s" end
+                    gl.Text(text,0,0,14,"oc")
                     gl.PopMatrix()
                 end
             end

@@ -8,9 +8,10 @@ local function registerNames(set,names)
     end
 end
 registerNames(operatives,{"operativeasset","operativeinvestigator","operativepropagator"})
--- Explicit military chassis only. Disguises, ordinary traffic, strategic
+-- Military chassis and exposed surveillance hardware. Disguises, ordinary traffic, strategic
 -- buildings, missiles and their payloads are never candidates.
 registerNames(machines,{
+    "masssurveillance",
     "air_copter_mg","air_copter_antiarmor","air_copter_ssied","air_copter_scoutlett",
     "air_parachut_dropdrone","air_copter_blackhawk","air_copter_aerosol_orgyanyl",
     "air_copter_aerosol_wanderlost","air_copter_aerosol_tollwutox","air_copter_aerosol_depressol",

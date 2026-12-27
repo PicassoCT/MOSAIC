@@ -67,7 +67,7 @@ local mathMax = math.max
 local mathCeil = math.ceil
 local mathSqrt = math.sqrt
 
-local tooltip = "Select a visible enemy drone, turret, walker, tank or armed vehicle. Approach within "
+local tooltip = "Select a visible enemy drone, turret, walker, tank, armed vehicle or surveillance tower. Approach within "
     ..range.." to stun it for "..policy.stunSeconds.." seconds, then destroy it. Manual while cloaked, automatic when exposed"
     .." unless holding fire. Does not break disguise. Reloads in "..seconds.." seconds."
 local command = {id=ZAP,type=CMDTYPE.ICON_UNIT,name="Zapper",action="zapper",cursor="Zapper",

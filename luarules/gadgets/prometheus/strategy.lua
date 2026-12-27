@@ -232,8 +232,12 @@ function CreateMosaicStrategy(teamID, allyTeamID, side)
                     end
                 end
                 local p=pending[id]
+                local paused=def.isFactory and spGetUnitRulesParam(id,"surveillance_paused")==1
+                if paused then ready[id]=nil end
                 if p and def.id~=p.source then
                     pending[id]=nil -- completed morph or recycled ID
+                elseif p and paused then
+                    p.expires=math.max(p.expires,frame+1800)
                 elseif p and p.morph and spGetUnitIsBuilding then
                     -- A resource shortage can stretch an upgrade beyond its nominal
                     -- duration. Only progress on the requested product buys more time.

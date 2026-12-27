@@ -46,6 +46,7 @@ role("propagandaserver", "server", 1.70, 100)
 role("helion", "helion", 1.75, 100)
 role("armsdealersmuggleroutpost", "smuggler", 1.65, 100)
 role("spycam", "camera", 1.35, 1)
+role("masssurveillance", "surveillance", 1.65, 1)
 
 -- A diamond always marks an objective. The centre identifies its function.
 local objectives = {

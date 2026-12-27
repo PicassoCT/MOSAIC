@@ -939,6 +939,7 @@ local function FinishMorph(unitID, morphData)
 end
 
 local function UpdateMorph(unitID, morphData)
+  if GG.SurveillancePaused and GG.SurveillancePaused[unitID] then return true end
   if GG.Counterintelligence and GG.Counterintelligence.IsProductionDisabled(unitID) then return true end
   if spGetUnitTransporter(unitID) then return true end
 	
