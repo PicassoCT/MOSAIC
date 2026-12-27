@@ -26,6 +26,7 @@ local DIRECT_LIGHT_STEPS = 48
 
 local neonUnitTables = {}
 local objectiveRadianceUnitTables = {}
+local mapLights
 local CloudConfig = VFS.Include('luarules/gadgets/include/cloud_volume_config.lua')
 local ObjectiveSources = VFS.Include('luaui/widgets_mosaic/include/radiance_objective_sources.lua')
 local RadianceTime = VFS.Include('luaui/widgets_mosaic/include/radiance_time.lua')
@@ -786,6 +787,7 @@ function widget:Initialize()
     if propagation then
         WG.NeonRadiance = propagation
         WG.SetMosaicRadianceQuality = setRadianceQuality
+        mapLights = VFS.Include("luaui/widgets_mosaic/include/radiance_map_lights.lua")()
         local windowOK,windowFactory=pcall(VFS.Include,"luaui/widgets_mosaic/include/window_lighting.lua")
         if windowOK and type(windowFactory)=="function" then
             windowLighting=windowFactory()
@@ -1011,6 +1013,7 @@ local function drawNeonPieces(captureLayer, domain)
         end
     end
 
+    if mapLights then mapLights.Capture(propagation,sceneTest and 1 or neonLightPercent) end
     for unitID, pieces in pairs(neonUnitTables) do
         drawUnitPieces(unitID, pieces)
     end
@@ -1054,6 +1057,7 @@ function widget:DrawWorldPreUnit()
     end
 
     refreshAccumulator = refreshAccumulator % ATLAS_REFRESH_SECONDS
+    if mapLights then mapLights.Refresh() end
     local windowOcclusionChanged=occlusionDirty
     sceneReady = false
     fogSourceUnits=fogClock<=fogRequestedUntil and {} or nil
@@ -1313,6 +1317,7 @@ function widget:DrawScreen()
 end
 
 function widget:Shutdown()
+    if mapLights then mapLights.Shutdown(); mapLights=nil end
     if WG.SetMosaicRadianceQuality == setRadianceQuality then WG.SetMosaicRadianceQuality = nil end
     if WG.GetMosaicFogRadiance==getFogLighting then WG.GetMosaicFogRadiance=nil end
     if fogHeights then fogHeights:Shutdown();fogHeights=nil end
