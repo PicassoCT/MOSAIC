@@ -32,9 +32,9 @@ end
 
 Spring.Utilities = {}
 widgetEcho("tablefunctions")
-VFS.Include("luarules/utilities/tablefunctions.lua")
+vfsInclude("luarules/utilities/tablefunctions.lua", nil, vfsGame)
 widgetEcho("versionCompare")
-VFS.Include("luarules/utilities/versionCompare.lua")
+vfsInclude("luarules/utilities/versionCompare.lua", nil, vfsGame)
 widgetEcho("loading widgethandlers internals")
 local reverseCompat = not Spring.Utilities.IsCurrentVersionNewerThan(100, 0)
 
@@ -57,10 +57,10 @@ vfsInclude(LUAUI_DIRNAME.."savetable.lua"    , nil, vfsGame)
 
 local gl = gl
 local modShortUpper = Game.modShortName:upper()
+local ORDER_VERSION = 0  -- existing MOSAIC order files have no version field
 local ORDER_FILENAME     = LUAUI_DIRNAME .. 'configs/' .. modShortUpper .. '_order.lua'
 local CONFIG_FILENAME    = LUAUI_DIRNAME .. 'configs/' .. modShortUpper .. '_data.lua'
 local WIDGET_DIRNAME     = LUAUI_DIRNAME .. 'widgets_mosaic/'
-local WIDGET_DIRNAME_MAP = LUAUI_DIRNAME .. 'Widgets_Map/'
 
 local HANDLER_BASENAME = "widgets.lua"
 local SELECTOR_BASENAME = 'widget_selector.lua'
@@ -75,23 +75,6 @@ local glPopAttrib  = gl.PopAttrib
 local glPushAttrib = gl.PushAttrib
 local pairs = pairs
 local ipairs = ipairs
-
--- read local widgets config
-local localWidgetsFirst = false
-local localWidgets = false
-
-if VFS.FileExists(CONFIG_FILENAME) then --check config file whether user want to use localWidgetsFirst
-  local cadata = VFS.Include(CONFIG_FILENAME)
-  if cadata and cadata["Local Widgets Config"] then
-    localWidgetsFirst = cadata["Local Widgets Config"].localWidgetsFirst
-    localWidgets = cadata["Local Widgets Config"].localWidgets
-  end
-end
-
-local VFSMODE
-VFSMODE = localWidgetsFirst and VFS.RAW_FIRST
-VFSMODE = VFSMODE or localWidgets and VFS.ZIP_FIRST
-VFSMODE = VFSMODE or VFS.ZIP
 
 local detailLevel = Spring.GetConfigInt("widgetDetailLevel", 3)
 
@@ -115,11 +98,6 @@ spSendCommands({
 --  the widgetHandler object
 --
 
-local allowuserwidgets = true
-if Spring.GetModOptions and (tonumber(Spring.GetModOptions().allowuserwidgets) or 1) == 0 then
-  allowuserwidgets = false
-end
-
 widgetHandler = {
 
   widgets = {},
@@ -134,8 +112,6 @@ widgetHandler = {
   commands = {},
   customCommands = {},
   inCommandsChanged = false,
-  allowUserWidgets = true,
-
 
   actionHandler = include("actions.lua"),
   
@@ -325,30 +301,18 @@ end
 
 
 function widgetHandler:LoadOrderList()
-  local chunk, err = loadfile(ORDER_FILENAME)
-  if (chunk == nil) then
-    self.orderList = {} -- safety
-    return {}
-  else
-    local tmp = {}
-    setfenv(chunk, tmp)
-    self.orderList = chunk()
-
-    if (not self.orderList) then
-      self.orderList = {
-        version = 0
-      } -- safety
-    end
-
-  	if (self.orderList.version or 0) < ORDER_VERSION then 
-  		self.orderList = {}
-  		self.orderList.version = ORDER_VERSION
-  	end 
-  	local detailLevel = Spring.GetConfigInt("widgetDetailLevel", 2)
-  	if (self.orderList.lastWidgetDetailLevel ~= detailLevel) then
-  		resetWidgetDetailLevel = true
-  		self.orderList.lastWidgetDetailLevel = detailLevel
-  	end 
+  local chunk = loadfile(ORDER_FILENAME)
+  self.orderList = {}
+  if not chunk then return end
+  setfenv(chunk, {})
+  local ok, order = pcall(chunk)
+  if ok and type(order) == "table" and (tonumber(order.version) or 0) >= ORDER_VERSION then
+    self.orderList = order
+  end
+  local detailLevel = Spring.GetConfigInt("widgetDetailLevel", 2)
+  if self.orderList.lastWidgetDetailLevel ~= detailLevel then
+    resetWidgetDetailLevel = true
+    self.orderList.lastWidgetDetailLevel = detailLevel
   end
 end
 
@@ -365,35 +329,22 @@ end
 
 --------------------------------------------------------------------------------
 function widgetHandler:LoadConfigData()
-	local chunk, err = loadfile(CONFIG_FILENAME)
-	if (chunk == nil) or (err) then
-		if err then
-			Spring.Log("widgets.lua", LOG.INFO, err)
-		end
-	
-	return {}
-	elseif (chunk() == nil) then
-		Spring.Log("widgets.lua", LOG.ERROR, 'Luaui config file was blank')
-		return {}
-	end
-	
-		
-
-    local tmp = {}
-    setfenv(chunk, tmp)
-    self.orderList = chunk().order
-    self.configData = chunk().data
-    self.allowUserWidgets = chunk().allowUserWidgets
-    if (not self.orderList) then
-		self.orderList = {} -- safety
-		self.orderList.version = ORDER_VERSION
-    end
-    
-     if (not self.configData) then
-		self.configData = {} -- safety
-     end
+  local chunk, err = loadfile(CONFIG_FILENAME)
+  if not chunk then
+    if err then Spring.Log(HANDLER_BASENAME, LOG.INFO, err) end
+    return {}
   end
 
+  -- Saved preferences contain data only. Old widget-source flags are ignored.
+  setfenv(chunk, {})
+  local ok, config = pcall(chunk)
+  if not ok or type(config) ~= "table" then
+    Spring.Log(HANDLER_BASENAME, LOG.ERROR, 'Invalid LuaUI configuration')
+    return {}
+  end
+  self.orderList = type(config.order) == "table" and config.order or {version=ORDER_VERSION}
+  self.configData = type(config.data) == "table" and config.data or {}
+end
 
 
 function widgetHandler:SaveConfigData()
@@ -410,7 +361,6 @@ function widgetHandler:SaveConfigData()
   end
   filetable.order = self.orderList
   filetable.data = self.configData
-  filetable.allowUserWidgets = self.allowUserWidgets
   table.save(filetable, CONFIG_FILENAME,  '-- Widget Custom data and order, order = 0 disabled widget')
 end
 
@@ -428,64 +378,31 @@ end
 
 --------------------------------------------------------------------------------
 
-local function GetWidgetInfo(name, mode)
-
-  -- do return end -- FIXME
-
-  local lines = VFS.LoadFile(name, mode)
-
-  local infoLines = {}
-
-  for line in lines:gmatch('([^\n]*)\n') do
-    if (not line:find('^%s*%-%-')) then
-      if (line:find('[^\r]')) then
-        break -- not commented, not a blank line
-      end
-    end
-    local s, e, source = line:find('^%s*%-%-%>%>(.*)')
-    if (source) then
-      table.insert(infoLines, source)
-    end
-  end
-
-  local info = {}
-  local chunk, err = loadstring(table.concat(infoLines, '\n'))
-  if (not chunk) then
-    Spring.Echo('not loading ' .. name .. ': ' .. err)
-  else
-    setfenv(chunk, info)
-    local success, err = pcall(chunk)
-    if (not success) then
-      Spring.Echo('not loading ' .. name .. ': ' .. err)
-    end
-  end
-
-  for k,v in pairs(info) do
-    Spring.Echo(name, k, 'type: ' .. type(v), '<'..tostring(v)..'>')
-  end
-end
-
-
-local zipOnly = {
-    ["Widget Selector"] = true,
-    ["Widget Profiler"] = true,
+-- Three MOSAIC visuals ship inside Last Day of Dubai. Accept only those
+-- bundled versions, never a new widget supplied by an arbitrary map.
+-- Refresh these SHA-512 digests after reviewing map changes (LF endings).
+local dubaiWidgets = {
+  ["luaui/widgets_map/gfx_dhubai_memorial.lua"] =
+    "33fdcf6bc2d90e58690e0ce8cd697bc659dcf2cc38ea33fab849e3dd86b2ba179754fb7e89ee3be07bc7a123777572292cf6f9252796abfdd3c2a95dbec2374c",
+  ["luaui/widgets_map/gfx_dhubai_sky.lua"] =
+    "292711234ae1d6f070f15318f4e03182335b135ac94c626d9ff1344a0603a9556ddbf7220f9184e4fa9e400cc8bc02f427674cacf0db6f9e3a43c6fc12273475",
+  ["luaui/widgets_map/gfx_dhubai_volumetric_weather.lua"] =
+    "961a7f1451dfccf69f3ceb0a1755453daa93203a6ab83fd9d09e85cf42b74eba18b21bea5346b4094cb30d3a178d831b4ffb8d6de813e704bdeac6a88c9b2166",
 }
 
-
+local function readWidget(filename)
+  local expected = dubaiWidgets[filename]
+  if not expected then return VFS.LoadFile(filename, vfsGame) end
+  local text = VFS.LoadFile(filename, VFS.MAP)
+  if text and VFS.CalculateHash and VFS.CalculateHash((text:gsub("\r\n", "\n")), 1):lower() == expected then
+    return text
+  end
+  Spring.Echo("Skipping unrecognized MOSAIC map widget: " .. filename)
+end
 
 function widgetHandler:Initialize()
-	self:LoadConfigData()
-	
-	-- do we allow userland widgets
-	if self.allowUserWidgets==nil then
-		self.allowUserWidgets = true
-	end
-	if self.allowUserWidgets and allowuserwidgets then
-		Spring.Echo("LuaUI: Allowing User Widgets")
-	else
-		Spring.Echo("LuaUI: Disallowing User Widgets")
-	end
-	
+  Spring.Echo("LuaUI: Disallowing User Widgets (MOSAIC game widgets only)")
+
   -- Add ignorelist --
   local customkeys = select(10, Spring.GetPlayerInfo(Spring.GetMyPlayerID()))
   if customkeys and type(customkeys)== "table" and customkeys["ignored"] then
@@ -507,50 +424,25 @@ function widgetHandler:Initialize()
   self:LoadOrderList()
   self:LoadConfigData()
 
-  if self.allowUserWidgets==nil then
-    self.allowUserWidgets = true
-  end
-  if self.allowUserWidgets and allowuserwidgets then
-    Spring.Echo("LuaUI: Allowing User Widgets")
-  else
-    Spring.Echo("LuaUI: Disallowing User Widgets")
-  end
-
   -- create the "luaui/Config" directory
   Spring.CreateDir("LuaUI/" .. 'Config')
 
   local unsortedWidgets = {}
 
-  -- stuff the widgets into unsortedWidgets
-  if self.allowUserWidgets and allowuserwidgets then
-     local widgetFiles = VFS.DirList(WIDGET_DIRNAME, "*.lua", VFS.RAW)
-    for k,wf in ipairs(widgetFiles) do
-      GetWidgetInfo(wf, VFS.RAW)
-      local widget = self:LoadWidget(wf, false)
-      if (widget) and not zipOnly[widget.whInfo.name] then
-        table.insert(unsortedWidgets, widget)
-      end
-    end
+  local function addWidget(filename)
+    local widget = self:LoadWidget(filename)
+    if widget then table.insert(unsortedWidgets, widget) end
   end
- local widgetFiles = VFS.DirList(WIDGET_DIRNAME, "*.lua", VFS.ZIP)
-  for k,wf in ipairs(widgetFiles) do
-    GetWidgetInfo(wf, VFS.ZIP)
-    local widget = self:LoadWidget(wf, true)
-    if (widget) then
-      table.insert(unsortedWidgets, widget)
+
+  for _,filename in ipairs(VFS.DirList(WIDGET_DIRNAME, "*.lua", vfsGame)) do
+    addWidget(filename)
+  end
+  if Game.mapName:lower():find("^mosaic_lastdayofdubai_v") then
+    for filename in pairs(dubaiWidgets) do
+      if VFS.FileExists(filename, VFS.MAP) then addWidget(filename) end
     end
   end
 
-  -- stuff the map widgets into unsortedWidgets
-  local widgetFiles = VFS.DirList(WIDGET_DIRNAME_MAP, "*.lua", VFS.MAP)
-  for k,wf in ipairs(widgetFiles) do
-    GetWidgetInfo(wf, VFS.MAP)
-    local widget = self:LoadWidget(wf, true)
-    if (widget) then
-      table.insert(unsortedWidgets, widget)
-    end
-  end
-  
   -- sort the widgets  
   table.sort(unsortedWidgets, function(w1, w2)
     local l1 = w1.whInfo.layer
@@ -573,8 +465,7 @@ function widgetHandler:Initialize()
   for _,w in ipairs(unsortedWidgets) do
     local name = w.whInfo.name
     local basename = w.whInfo.basename
-    local source = self.knownWidgets[name].fromZip and "mod: " or "user:"
-    Spring.Echo(string.format("Loading widget from %s  %-18s  <%s> ...", source, name, basename))
+    Spring.Echo(string.format("Loading widget from mod:   %-18s  <%s> ...", name, basename))
 
     widgetHandler:InsertWidget(w)
   end
@@ -585,17 +476,10 @@ function widgetHandler:Initialize()
 end
 
 
-function widgetHandler:LoadWidget(filename, fromZip)
-  fromZipTrue = "from Zip true"
-  if fromZip == false then fromZipTrue = "from Zip false"end
-
-  fromZip = fromZip or VFSMODE
-
-  local basename = Basename(filename) 
+function widgetHandler:LoadWidget(filename)
+  local basename = Basename(filename)
   filename = filename:gsub("LuaUI","luaui")
-  --Spring.Echo("Trying to load "..filename.." -> with".. fromZipTrue)
-    
-  local text = VFS.LoadFile(filename, fromZip and VFS.ZIP or VFS.RAW)
+  local text = readWidget(filename)
   if (text == nil) then
     Spring.Echo('Failed to load: ' .. basename .. '  (missing file: ' .. filename ..')')
     return nil
@@ -649,7 +533,7 @@ function widgetHandler:LoadWidget(filename, fromZip)
     knownInfo.author   = widget.whInfo.author
     knownInfo.basename = widget.whInfo.basename
     knownInfo.filename = widget.whInfo.filename
-    knownInfo.fromZip  = fromZip
+    knownInfo.fromZip  = true
     self.knownWidgets[name] = knownInfo
     self.knownCount = self.knownCount + 1
     self.knownChanged = true
@@ -671,7 +555,7 @@ function widgetHandler:LoadWidget(filename, fromZip)
            order = nil
         end
     else
-        if info.enabled and (knownInfo.fromZip or (self.allowUserWidgets and not allowuserwidgets)) then
+        if info.enabled then
             order = 12345
         end
     end
@@ -709,6 +593,13 @@ function widgetHandler:NewWidget()
       __metatable = true,
     })
   end
+  -- Recoil otherwise defaults script includes to RAW_FIRST. Keep explicit
+  -- data sources (e.g. map lighting and music playlists) intact.
+  widget.VFS = setmetatable({
+    Include = function(path, env, mode)
+      return vfsInclude(path, env or widget, mode or vfsGame)
+    end,
+  }, {__index = VFS})
   widget.WG = self.WG    -- the shared table
   widget.widget = widget -- easy self referencing
 
@@ -1380,7 +1271,7 @@ function widgetHandler:ConfigureLayout(command)
         return true  -- there can only be one
       end
     end
-    local sw = self:LoadWidget(WIDGET_DIRNAME .. SELECTOR_BASENAME, VFS.RAW_FIRST)
+    local sw = self:LoadWidget(WIDGET_DIRNAME .. SELECTOR_BASENAME)
     self:InsertWidget(sw)
     self:RaiseWidget(sw)
     return true

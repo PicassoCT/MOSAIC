@@ -33,7 +33,7 @@ end
 -------------------------------------------------------------------------------
 
 -- relies on a gadget to implement "luarules reloadluaui"
--- relies on custom stuff in widgetHandler to implement blankOutConfig and allowUserWidgets
+-- relies on custom stuff in widgetHandler to implement blankOutConfig
 
 include("keysym.h.lua")
 include("modfonts.lua")
@@ -107,16 +107,9 @@ local pagestepped = false
 local buttons = { --see MouseRelease for which functions are called by which buttons
     [1] = "Reload LuaUI",
     [2] = "Unload ALL Widgets",
-    [3] = "Allow/Disallow User Widgets",
-    [4] = "Reset LuaUI",
-    [5] = "Factory Reset LuaUI",
+    [3] = "Reset LuaUI",
+    [4] = "Factory Reset LuaUI",
 }
-
-local allowuserwidgets = true
-if Spring.GetModOptions and (tonumber(Spring.GetModOptions().allowuserwidgets) or 1) == 0 then
-  allowuserwidgets = false
-  buttons[3] = ''
-end
 
 local titleFontSize = 20
 local buttonFontSize = 15
@@ -129,13 +122,6 @@ function widget:Initialize()
   widgetHandler.knownChanged = true
   Spring.SendCommands('unbindkeyset f11')
 
-  if allowuserwidgets then
-    if widgetHandler.allowUserWidgets then
-      buttons[3] = "Disallow User Widgets"
-    else
-      buttons[3] = "Allow User Widgets"
-    end
-  end
   if Spring.GetGameFrame() <= 0 then
     Spring.SendLuaRulesMsg('xmas'..((os.date("%m") == "12"  and  os.date("%d") >= "13") and '1' or '0'))
   end
@@ -726,23 +712,11 @@ function widget:MouseRelease(x, y, mb)
       widgetHandler:SaveConfigData()
       return -1
     end
-    if buttonID == 3 and allowuserwidgets then
-      -- tell the widget handler that we allow/disallow user widgets and reload
-      if widgetHandler.allowUserWidgets then
-        widgetHandler.__allowUserWidgets = false
-        Spring.Echo("Disallowed user widgets, reloading...")
-      else
-        widgetHandler.__allowUserWidgets = true
-        Spring.Echo("Allowed user widgets, reloading...")
-      end
-      Spring.SendCommands("luarules reloadluaui")
-      return -1
-    end
-    if buttonID == 4 then
+    if buttonID == 3 then
       Spring.SendCommands("luaui reset")
       return -1
     end
-    if buttonID == 5 then
+    if buttonID == 4 then
       Spring.SendCommands("luaui factoryreset")
       return -1
     end
@@ -853,9 +827,8 @@ function widget:TextCommand(s)
     Spring.SendCommands("luarules reloadluaui")
   end
   if n==1 and token[1]=="factoryreset" then
-    -- tell the widget handler to disallow user widgets and reload with a blank config
+    -- tell the widget handler to reload with a blank config
     widgetHandler.__blankOutConfig = true
-    widgetHandler.__allowUserWidgets = false
     Spring.SendCommands("luarules reloadluaui")
   end
 end
