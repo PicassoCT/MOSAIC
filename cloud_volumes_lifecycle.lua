@@ -13,6 +13,11 @@ VFS={Include=function(p)return dofile(p)end}
 Spring.Echo=Spring.Echo or function()end
 dofile('luarules/gadgets/gfx_cloud_volumes.lua');gadget:Initialize()
 local api=GG.CloudVolume
+local flashes=0
+SendToUnsynced=function(name,x,y,z)
+    assert(name=='nuclear_blast' and x==100 and y==0 and z==200)
+    flashes=flashes+1
+end
 assert(api.SetPiece(10,'GroundGases','fire'))
 local revision=_G.CloudVolumeRevision
 assert(api.SetPiece(10,1,'fire') and _G.CloudVolumeRevision==revision,'duplicate Show restarts animation')
@@ -21,6 +26,7 @@ assert(not api.SetPiece(10,1,'invalid'))
 assert(not api.Burst('nuclear',0/0,0,0))
 assert(not api.Burst('nuclear',0,0,0,0))
 assert(api.Burst('nuclear',100,0,200))
+assert(flashes==1)
 gadget:UnitDestroyed(10)
 assert(not _G.CloudVolumeRecords['10:1'])
 assert(_G.CloudVolumeRecords['burst:1'],'destruction killed independent cloud')

@@ -96,8 +96,12 @@ for _,defID in ipairs({1,2}) do
     assert(s:Collect()==lights and queries==units[id].pieceCalls,'same draw repeats piece queries')
     s:UnitDestroyed(id)
 end
-assert(ceg[1026]==2 and ceg[1024]==2 and #shell==2 and ground.tankfireshockwave==2
-    and ground.bigbulletimpact==2,'existing shell/CEG complexity changed')
+assert(ceg[1026]==2 and not ceg[1024] and #shell==2 and ground.tankfireshockwave==2
+    and not ground.bigbulletimpact,'movement dust or a shell impact spawned at the muzzle')
+local puff=dofile('gamedata/explosions/tankgunmuzzle.lua').tankgunmuzzle.dirt.properties
+local wave=dofile('gamedata/explosions/tankfireshockwave.lua').tankfireshockwave.groundflash.properties
+assert(puff.numparticles<=4 and puff.particlelife+puff.particlelifespread<=15)
+assert(wave.texture=='groundring' and wave.sizegrowth>2 and wave.ttl<=10)
 
 local id=11;local u=units[id]
 s:UnitCreated(id,1)

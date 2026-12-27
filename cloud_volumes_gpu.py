@@ -149,3 +149,15 @@ if '--preview' in sys.argv:
 print('PASS: compile, deterministic turbulence, silhouettes, alpha/emission, cooling, foreground depth, camera inside, orthographic, mirrored transform, both clip-depth conventions, aerosol identification, flame and rising smoke glow')
 print(ctx.info['GL_RENDERER'])
 print('PASS: pump wind bends density, rolling silhouette, paused wind, reversed wind, mirrored/rotated/scaled pieces, padded bounds, wind depth and alpha')
+
+camera()
+for name,lit_age,cold_age,expiry in [('nuclear',2.,15.,32.),('ruinFire',4.,45.,60.)]:
+    lit=preset(name,lit_age)
+    cold=preset(name,cold_age)
+    assert lit[...,0].max()>.8 and cold[...,0].max()<.5
+    assert cold[...,3].sum()>150 and preset(name,expiry).max()==0
+    assert np.array_equal(lit,preset(name,lit_age))
+    if name=='nuclear':
+        rows=(cold[:,:,3]>.3).sum(1)
+        assert rows[145:].max()>1.5*rows[115:130].mean(), 'missing crown'
+print('PASS nuclear crown, burning ruins, cooling, pause and smoke expiry')

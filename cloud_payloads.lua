@@ -18,6 +18,9 @@ Spring={GetUnitTeam=function()return 0 end,GetGaiaTeamID=function()return 0 end,
 GG={CloudVolume={Burst=function(p,x,y,z)bursts[#bursts+1]=p end},
     Bank={TransferToTeam=function()end},UnitsToKill={PushKillUnit=function(_,id)killed[id]=true end},
     AerosolAffectedCivilians={}}
+local marks={}
+GG.StrikeAftermath=dofile('luarules/gadgets/include/strike_aftermath.lua')(Spring,GG,{},{},{})
+GG.StrikeAftermath.Mark=function(id,defID,delay) marks[#marks+1]={id,defID,delay} end
 getAllTeamsOfType=function()return {}end
 getAllNearUnit=function()return {20,30}end
 foreach=function(t,filter,action)
@@ -46,5 +49,8 @@ Spring.PlaySoundFile=function()end;Spring.SetUnitNeutral=function()end
 Spring.SetUnitNoSelect=function()end;Spring.SetUnitNoDraw=function()end
 Sleep=function()end;StartThread=function(fn)fn()end
 dofile('scripts/impactorscript.lua');script.Create()
-assert(bursts[1]=='impact' and #bursts==1 and destroyed==1)
+assert(destroyed==1 and #bursts==0,'sound helper stacked a second plume')
+assert(#marks==1 and marks[1][1]==20 and marks[1][3]==10)
+GG.StrikeAftermath.Impact(90,0,0,0)
+assert(bursts[1]=='impact' and #bursts==1)
 print('PASS: godrod helper, nuclear/bio/information payload routes, one-shot detonation, damage filters, independent visual before source removal')

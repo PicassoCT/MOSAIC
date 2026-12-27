@@ -1,6 +1,7 @@
 -- Real renderer admission, upload lifetime, culling and resource handling.
 local frame,los,full,visible=0,true,false,true
 local actions,deleted,uploads,draws,removed={},0,0,0,0
+local snow=0
 local active,radius,ground,instances,depth
 local function noop() end
 local function buffer()
@@ -35,7 +36,11 @@ gl={TextureInfo=function()return {}end,CreateShader=function()return 42 end,GetU
     GetVAO=function()
         local v=buffer()
         v.AttachVertexBuffer=noop;v.AttachInstanceBuffer=noop
-        v.DrawArrays=function(_,mode,n,base,count)
+        v.DrawArrays=function(_,mode,n,base,count,first)
+            if base==354 then
+                assert(mode==4 and n==512*6 and count==1 and first==active-1 and not depth)
+                snow=snow+1;return
+            end
             assert(mode==4 and n==354 and base==0 and count==active and not depth)
             draws=draws+1;instances=count
         end
@@ -63,6 +68,12 @@ assert(instances==1 and radius==43 and ground==0)
 for i=1,70 do actions.tank_blast(nil,i,10,10) end
 gadget:DrawWorld();assert(instances==32)
 frame=500;gadget:DrawWorld();assert(draws==6 and uploads==5)
+actions.nuclear_blast(nil,10,10,10)
+gadget:DrawWorld();assert(snow==0 and radius==410)
+frame=645;gadget:DrawWorld();assert(snow==1)
+frame=760;local old=draws;gadget:DrawWorld();assert(snow==2 and draws==old)
+visible=false;frame=800;gadget:DrawWorld();assert(snow==2)
+visible=true;frame=1880;gadget:DrawWorld();assert(snow==2 and draws==old)
 gadget:Shutdown();assert(not next(actions) and deleted==4)
 gl.GetVBO=nil;fresh();assert(removed==1 and not next(actions))
 print("PASS GL4 heavy impacts: standard cruise missile only, tank blast, fog, capacity, upload, cleanup, fallback")
