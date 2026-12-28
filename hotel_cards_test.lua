@@ -64,7 +64,7 @@ local frame=302
 local function noop() end
 -- The PNG originals overflowed Recoil's standard bitmap pool in LuaRules
 -- initialization. Exercise the runtime paths and require compressed sheets.
-local loaded={}
+local loaded,aspect={},nil
 local gl=setmetatable({
     TextureInfo=function(file)
         local path=assert(file:match('^:c:(unittextures/robotHotelCards%d%.dds)$'))
@@ -74,12 +74,25 @@ local gl=setmetatable({
         assert(header:sub(1,4)=='DDS ' and header:sub(85,88)=='DXT1')
         loaded[file]=true
     end,
-    CreateShader=function(src) assert(src.fragment:find('uniform sampler2D sheet'));return 1 end,
+    CreateShader=function(src)
+        assert(src.fragment:find('uniform sampler2D sheet'))
+        -- DDS is loaded bottom up. Reverse the final sheet V, not just
+        -- the cell coordinate, so both banks keep their printed row order.
+        assert(src.fragment:find('1.-sampleUV.y',1,true))
+        return 1
+    end,
+    Scale=function(w,h)
+        if calls>0 then assert(math.abs(w/h-aspect)<1e-6,'card lost portrait format') end
+    end,
     CreateList=function(fn) fn();return 5 end,
     BeginEnd=function(_,fn) fn() end,
     CallList=function(n) assert(n==5);calls=calls+1 end,
     Texture=function(unit,file)
-        if file then assert(unit==0 and loaded[file]); binds=binds+1 end
+        if file then
+            assert(unit==0 and loaded[file])
+            aspect=file:find('Cards1') and .5 or .75
+            binds=binds+1
+        end
         return true
     end,
 },{__index=function() return noop end})
