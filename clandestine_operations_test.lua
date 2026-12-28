@@ -2,7 +2,9 @@
 local unpack = table.unpack or unpack
 local D = {operative=1, civilian=2, house=3, policetruck=4, riotpolice=5,
     ground_tank_night=6, house_spinner=7, icon_cybercrime=8, icon_bribe=9,
-    protagonsafehouse=10, propagandaserver=11}
+    protagonsafehouse=10, propagandaserver=11, antagonsafehouse=12, protagonassembly=13,
+    antagonassembly=14, warheadfactory=15, ground_turret_mg=16, ground_truck_assembly=17,
+    ground_walker_drone=18, civilian_suicidebomber=19, smuggleroutpost=20,launcher=21,operativepropagator=22,operativeinvestigator=23,payload=24}
 local function world()
     local w = {frame=0, units={}, rules={}, teamRules={}, orders={}, nextID=1000,
         money={[0]=0,[1]=2000,[2]=2000,[3]=2000}, energy={[0]=0,[1]=2000,[2]=2000,[3]=2000},
@@ -13,12 +15,19 @@ local function world()
     for name,id in pairs(D) do
         UnitDefNames[name]={id=id};UnitDefs[id]={id=id,name=name,metalCost=0,energyCost=0}
     end
+    w.watched={}
+    Script={SetWatchAllowTarget=function(id,enabled) w.watched[id]=enabled end}
+    for _,def in ipairs({D.policetruck,D.riotpolice,D.house_spinner,D.ground_tank_night,D.operative}) do
+        UnitDefs[def].weapons={{weaponDef=def+100}}
+    end
+    UnitDefs[D.policetruck].weapons[2]={weaponDef=200}
     UnitDefs[D.propagandaserver].metalCost=1000
     UnitDefs[D.propagandaserver].energyCost=1000
-    CMD={STOP=0,MOVE=10,ATTACK=20,GUARD=25}
+    CMD={STOP=0,MOVE=10,ATTACK=20,GUARD=25,FIRE_STATE=45,MOVE_STATE=50}
     WeaponDefNames={closecombat={id=5}}
     gadgetHandler={IsSyncedCode=function() return true end}
     VFS={Include=function(path)
+        if path=="scripts/lib_city_calendar.lua" then return dofile(path) end
         if path:match('^luarules/gadgets/include/police_') then return dofile(path) end
     end}
     function w:position(id,x,z) self.units[id].x=x;self.units[id].z=z end
@@ -48,6 +57,8 @@ local function world()
         GetGameRulesParam=function(key) return w.radio and w.radio[key] end,
         SetGameRulesParam=function(key,value,visibility) assert(visibility.public);w.radio=w.radio or {};w.radio[key]=value end,
         GetGaiaTeamID=function() return 0 end,GetTeamAllyTeamID=function(t) return t end,
+        GetTeamInfo=function(t) return t,nil,false,false,t==2 and "Antagon" or "Protagon" end,
+        GetUnitIsBuilding=function(id) return w.units[id].building end,
         GetGameFrame=function() return w.frame end,
         ValidUnitID=function(id) return w.units[id]~=nil end,
         GetUnitIsDead=function(id) return not w.units[id] or w.units[id].dead end,
@@ -63,7 +74,7 @@ local function world()
         GetUnitLosState=function(id) return {los=not w.units[id].hidden} end,
         AreTeamsAllied=function(a,b) return a==b or (a==1 and b==3) or (a==3 and b==1) end,
         GetGroundHeight=function() return 0 end,GetUnitRadius=function() return 100 end,
-        TestMoveOrder=function() return true end,SetUnitNeutral=function() end,
+        TestMoveOrder=function(def,x,y,z) return not w.wall or x<w.wall end,SetUnitNeutral=function() end,
         GetAllUnits=function()
             local ids={};for id,u in pairs(w.units) do if not u.dead then ids[#ids+1]=id end end
             table.sort(ids);return ids
@@ -87,6 +98,7 @@ local function world()
             assert(amount>=0 and t[team]>=amount,'debit exceeds available resources')
             t[team]=t[team]-amount;w.debits[#w.debits+1]={team,amount};return true
         end,
+        GetUnitRulesParam=function(id,key) return w.rules[id] and w.rules[id][key] end,
         SetUnitRulesParam=function(id,key,value,visibility)
             assert(visibility.private and not visibility.public,'operation details must stay private')
             w.rules[id]=w.rules[id] or {};w.rules[id][key]=value
@@ -287,6 +299,170 @@ do
     local allowed,priority=gadgetHandler:AllowWeaponTarget(99,1,1,1,73)
     assert(allowed and priority==73,'handler preserves priorities for unaffected units')
 end
+-- Two parallel roads from the western edge. Drive the actual dispatch gadget
+-- one issued move at a time, without giving it any omniscient route shortcuts.
+local function emergencyWorld()
+    local w=world()
+    GG.CityRoadNetwork={roads={{points={{40,3800},{3900,3800}}},{points={{40,4200},{3900,4200}}}}}
+    w:add(30,D.warheadfactory,2,4050,4000)
+    w:add(31,D.payload,2,4000,4000,false)
+    w:add(32,D.launcher,2,4000,4000)
+    w.units[30].building=31
+    return w
+end
+local function drive(w,id)
+    for i=1,70 do
+        local order=assert(w.orders[id])
+        if order.cmd==CMD.FIRE_STATE and order.p[1]==2 then return w.units[id] end
+        assert(order.cmd==CMD.MOVE and (not w.wall or order.p[1]<w.wall),'crossed wall')
+        w:position(id,order.p[1],order.p[3])
+        w:tick(w.frame+15)
+    end
+    error('no post reached')
+end
+do
+    local w=emergencyWorld()
+    w:add(40,D.policetruck,0,2920,3800)
+    w:tick(300)
+    assert(not w.radio and not next(GG.PoliceInPursuit),'private scouting leaked')
+    GG.PoliceEmergency.Payload(31)
+    assert(w.radio.police_scanner_kind=='warhead_sighting' and w.radio.police_scanner_x==4000)
+    w:position(31,9500,9500)
+    GG.PoliceEmergency.Site(30)
+    assert(w.radio.police_scanner_serial==1,'one report per site')
+    w:tick(525)
+    assert(not GG.PoliceEmergency.IsAssigned(40))
+    w:tick(540)
+    assert(GG.PoliceEmergency.IsAssigned(40) and #w.created==0,'reuse an idle police car first')
+    w:add(50,D.ground_turret_mg,2,3500,3800)
+    assert(GG.BlockPoliceShot(40,50),'weapons held on approach')
+    local car=drive(w,40)
+    assert(car.x>3400 and car.x<3700,'must hold near original fix')
+    assert(w.police:AllowWeaponTarget(40,50) and not GG.BlockPoliceShot(40,50))
+    w.units[50].hidden=true
+    assert(GG.BlockPoliceShot(40,50),'no fire through fog')
+    w.units[50].hidden=false
+    w.units[50].cloak=true
+    assert(not w.police:AllowWeaponTarget(40,50),'no fire on a disguised unit')
+    w:position(1,car.x,car.z)
+    w:add(51,D.operative,2,car.x,car.z)
+    assert(w.police:AllowWeaponTarget(40,51))
+    for _,id in ipairs({1,2,30,31,32}) do
+        assert(not w.police:AllowCommand(40,D.policetruck,0,CMD.ATTACK,{id}))
+        assert(GG.BlockPoliceShot(40,id) and not w.police:AllowWeaponTarget(40,id))
+    end
+    if w.frame<630 then w:tick(630) end
+    assert(#w.created==1)
+    local second=w.created[1]
+    assert(w.units[second].x<=192 and w.units[second].z==4200)
+    Spring.DestroyUnit(second)
+    w:add(60,D.icon_bribe,2,car.x,car.z)
+    w:tick(w.frame+15)
+    assert(GG.PoliceBribes[40] and GG.BlockPoliceShot(40,51))
+    Spring.DestroyUnit(60)
+    w:tick(w.frame+15)
+    assert(not GG.PoliceEmergency.IsAssigned(40) and not GG.PoliceInPursuit[40])
+    GG.PoliceEmergency.Site(30)
+    w:tick(1200)
+    assert(#w.created==1 and not next(GG.PoliceInPursuit),'no free replacements')
+end
+do
+    local w=emergencyWorld()
+    w.wall=3300
+    GG.RevealedLocations={{endFrame=300,revealedUnits={[32]={defID=D.launcher}}}}
+    w:tick(30)
+    assert(w.radio.police_scanner_kind=='launcher_alert')
+    w:tick(270)
+    assert(#w.created==1)
+    local car=drive(w,w.created[1])
+    assert(car.x<3300 and car.x>3100,'hold outside the roadblock')
+    assert(#w.created==2)
+    Spring.DestroyUnit(32)
+    w:tick(w.frame+15)
+    assert(not next(GG.PoliceInPursuit),'site destroyed')
+end
+do
+    local w=emergencyWorld()
+    w:add(41,D.ground_turret_mg,2,100,4000)
+    GG.PoliceEmergency.Site(32)
+    w:tick(240)
+    assert(#w.created==0,'both edge entries inside a fortress')
+    GG.CityRoadNetwork=nil
+    GG.PoliceEmergency.Site(30)
+    w:tick(480)
+    assert(#w.created==0,'no street, no reinforcement')
+end
+do
+    local w=emergencyWorld()
+    w.config.police.population.maxOfficers=1
+    GG.PoliceEmergency.Site(32)
+    w:tick(240);w:tick(330)
+    assert(#w.created==1,'emergency ignored population limit')
+    w:tick(5640)
+    assert(not next(GG.PoliceInPursuit),'expired response')
+    w.police:Shutdown()
+    assert(not GG.PoliceEmergency)
+end
+do
+    local w=emergencyWorld()
+    w.config.police.population.maxOfficers=1
+    GG.PoliceEmergency.Site(32)
+    w:tick(240)
+    local car=w.created[1]
+    assert(GG.PoliceEmergency.IsAssigned(car))
+    w:tick(330);w:tick(540)
+    assert(not GG.PoliceEmergency.IsAssigned(car),'no special post at a distant traffic jam')
+end
+do
+    local w=emergencyWorld()
+    GG.PoliceEmergency.Site(32)
+    w.police:UnitTaken(32,D.launcher)
+    w:tick(240)
+    assert(#w.created==0,'capture cancels pending dispatch')
+    w.units[32].team=1
+    GG.PoliceEmergency.Site(32)
+    w:tick(480)
+    assert(#w.created==0,'cannot dispatch against a Protagon site')
+end
+print('PASS: public cordon, approach, target rules, bribery, roadblocks, capacity, stand-down')
+
+-- Uncloaking or reporting a building never makes it a police weapon target.
+do
+    local w=world()
+    local officers={D.policetruck,D.riotpolice,D.house_spinner,D.ground_tank_night}
+    for i,def in ipairs(officers) do
+        assert(w.watched[def+100], 'police weapon left unwatched')
+        officer(w,40+i,def)
+    end
+    assert(w.watched[200] and not w.watched[101], 'watch only police loadouts, including secondary weapons')
+    for _,def in ipairs({D.house,D.protagonsafehouse,D.antagonsafehouse,D.propagandaserver,
+            D.protagonassembly,D.antagonassembly,D.warheadfactory,D.ground_truck_assembly,D.smuggleroutpost}) do
+        local target=100+def
+        w:add(target,def,1,1100,1000)
+        for i,officerDef in ipairs(officers) do
+            local ok,priority=w.police:AllowWeaponTarget(40+i,target,1,100+officerDef,73)
+            assert(not ok and priority==73)
+            assert(not w.police:AllowCommand(40+i,officerDef,0,CMD.ATTACK,{target}))
+            assert(GG.BlockPoliceShot(40+i,target))
+        end
+        assert(w.police:AllowWeaponTarget(1,target) and not GG.BlockPoliceShot(1,target))
+    end
+    for _,def in ipairs({D.ground_turret_mg,D.ground_walker_drone,D.civilian_suicidebomber}) do
+        w:add(200+def,def,1,1150,1000)
+        assert(w.police:AllowWeaponTarget(43,200+def) and not GG.BlockPoliceShot(43,200+def))
+    end
+    assert(not w.police:AllowWeaponTarget(43,2),'ordinary pedestrian was targetable')
+    w:damage(2,100+D.protagonsafehouse)
+    w:tick(240);w:tick(330)
+    assert(GG.PoliceInPursuit[41]==100+D.protagonsafehouse,'incident was silently lost')
+    assert(w.orders[41].cmd~=CMD.ATTACK and GG.BlockPoliceShot(41,100+D.protagonsafehouse))
+    w:tick(1590)
+    assert(not GG.PoliceInPursuit[41], 'seeing a building renewed the incident indefinitely')
+    w.police:UnitTaken(44,D.ground_tank_night)
+    assert(not GG.BlockPoliceShot(44,100+D.protagonsafehouse),'captured tank retained police policy')
+    w.police:Shutdown();assert(not GG.BlockPoliceShot)
+end
+print('PASS: police target watches, civilian and production protection, pursuit, queued shots and tank transfer')
 -- Unit definitions enforce the time-versus-money split and expose both operative commands.
 do
     local function normalize(t)

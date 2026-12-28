@@ -16,8 +16,13 @@ e.Spring={GetUnitDefID=function(id) return w.units[id] and (w.units[id].def or 1
  GameOver=function(win) w.ends[#w.ends+1]=win end}
 setfenv(assert(loadfile('luarules/gadgets/game_launch_retaliation.lua')),e)();e.gadget:Initialize()
 local api=e.GG.LaunchRetaliation
+local notified={}
+e.GG.PoliceEmergency={Site=function(id)
+    assert(w.units[id].launcher_fired==1 and not w.units[id].cloaked)
+    notified[id]=true
+end}
 assert(not api.Register(1,nil,0),'failed launches must not retaliate')
-assert(api.Register(1,10,0));assert(not api.Register(1,10,0),'duplicate register')
+assert(not next(notified));assert(api.Register(1,10,0));assert(notified[1]);assert(not api.Register(1,10,0),'duplicate register')
 assert(api.Register(2,11,30));eq(w.rules.launch_retaliation_count,2)
 e.Spring.DestroyUnit(1);e.gadget:UnitDestroyed(10)
 w.units[1]={x=3500,z=3500} -- reused ID must not be condemned
@@ -35,7 +40,8 @@ print('PASS unconditional launch replies: 20s, duplicates, interception, dead/re
 w.units[3]={x=100,z=200,def=1};w.units[4]={x=100,z=200,def=2}
 e.gadget:UnitCreated(4,2,1,3)
 assert(e.gadget:AllowUnitCloak(3),'unfired launcher lost cloak')
-assert(e.GG.LaunchRetaliation.DecoyLaunched(4))
+assert(not notified[3] and e.GG.LaunchRetaliation.DecoyLaunched(4))
+assert(notified[3] and not notified[4])
 assert(not e.gadget:AllowUnitCloak(3) and not w.units[3].cloaked)
 eq(w.rules.launch_retaliation_count,0) -- decoy reveals but never invokes nuclear retaliation
 w.units[3].team=2;assert(not e.gadget:AllowUnitCloak(3),'capture erased launch exposure')

@@ -58,3 +58,23 @@ hit(1, 1) -- Fully built, already damaged payload remains dangerous.
 hit(6000, 1)
 assert(attackerQueries == 3)
 print('PASS: unfinished warheads take damage without detonation; completed warheads retain their damage trigger')
+
+-- Run the real public reveal thread through the final-fifth boundary.
+local reveal,visible,alerts=nil,false,0
+e.GG={PoliceEmergency={Payload=function(id)
+    assert(id==10 and visible,'dispatch must follow public visibility')
+    alerts=alerts+1
+end}}
+e.Spring.SetUnitAlwaysVisible=function(id,value) assert(id==10);visible=value end
+e.getPieceTableByNameGroups=emptySet
+e.hideT,e.showTypeDependantWarhead=function() end,function() end
+e.StartThread=function(fn) if not reveal then reveal=coroutine.create(fn) end end
+e.Sleep=coroutine.yield
+progress=0.799
+e.script.Create()
+assert(coroutine.resume(reveal))
+assert(not visible and alerts==0)
+progress=0.8
+assert(coroutine.resume(reveal))
+assert(visible and alerts==1 and coroutine.status(reveal)=='dead')
+print('PASS: public payload alert waits until 80% production')

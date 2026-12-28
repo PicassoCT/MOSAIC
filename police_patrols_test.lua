@@ -45,9 +45,18 @@ local function harness(control)
  function h.arrive(id)local p=h.orders[id].p;h.units[id].x=p[1];h.units[id].z=p[3]end
  return h
 end
+do
+ local p=harness();p.tick(30)
+ assert(p.api.Available(101))
+ p.api.Reassign(101)
+ assert(not p.officers[101].patrol and not p.gg.PoliceRoutinePatrol[101] and not p.gg.PoliceRoutineGroups[101])
+ assert(p.units[101] and p.officers[101].expires==2030)
+end
 local h=harness();h.tick(15);assert(h.spawns==0);h.tick(30);assert(h.spawns==1)
 local car=101;assert(h.officers[car].patrol and h.gg.PoliceRoutinePatrol[car])
 h.arrive(car);h.tick(45);assert(h.spawns==3,'exactly two officers exit')
+assert(not h.api.Available(car),'never strand a walking patrol')
+h.api.Reassign(car)
 local g=h.gg.PoliceRoutineGroups[car];assert(g.phase=='walking')
 for leg=2,8 do
  for id in pairs(g.walkers)do h.arrive(id)end
