@@ -519,6 +519,7 @@ end
         updateRainPercent()
     end
  
+    local blimpProjector, blimpDisplays = nil, {}
     local sandGrains
     if VFS.FileExists("LuaUI/Widgets_Map/Include/dhubai_weather.lua",VFS.MAP) then
         sandGrains=VFS.Include("luarules/gadgets/include/hologram_sand.lua")
@@ -526,6 +527,10 @@ end
     local boolActivated = false
     function gadget:Initialize() 
         GG.GetObjectiveRadiancePieces = getObjectiveRadiancePieces
+        if UnitDefNames.advertising_blimp then
+            blimpProjector = VFS.Include("luarules/gadgets/include/blimp_projector.lua")
+            blimpProjector.Initialize()
+        end
 		InitializeTextures()
         gadgetHandler:AddSyncAction("setUnitNeonLuaDraw", setUnitNeonLuaDraw)
         gadgetHandler:AddSyncAction("updateUnitNeonLuaDraw", updateUnitNeonLuaDraw)
@@ -598,6 +603,9 @@ end
     }
 
     for i=1,#UnitDefs do
+        if UnitDefs[i].name:find("^advertising_blimp_") then
+            blimpDisplays[UnitDefs[i].id] = true
+        end
         local params = UnitDefs[i].customParams or {}
         local custom = tonumber(params.neon_hologram_type)
         if params.neon_piece_view_radius then
@@ -651,6 +659,10 @@ end
                     if neonVisible(unitID) and (spIsUnitInView(unitID) or projectionInView(unitID, neonHoloParts)) then
                         local x,y,z = spGetUnitPosition(unitID)
                         local unitDefID = UnitUnitDefIDMap[unitID]
+                        if blimpDisplays[unitDefID] and blimpProjector and x then
+                            local distanceSq = (cx-x)^2 + (cy-y)^2 + (cz-z)^2
+                            blimpProjector.Queue(unitID, unitDefID, neonHoloParts, distanceSq)
+                        end
                         local timePercentOffset = (timepercent + (unitID/DAYLENGTH))%1.0
                         --local distToCam = math.sqrt((cx-x)^2 * (cy -y)^2 + (cz-z)^2)
                         --if distToCam < 3000 then
@@ -710,12 +722,14 @@ end
     --function gadget:DrawWorld(deferredPass, drawReflection, drawRefraction)
     function gadget:DrawWorld()
         RenderAllNeonUnitsDrawWorld()
+        if blimpProjector then blimpProjector.Draw() end
         if boolActivated and sandGrains and Script.LuaUI('GetHologramSandstormStrength') then
             sandGrains.Draw(Script.LuaUI.GetHologramSandstormStrength(),neonUnitTables,neonVisible)
         end
     end
 
     function gadget:Shutdown()
+        if blimpProjector then blimpProjector.Shutdown() end
         GG.GetObjectiveRadiancePieces = nil
         spEcho("NeonShader:: shutting down gadget")
         boolActivated = false

@@ -31,11 +31,7 @@ end
 
 function gadget:Initialize()
     shader=gl.CreateShader({
-        vertex=[[#version 150 compatibility
-            void main() {
-                gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;
-                gl_TexCoord[0]=gl_MultiTexCoord0;
-            }]],
+        vertex=VFS.LoadFile("luarules/gadgets/shaders/hotelCard.vert"),
         fragment=VFS.LoadFile("luarules/gadgets/shaders/hotelCard.frag"),
         uniformInt={sheet=0},
     })

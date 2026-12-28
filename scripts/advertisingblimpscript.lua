@@ -190,7 +190,10 @@ function attachHologram()
     local display = holoID
     if not display then return end
     -- MoveCtrl follows the carrier without creating a transport relationship.
-    if not withdrawing then spSetUnitRulesParam(unitID, "blimp_display", display, inLos) end
+    if not withdrawing then
+        spSetUnitRulesParam(display, "blimp_carrier", unitID, inLos)
+        spSetUnitRulesParam(unitID, "blimp_display", display, inLos)
+    end
     while true do
         Sleep(45)
         if holoID ~= display then return end

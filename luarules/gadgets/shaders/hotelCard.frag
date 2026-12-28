@@ -2,12 +2,14 @@
 uniform sampler2D sheet;
 uniform vec4 cell; // top-left origin and size, atlas UV
 uniform vec4 style; // opacity, time, accent, projector cone
+uniform vec3 projectorTint; // beam mode 2 uses the blimp artwork colour
 out vec4 fragColor;
 void main() {
     vec2 p=gl_TexCoord[0].xy;
     float t=style.y;
     vec3 neon=mix(vec3(.12,.93,1.),vec3(1.,.23,.57),style.z);
     if (style.w>0.) {
+        if (style.w>1.5) neon=projectorTint;
         float h=clamp(.5+.5*p.y,0.,1.);
         float d=abs(p.x)/(.09+.85*h);
         float beam=(1.-smoothstep(.76,1.,d))*(1.-h)*(.65+.13*sin(d*21.+t*3.));
