@@ -26,6 +26,7 @@ local function revealLauncher(id)
     spSetUnitRulesParam(id, 'launcher_fired', 1, {public=true})
     if GG.MaterialEconomy then GG.MaterialEconomy.RevealUnit(launcherDefID,spGetUnitTeam(id)) end
     spSetUnitCloak(id, false)
+    if GG.PoliceEmergency then GG.PoliceEmergency.Site(id) end
     spSetUnitTooltip(id, 'Launcher — permanently exposed after launch; cannot cloak again')
     return true
 end

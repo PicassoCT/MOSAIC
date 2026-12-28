@@ -141,7 +141,9 @@ end
 
 function tearGasState()
     while true do
-        if not routinePatrol() and not (GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID)) and
+        if GG.PoliceEmergency and GG.PoliceEmergency.IsAssigned(unitID) then
+            boolHasBeenHitBy = false
+        elseif not routinePatrol() and not (GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID)) and
             boolHasBeenHitBy == true and GG.GlobalGameState ~= GameConfig.game.states.normal then
             boolHasBeenHitBy = false
             StartThread(spawnRiotPolice)

@@ -22,7 +22,7 @@ local houses = getCultureUnitModelTypes(config.game.culture,"house",UnitDefs)
 local scraps = getScrapheapTypeTable(UnitDefs)
 local incidents, officers = {}, {}
 local revealedSafehouses = {}
-local bribery, hostages, patrols, nearMisses, carChase, waterSearch
+local bribery, hostages, patrols, emergency, nearMisses, carChase, waterSearch
 local damageToPolice = 0
 local reportDelay = cfg.dispatch.reportDelayFrames or 240
 local escapeTime = cfg.pursuit.escapeFrames or 900
@@ -85,8 +85,11 @@ for _,name in ipairs(combatantNames) do
     if def then combatants[def.id] = true end
 end
 
-local function policeTarget(target)
+local function policeTarget(target,state)
     local defID = target and spGetUnitDefID(target)
+    if state and state.emergency then
+        return combatants[defID] ~= nil and emergency.Target(state.emergency,target)
+    end
     if combatants[defID] then return true end
     -- Reports about property or crime icons still dispatch a response.
     -- Only a suspect on foot or in traffic can become a target this way.
@@ -96,7 +99,8 @@ end
 -- Return fire and queued engine attacks can bypass automatic target selection.
 -- Check at firing time too. Never filter damage from a shot already in flight.
 local function blockPoliceShot(id,target)
-    return officers[id] ~= nil and not policeTarget(target)
+    local state = officers[id]
+    return state ~= nil and not policeTarget(target,state)
 end
 
 local function alive(id)
@@ -189,7 +193,7 @@ local function dispatch(incident,frame)
     for id,state in pairs(officers) do
         if not state.patrol then count=count+1 end
         if not preferred and not state.patrol and not state.chase and not state.waterSearch
-            and not state.returningToPad and not state.incident and not state.cordon and not GG.PoliceBribes[id] and alive(id) and
+            and not state.returningToPad and not state.incident and not state.cordon and not state.emergency and not GG.PoliceBribes[id] and alive(id) and
             (not officer or id<officer) then officer=id end
     end
     if not officer and count < cfg.population.maxOfficers then
@@ -254,7 +258,7 @@ end
 function gadget:AllowWeaponTarget(id,target,weaponNum,weaponDef,priority)
     local state = officers[id]
     if not state then return true,priority end
-    return not state.waterSearch and not state.returningToPad and policeTarget(target)
+    return not state.waterSearch and not state.returningToPad and policeTarget(target,state)
         and not hostages.IsHoldingFire(id) and bribery.AllowWeaponTarget(id,target),priority
 end
 function gadget:AllowUnitCloak(id)
@@ -262,6 +266,7 @@ function gadget:AllowUnitCloak(id)
     return not exposure or spGetGameFrame() >= exposure.untilFrame
 end
 function gadget:UnitTaken(id,defID)
+    if emergency then emergency.Removed(id) end
     if waterSearch then waterSearch.Removed(id) end
     if UnitDefNames.house_spinner and defID==UnitDefNames.house_spinner.id then
         spSetUnitRulesParam(id,"police_spinner_retiring",0,{inlos=true})
@@ -299,6 +304,7 @@ function gadget:UnitCreated(id,defID,team,builder)
     end
 end
 function gadget:UnitDestroyed(id,defID)
+    if emergency then emergency.Removed(id) end
     if waterSearch then waterSearch.Removed(id,true) end
     if carChase then carChase.Removed(id,true) end
     hostages.Destroyed(id)
@@ -351,6 +357,11 @@ function gadget:Initialize()
     end
     nearMisses = VFS.Include("luarules/gadgets/include/police_near_misses.lua").New(config, position, move)
     patrols = VFS.Include("luarules/gadgets/include/police_patrols.lua").New(config, officers, position, move, trucks)
+    if cfg.emergency then
+        emergency = VFS.Include("luarules/gadgets/include/police_emergency.lua").New(
+            config, officers, position, move, patrols, scanner, canSee)
+        GG.PoliceEmergency = emergency
+    end
     if cfg.carChase then
         carChase = VFS.Include("luarules/gadgets/include/police_car_chase.lua").New(config, officers, position, move)
     end
@@ -397,6 +408,7 @@ function gadget:GameFrame(frame)
     bribery.Update(frame)
     hostages.Update(frame)
     patrols.Update(frame)
+    if emergency then emergency.Update(frame) end
     for attacker,incident in pairs(incidents) do
         if not alive(attacker) or frame>=incident.expires then
             if incident.officer then releaseOfficer(incident.officer,frame) end
@@ -423,6 +435,8 @@ function gadget:GameFrame(frame)
             -- Routine visits have their own route and lifetime, independent of dispatch.
         elseif state.chase then
             -- The chase controller follows civilian traffic without attacking.
+        elseif state.emergency then
+            -- The emergency detail owns its route, firing rules and lifetime.
         elseif state.cordon then
             -- The containment controller owns road placement and holds fire.
         elseif GG.PoliceBribes[id] then
@@ -485,6 +499,8 @@ end
 
 function gadget:Shutdown()
     GG.BlockPoliceShot = nil
+    if emergency then emergency.Shutdown() end
+    GG.PoliceEmergency = nil
     if waterSearch then waterSearch.Shutdown() end
     if GG.PoliceSpinners==waterSearch then GG.PoliceSpinners=nil end
     GG.ReportBomberCharge = nil

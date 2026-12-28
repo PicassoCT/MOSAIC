@@ -152,6 +152,13 @@ function M.New(config, officers, position, move, trafficTypes)
         end
     end
     local api={}
+    -- Reassign only a car with its crew aboard. Never strand a foot patrol.
+    function api.Available(id)
+        return groups[id] and not next(groups[id].walkers)
+    end
+    function api.Reassign(id)
+        if api.Available(id) then finish(groups[id]) end
+    end
     function api.Shutdown()
         releaseTraffic(0,false)
     end

@@ -239,6 +239,7 @@ local function revealPayload()
     end
 
     Spring.SetUnitAlwaysVisible(unitID, true)
+    if GG.PoliceEmergency then GG.PoliceEmergency.Payload(unitID) end
     if GG.MaterialEconomy then
         GG.MaterialEconomy.RevealUnit(unitDefID, spGetUnitTeam(unitID))
     end

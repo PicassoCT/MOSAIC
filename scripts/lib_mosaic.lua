@@ -601,6 +601,12 @@ function getGameConfig()
                 minSpawnDistance = 2200,
                 reportDelayFrames = 8 * 30,
             },
+            -- One two-car response per publicly exposed strategic site.
+            emergency = {
+                inner = 375, outer = 565, separation = 180, blockedRange = 1050,
+                entryDepth = 192, entryClearance = 600, arrival = 48,
+                spacingFrames = 3 * 30, legFrames = 10 * 30, durationFrames = 180 * 30,
+            },
             hostages = {
                 cars = 2,
                 radius = 260,
