@@ -39,23 +39,13 @@ policeOfficerID = nil
 
 function spawnRiotPolice()
     if not doesUnitExistAlive(policeOfficerID) then
-        policeOfficerID = createUnitAtUnit(gaiaTeamID, "riotpolice", unitID, math.random(-10,10),0 , math.random(-10,10))
+        policeOfficerID = createUnitAtUnit(Spring.GetGaiaTeamID(), "riotpolice", unitID, math.random(-10,10),0 , math.random(-10,10))
          while doesUnitExistAlive(policeOfficerID) do
             if not (GG.PoliceBribes and GG.PoliceBribes[policeOfficerID]) and
                 not (GG.PoliceInPursuit and GG.PoliceInPursuit[policeOfficerID]) then
-                T = foreach(getAllNearUnit(policeOfficerID, 120),
-                        function(id)
-                            defID = Spring.GetUnitDefID(id)
-                            if civilianWalkingTypeTable[defID] and gaiaTeamID == Spring.GetUnitTeam(id) then
-                                return id
-                            end
-                            end
-                            )
-                if #T > 0 then
-                    Command(policeOfficerID, "attack", getSafeRandom(T, unitID))
-                else
-                    Command(policeOfficerID, "guard", unitID)
-                end
+                -- The police gadget owns pursuit orders. While waiting for
+                -- one, defend the truck instead of picking a random bystander.
+                Command(policeOfficerID, "guard", unitID)
             end
             Sleep(10000)  
          end
@@ -201,5 +191,6 @@ function script.FireWeapon2() return true end
 
 -- Block even queued shots during ambient pursuits and hostage holds.
 function script.BlockShot(weaponID, targetID)
+    if GG.BlockPoliceShot and GG.BlockPoliceShot(unitID, targetID) then return true end
     return GG.PoliceChaseCar == unitID or (GG.PoliceHostages and GG.PoliceHostages.IsHoldingFire(unitID)) or false
 end

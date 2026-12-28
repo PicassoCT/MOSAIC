@@ -61,7 +61,8 @@ function script.AimWeapon1(Heading, pitch)
         and Spring.GetUnitRulesParam(unitID,"police_spinner_retiring") ~= 1
 end
 
-function script.BlockShot1()
+function script.BlockShot1(targetID)
+    if GG.BlockPoliceShot and GG.BlockPoliceShot(unitID, targetID) then return true end
     return Spring.GetUnitRulesParam(unitID,"police_water_search") == 1
         or Spring.GetUnitRulesParam(unitID,"police_spinner_retiring") == 1
 end

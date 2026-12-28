@@ -62,6 +62,43 @@ local spTestMoveOrder = Spring.TestMoveOrder
 local spValidUnitID = Spring.ValidUnitID
 local tableSort = table.sort
 
+-- Buildings can be armed, and some turrets also carry BUILDING. Classify
+-- combatants once instead of relying on the engine's target priorities.
+local combatants = getOperativeTypeTable(UnitDefs)
+local combatantNames = {
+    "civilian_suicidebomber", "ground_tank_day", "ground_tank_night",
+    "ground_walker_mg", "ground_walker_drone", "ground_walker_flame",
+    "ground_truck_mg", "ground_truck_mortar", "ground_truck_rocket",
+    "ground_truck_antiarmor", "ground_truck_ssied",
+    "civilian_truck_mg", "civilian_truck_mortar", "civilian_truck_rocket", "civilian_truck_ssied",
+    "ground_turret_mg", "ground_turret_mortar", "ground_turret_rocket",
+    "ground_turret_sniper", "ground_turret_antiarmor", "ground_turret_ssied",
+    "ground_turret_dronegrenade", "ground_turret_cm_airstrike", "ground_turret_cm_transport",
+    "ground_turret_cm_antiarmor", "ground_turret_cm_airtransport",
+    "air_copter_mg", "air_copter_antiarmor", "air_copter_ssied", "air_copter_blackhawk",
+    "air_plane_artillery", "air_plane_fighterjet", "air_plane_rocket", "air_plane_sniper",
+    "air_copter_aerosol_depressol", "air_copter_aerosol_orgyanyl",
+    "air_copter_aerosol_tollwutox", "air_copter_aerosol_wanderlost",
+}
+for _,name in ipairs(combatantNames) do
+    local def = UnitDefNames[name]
+    if def then combatants[def.id] = true end
+end
+
+local function policeTarget(target)
+    local defID = target and spGetUnitDefID(target)
+    if combatants[defID] then return true end
+    -- Reports about property or crime icons still dispatch a response.
+    -- Only a suspect on foot or in traffic can become a target this way.
+    return incidents[target] ~= nil and (walking[defID] or trucks[defID]) ~= nil
+end
+
+-- Return fire and queued engine attacks can bypass automatic target selection.
+-- Check at firing time too. Never filter damage from a shot already in flight.
+local function blockPoliceShot(id,target)
+    return officers[id] ~= nil and not policeTarget(target)
+end
+
 local function alive(id)
     return id and spValidUnitID(id) and not spGetUnitIsDead(id)
 end
@@ -208,13 +245,16 @@ function gadget:UnitFinished(id,defID,team)
     bribery.Finished(id,defID,team)
 end
 function gadget:AllowCommand(id,defID,team,command,params)
+    if command==CMD.ATTACK and #params==1 and blockPoliceShot(id,params[1]) then return false end
     if revealedSafehouses[id] and command==CMD.CLOAK then
         revealedSafehouses[id].restore=params[1]~=0
     end
     return bribery.Command(id,defID,team,command,params)
 end
 function gadget:AllowWeaponTarget(id,target,weaponNum,weaponDef,priority)
-    return not (officers[id] and (officers[id].waterSearch or officers[id].returningToPad))
+    local state = officers[id]
+    if not state then return true,priority end
+    return not state.waterSearch and not state.returningToPad and policeTarget(target)
         and not hostages.IsHoldingFire(id) and bribery.AllowWeaponTarget(id,target),priority
 end
 function gadget:AllowUnitCloak(id)
@@ -297,6 +337,14 @@ function gadget:UnitDamaged(id,defID,team,damage,paralyzer,weaponID,projectileID
     end
 end
 function gadget:Initialize()
+    GG.BlockPoliceShot = blockPoliceShot
+    -- Recoil skips AllowWeaponTarget for unwatched weapons. Watch only the
+    -- police loadouts, including the spinner and emergency response tank.
+    for defID in pairs(policeTypes) do
+        for _,slot in ipairs(UnitDefs[defID].weapons or {}) do
+            Script.SetWatchAllowTarget(slot.weaponDef, true)
+        end
+    end
     if cfg.waterSearch then
         waterSearch=VFS.Include("luarules/gadgets/include/police_water_search.lua").New(config,officers,position,spawnLocation)
         GG.PoliceSpinners=waterSearch
@@ -388,7 +436,9 @@ function gadget:GameFrame(frame)
                 state.nextOrder=frame+90
             end
         elseif incident then
-            local p,target=position(id),position(incident.attacker)
+            -- Seeing a reported building must not renew a pursuit forever.
+            local p=position(id)
+            local target=policeTarget(incident.attacker) and position(incident.attacker)
             local los=target and spGetUnitLosState(incident.attacker,ally)
             local visible=p and target and not spGetUnitIsCloaked(incident.attacker) and
                 (p.x-target.x)^2+(p.z-target.z)^2 <= sightRange^2 and los and los.los
@@ -434,6 +484,7 @@ function gadget:GameFrame(frame)
 end
 
 function gadget:Shutdown()
+    GG.BlockPoliceShot = nil
     if waterSearch then waterSearch.Shutdown() end
     if GG.PoliceSpinners==waterSearch then GG.PoliceSpinners=nil end
     GG.ReportBomberCharge = nil

@@ -209,6 +209,10 @@ function script.Activate() return 1 end
 function script.Deactivate() return 0 end
 function script.AimFromWeapon1() return BeatDown end
 function script.QueryWeapon1() return BeatDown end
+function script.BlockShot1(targetID)
+    return GG.BlockPoliceShot and GG.BlockPoliceShot(unitID, targetID) or false
+end
+
 function script.AimWeapon1(Heading, pitch) return true end
 
 function script.FireWeapon1()

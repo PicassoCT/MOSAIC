@@ -259,6 +259,10 @@ function noLongerAiming()
 end
 
 boolBarelyMoved = false
+function script.BlockShot1(targetID)
+    return GG.BlockPoliceShot and GG.BlockPoliceShot(unitID, targetID) or false
+end
+
 function script.AimWeapon1(Heading, pitch)
     -- aiming animation: instantly turn the gun towards the enemy
     startFrame = Spring.GetGameFrame()
