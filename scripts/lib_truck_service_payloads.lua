@@ -10,6 +10,10 @@ local M = {
         truck_arab7 = {y = 3.5, z = 1},
         truck_arab8 = {y = 4.1, z = 0},
     },
+    -- A single roaming projector, independent of the regular thirteen-body
+    -- cycle. Piece groups strip the exporter's padding (container019 -> 19).
+    hotelCards = {index = 19, pieceName = "container019", key = "hotel_cards",
+        description = "Starsea City hotel cards - complimentary personal advertising"},
     variants = {
         {key = "air_scrubber", title = "Air scrubber",
             description = "Municipal air scrubber - filter cartridges overdue"},

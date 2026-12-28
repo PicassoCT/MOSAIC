@@ -196,6 +196,7 @@ local boolStunImpact = false
 local stunPistolDefID = WeaponDefNames.stunpistol.id
 local boolWalking = false
 local boolDecoupled = false
+local swatUntil
 local boolAiming = false
 
 home = {}
@@ -1617,6 +1618,8 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
             local protectUpper = (gatheringParticipation and gatheringParticipation:OwnsUpperBody()
                 and requestedName ~= gatheringParticipation.animation)
                 or (isPrayerGestureActive() and animname ~= prayerAnimationName)
+                or (swatUntil and animname ~= "UPBODY_SWAT_AD" and spGetGameFrame() < swatUntil
+                    and UpperAnimationState == eAnimState.walking)
             dispatch(frame.commands, speedFactor, animCmd, bagAlignment, filter,
                 protectUpper and upperBodyPieces, passenger, boolStunImpact)
         end
@@ -2343,12 +2346,38 @@ UpperAnimationState = eAnimState.standing
 boolUpperStateWaitForEnd = false
 boolUpperAnimationEnded = false
 
-function animationStateMachineUpper(AnimationTable)
+-- Only interrupt an ordinary upper-body idle. The existing upper animation
+-- signal also lets urgent behaviours cancel the gesture at any point.
+function hotelCardReaction(swat)
+    if (UpperAnimationState ~= eAnimState.standing and UpperAnimationState ~= eAnimState.walking)
+        or boolUpperStateWaitForEnd or boolDying or surrendering or humanShieldCarrier or boolBomberCharging
+        or boolAiming or boolStunImpact or boolStartFleeing or damagedCoolDown > 0
+        or bodyConfig.boolArmed or bodyConfig.boolWounded or bodyConfig.boolCoverWalk
+        or bodyConfig.boolProtest or bodyConfig.boolInfluenced or not gatheringFreeHands()
+        or isPrayerGestureActive() or gatheringParticipation:OwnsUpperBody()
+        or passengerTransport:IsActive() or civilianIntercepts.IsDetained(GG,unitID)
+        or civilianIntercepts.IsStunned(Spring,unitID) then return false end
+    local internal = GG.CivilianUnitInternalLogicActive and GG.CivilianUnitInternalLogicActive[unitID]
+    if type(internal) == "table" and internal.state == GameConfig.civilians.activityStates.started then return false end
+    if swat then
+        showHideProps(unitID % #uppperBodyAnimations[eAnimState.idle] + 1, false)
+        StartThread(animationStateMachineUpper, UpperAnimationStateFunctions, true)
+    end
+    return true
+end
+
+function animationStateMachineUpper(AnimationTable, swat)
     Signal(SIG_UP)
     SetSignalMask(SIG_UP)
 
     boolUpperStateWaitForEnd = false
     local animationTable = AnimationTable
+    swatUntil = nil
+    if swat then
+        swatUntil = spGetGameFrame() + 30
+        PlayAnimation("UPBODY_SWAT_AD", lowerBodyPieces, 1.5)
+        swatUntil = nil
+    end
 
     while true do
         while isPrayerGestureActive() or (gatheringParticipation and gatheringParticipation:OwnsUpperBody()) do Sleep(33) end

@@ -109,6 +109,8 @@ local servicePayloadSelector = servicePayloadCatalog.newSelector({
     loadableTypes = loadableTruckType, civilianTypes = TruckTypeTable,
     gaiaTeamID = gaiaTeamID, state = GG.CivilianServicePayloadSelection,
 })
+local hotelCards = VFS.Include("luarules/gadgets/include/hotel_cards.lua")(
+    Spring, GG, _G, gaiaTeamID, civilianWalkingTypeTable, trafficVehicleTypes)
 local trafficPoint
 local OpimizationFleeing = {accumulatedCivilianDamage = 0}
 local chanceOfCivilianSpawningFromTruck = GameConfig.civilians.traffic.passengerSpawnChance
@@ -238,6 +240,7 @@ function makePasserBysLook(unitID)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
+    hotelCards.Remove(unitID)
     trafficActivities:Remove(unitID)
     nextRepair[unitID] = nil
     crisisWalkers[unitID] = nil
@@ -1658,6 +1661,7 @@ function decimateArrivedCivilians(nrToDecimate, typeTable)
 end
 
 function gadget:GameFrame(frame)
+    if frame % 12 == 0 then hotelCards.Update(frame) end
     trafficActivities:Frame(frame)
     civilianLife:Frame(frame)
 

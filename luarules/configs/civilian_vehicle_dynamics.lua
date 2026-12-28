@@ -42,7 +42,7 @@ M.legacyCargo = {
 M.serviceCargo = {air_scrubber='heavy',night_kitchen='medium',battery_exchange='heavy',
     salvage_press='bulk',cold_chain='heavy',sleeper_shuttle='passengers',crematorium='heavy',
     noodle_shop='medium',casino='medium',strip_club='medium',bar='medium',band='medium',
-    unato_rations='medium'}
+    unato_rations='medium',hotel_cards='medium'}
 M.paradeCargo = {
     [1]='medium',[2]='heavy',[3]='medium',[4]='light',[5]='medium',[6]='heavy',
     [7]='heavy',[8]='heavy',[9]='medium',[10]='medium',[11]='light',[12]='medium',

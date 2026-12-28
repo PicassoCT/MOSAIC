@@ -59,6 +59,12 @@ local function pose(p,t,neutral)
     end
     arm(lead,1,p.side,0)
     arm(other,p.bilateral or .13,-p.side,.035)
+    if p.swat then
+        -- Raise the forearm across the nose, sweep outwards and recoil.
+        local sweep=smooth((t-.29)/.22)
+        result.UpArm1[2]=e*(34-62*sweep)
+        result.LowArm1[3]=e*(-112+61*sweep)
+    end
     -- Let all channels arrive at neutral together, including delayed support.
     local release=1-smooth((t-.85)/.15)
     for _,name in ipairs(pieces) do
@@ -149,6 +155,9 @@ function M.register(animations, restingArms)
         rest.UpArm1 = restingArms.UpArm1
         rest.UpArm2 = restingArms.UpArm2
     end
+    -- Excluded from the conversation pools. Only the mobile projector cues it.
+    animations.UPBODY_SWAT_AD=compile({side=1,lift=-91,bend=-62,elbow=-70,
+        spread=38,twist=8,nod=-13,lean=-7,beats=2,duration=30,swat=true},rest)
     retargetAmbient(animations,rest)
     for _,p in ipairs(profiles) do animations[p.clip]=compile(p,rest) end
 end

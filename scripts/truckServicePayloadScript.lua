@@ -83,7 +83,14 @@ function script.Create()
     local groups = getPieceTableByNameGroups(false, true)
     GG.CivilianServicePayloadVariants = GG.CivilianServicePayloadVariants or {}
     local displayedPiece
-    variant, displayedPiece = catalog.selectVariant(groups.container or {}, GG.CivilianServicePayloadVariants)
+    local state, containers = GG.CivilianServicePayloadVariants, groups.container or {}
+    local cards = catalog.hotelCards
+    if containers[cards.index] and not alive(state.projector) then
+        state.projector = unitID
+        variant, displayedPiece = cards, containers[cards.index]
+    else
+        variant, displayedPiece = catalog.selectVariant(containers, state)
+    end
     if not variant then
         Spring.Echo("truckpayloadservice: model has no numbered container pieces")
         return
@@ -115,6 +122,8 @@ end
 
 function script.Killed(recentDamage, maxHealth)
     clearParentDescription()
+    local state = GG.CivilianServicePayloadVariants
+    if state and state.projector == unitID then state.projector = nil end
     if GG.BusesTable then GG.BusesTable[unitID] = nil end
     return 1
 end

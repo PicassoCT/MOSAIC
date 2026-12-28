@@ -1,5 +1,5 @@
 -- Inherit the original payload's gameplay and transport properties. The new
--- model contains thirteen complete numbered bodies; its script shows one.
+-- script shows one regular service body or the mobile hotel projector.
 local base = VFS.Include("units/neutral/truckPayload.lua").truckpayload
 local catalog = VFS.Include("scripts/lib_truck_service_payloads.lua")
 
