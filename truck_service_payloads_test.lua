@@ -203,7 +203,7 @@ check('single service UnitDef inherits original transport and health properties'
     end
 end)
 
-local function scriptFixture(previousSpawns, missingPieces)
+local function scriptFixture(previousSpawns, missingPieces, projector)
     local f={parent=nil,alive={[7]=true,[101]=true,[102]=true,[103]=true},
         tips={[101]='Plate A',[102]='Plate B',[103]='Plate C'},moves={},shown={},hidden={},flags={}}
     local pieces,list={center=0},{'center'}
@@ -212,9 +212,13 @@ local function scriptFixture(previousSpawns, missingPieces)
             pieces['container'..index]=index; list[#list+1]='container'..index
         end
     end
+    if projector ~= nil then
+        pieces.container019=19
+        list[#list+1]='container019'
+    end
     local env=environment({arg=false,unitID=7,unitDefID=20,script={},
         Game={mapSizeX=1024,mapSizeZ=1024},
-        GG={CivilianServicePayloadVariants={spawns=previousSpawns or 0},
+        GG={CivilianServicePayloadVariants={spawns=previousSpawns or 0, projector=projector or nil},
             CivilianVehicles={SetPayload=function(id,family,key)
                 assert(id==7 and family=='service');f.drivingPayload=key
             end}},
@@ -342,3 +346,16 @@ check('team platters remain on carriers and skip old and new payload bodies',fun
 end)
 
 print('PASS: civilian service payload regression suite')
+
+check('one roaming hotel body, zero-padded piece and unchanged normal cycle',function()
+    local f=scriptFixture(3,false,false)
+    local state=f.GG.CivilianServicePayloadVariants
+    assert(f.shown[19] and f.drivingPayload=='hotel_cards' and state.projector==7)
+    assert(state.spawns==3 and not f.GG.BusesTable)
+    local nextTruck=scriptFixture(3,false,101)
+    assert(nextTruck.shown[4] and not nextTruck.shown[19])
+    assert(nextTruck.GG.CivilianServicePayloadVariants.projector==101)
+    f.script.Killed()
+    assert(not state.projector)
+    assert(scriptFixture(3,false,999).shown[19])
+end)
