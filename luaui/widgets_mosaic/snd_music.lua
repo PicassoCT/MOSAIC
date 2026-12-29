@@ -28,6 +28,13 @@ end
 
 options_path = 'Settings/Audio'
 options = {
+	blockPartyMusic = {
+		name = 'Block party music',
+		type = 'bool',
+		value = true,
+		desc = 'Hear nearby band trucks when zoomed in',
+		noHotkey = true,
+	},
 	useIncludedTracks = {
 		name = "Use Included Tracks",
 		type = 'bool',
@@ -100,7 +107,9 @@ for defId, data in pairs(UnitDefs) do
 end
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
+local blockParty
 local function GetMusicType()
+	if blockParty and blockParty.id then return 'blockparty' end
 	return musicType
 end
 
@@ -156,6 +165,7 @@ end
 local function ApplyMusicVolume(refreshParade)
 	if musicType == 'parade' and refreshParade then paradeAudibility = ParadeDistanceGain() end
 	local gain = musicType == 'parade' and paradeAudibility or 1
+	if blockParty and blockParty.id then gain = blockParty.gain end
 	Spring.SetSoundStreamVolume(GetMusicVolume() / 100 * gain)
 end
 
@@ -186,6 +196,7 @@ local function GetAvailableParadeTracks()
 end
 
 local function StartLoopingTrack(trackInit, trackLoop)
+	if blockParty then blockParty:reset() end
 	if not (VFS.FileExists(trackInit) and VFS.FileExists(trackLoop)) then
 		Spring.Log(widget:GetInfo().name, LOG.ERROR, "Missing one or both tracks for looping")
 	end
@@ -207,6 +218,7 @@ local function StartTrack(track)
 		return
 	end
 
+	if blockParty then blockParty:reset() end
 	haltMusic = false
 	looping = false
 	Spring.StopSoundStream()
@@ -268,6 +280,7 @@ local function StartTrack(track)
 end
 
 local function StopTrack(noContinue)
+	if blockParty then blockParty:reset() end
 	looping = false
 	Spring.StopSoundStream()
 	if noContinue then
@@ -300,7 +313,7 @@ function widget:Update(dt)
 		return
 	end
 	if not initialized then
-		math.randomseed(os.clock()* 100)
+		math.randomseed(math.floor(os.clock() * 100))
 		initialized=true
 		-- these are here to give epicmenu time to set the values properly
 		-- (else it's always default at startup)
@@ -359,6 +372,26 @@ function widget:Update(dt)
 			musicType = ambientMusicType
 			StartTrack()
 			previousTrackType, firstTime = musicType, true
+		end
+	end
+
+	-- Keep the ambient state machine running underneath the local party.
+	-- Explicit tracks, parade music and a user stop always own the channel.
+	local _, _, gamePaused = Spring.GetGameSpeed()
+	if blockParty and gameStarted and not haltMusic and not looping
+		and (musicType == 'war' or string.find(musicType, 'peace')) then
+		local mode = options.useIncludedTracks.value and VFS.RAW_FIRST or VFS.RAW
+		local action, path = blockParty:update(dt, options.blockPartyMusic.value, mode,
+			options.pausemusic.value and gamePaused)
+		if action == 'play' then
+			Spring.StopSoundStream()
+			PlayMusicStream(path)
+		elseif action == 'resume' then
+			if musicType == 'peace' then musicType = isNight() and 'peace_night' or 'peace_day' end
+			StartTrack()
+			previousTrackType, firstTime = musicType, true
+		elseif action == 'level' then
+			ApplyMusicVolume(false)
 		end
 	end
 
@@ -438,7 +471,7 @@ function widget:Update(dt)
 		
 		local startedThisUpdate = false
 		if (not firstTime) then
-			if not (haltMusic or looping or musicType == 'custom') then
+			if not (haltMusic or looping or musicType == 'custom' or (blockParty and blockParty.id)) then
 				StartTrack()
 				startedThisUpdate = true
 			end
@@ -468,7 +501,8 @@ function widget:Update(dt)
 		--Spring.Echo(previousTrackType, musicType)
 		if ((string.find(previousTrackType, "peace") and musicType == 'war')
 		 or paradeChanged or (playedTime >= totalTime)) -- both zero means track stopped
-		 and not(startedThisUpdate or haltMusic or looping) then
+		 and not(startedThisUpdate or haltMusic or looping)
+		 and (paradeChanged or not (blockParty and blockParty.id)) then
 			previousTrackType = musicType
 			StartTrack()
 			
@@ -482,7 +516,6 @@ function widget:Update(dt)
 		ApplyMusicVolume(true)
 		musicVolumeTimer = 0
 	end
-	local _, _, gamePaused = Spring.GetGameSpeed()
 	if options.pausemusic.value then
 		if (streamRestarted and gamePaused) or (not streamRestarted and gamePaused ~= wasPaused) then
 			Spring.PauseSoundStream()
@@ -574,6 +607,11 @@ function widget:TeamDied(team)
 end
 
 local function PlayGameOverMusic(gameWon)
+	if blockParty and blockParty.id then
+		blockParty:reset()
+		Spring.StopSoundStream()
+		ApplyMusicVolume(false)
+	end
 	local track
 	if gameWon then
 		if #victoryTracks <= 0 then return end
@@ -596,6 +634,14 @@ end
 
 function widget:Initialize()
 	WG.Music = WG.Music or {}
+	local partyFile = 'luaui/widgets_mosaic/include/blockparty_audio.lua'
+	if UnitDefNames and VFS.FileExists(partyFile, VFS.RAW_FIRST) then
+		local newPlayer = VFS.Include(partyFile, nil, VFS.RAW_FIRST)
+		blockParty = newPlayer()
+		WG.Music.RequestBlockPartyMood = function(family) return blockParty:request(family) end
+		WG.Music.GetBlockPartySection = function() return blockParty:section() end
+		WG.Music.GetBlockPartyLyrics = function() return blockParty:lyrics() end
+	end
 	WG.Music.GetMusicVolume = GetMusicVolume
 	WG.Music.SetMusicVolume = SetMusicVolume
 	WG.Music.StartTrack = StartTrack
