@@ -106,7 +106,7 @@ local function updateTerrainWater(dt)
     local _, _, paused = Spring.GetGameSpeed()
     if paused then return end
     dt = math.max(dt, 0)
-    if getRainWetness() > 0.001 then hydraulics.update(dt) end
+    if hydraulics and getRainWetness() > 0.001 then hydraulics.update(dt) end
     local tau = rainPercent > terrainWetness and 8 or 35
     local decay = math.exp(-dt/tau)
     local old = terrainWetness
@@ -368,7 +368,7 @@ local rainCapture = VFS.Include("luaui/widgets_mosaic/include/rain_capture.lua")
             isolation = rainIsolation, detail = rainDetailDebug, wetness = terrainWetness, flowTime = terrainFlowTime}
     end,
     restore = function(state)
-        hydraulics.endCapture()
+        if hydraulics then hydraulics.endCapture() end
         rainPercent, boolDebugActive = state.rain, state.debug
         reflectionDebug, rainDetailDebug = state.reflection, state.detail
         rainIsolation = state.isolation or 0
