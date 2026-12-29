@@ -3,7 +3,7 @@
 Hydraulic runoff is enabled by default on this branch. It uses Recoil's
 global `$heightmap` for drainage and keeps the seeded split-and-rejoin
 channels for close views. All water here is a local visual effect. The
-heightmap, pathfinding, units, roof effects and ocean renderer are unchanged.
+heightmap, pathfinding, units and ocean renderer are unchanged.
 
 ## Inspect a storm
 
@@ -38,7 +38,7 @@ It models the water transport stage only. Each tick uses two GPU passes.
 Map edges are closed. Cells at or below sea level absorb water. Each tick
 adds up to 0.005 depth units of rain and removes 0.83% of the resulting
 depth. These are visual tuning parameters. A uniformly wet plane remains
-below the 0.62-unit threshold where low areas start to join into pools.
+below the 0.72-unit threshold where low areas start to join into pools.
 
 The rain pass samples the latest RGBA16F field on texture unit 6, using
 world XZ divided by map size. RG gives the signed unit direction, B gives
@@ -46,8 +46,32 @@ a bounded discharge factor and A stores the retained depth. The renderer
 blends two fixed, signed world projections with the local geometric slope.
 Discharge widens the seeded 32-unit channels and affects foam and spray.
 In flooded channels, two overlapping animation cycles carry glints along
-the current. Still pools retain broad reflections and impact ripples.
+the current. Still pools retain broad reflections at every distance.
 The normal shoreline fade and scene-depth rejection apply to the result.
+
+## Reading the water surface
+
+Discharge controls stream width. Retained depth controls the footprint of
+standing water. In a depression, the bank fades in from 0.72 to 0.88 units
+of depth. Noise shifts the waterline by up to 0.035 units. Deep interiors
+stay connected and cover the tributaries. The shader blends toward a level
+reflection normal, darkens the wet rim and leaves the bed partly visible.
+The apparent waterline follows the interpolated simulation grid. It cannot
+produce a geometric water plane above the terrain.
+
+On Low, the close view uses the full channel network, relief, foam, crests
+and individual impact rings. Between 390 and 552 units of camera altitude,
+the shader blends into a single meandering bed per channel cell. This uses
+the same projection and shared endpoints. Two phases of the existing rain
+texture provide moving normals. The screen-space reflection search shortens
+and the larger splash pattern remains visible.
+
+Between 1071 and 1700 units the moving detail fades to a wet film, standing
+water, sky reflections and local radiance. At the far limit the shader skips
+individual channels, reflection rays and surface impacts. Falling rain is
+independent. Both transitions can occur sooner on a foreshortened street
+when each pixel covers more ground. Higher presets extend the ranges.
+Lowest retains its existing screen-space reflection cutoff.
 
 The procedural channel network in `surfaceWater.glsl` supersedes the
 older baked bank atlas. The legacy `terrain-runoff.png` and its generator

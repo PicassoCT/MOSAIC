@@ -62,17 +62,19 @@ TerrainDrainage terrainDrainage(vec3 p,vec3 n,bool ground) {
         d.flow=field.rg*strength;
         heading+=d.flow;
         d.along=sign(heading)*0.75;
-        d.wetness*=0.66+0.64*strength;
-        // A uniformly rained-on flat stays below the pooling threshold. Only
-        // actual through-flow cuts channels across otherwise level ground.
-        if(field.a>0.62) {
-            float bank=surfaceWetNoise(p.xz/11.0)*0.45;
-            d.pool=smoothstep(0.62+bank,1.65+bank,field.a)*smoothstep(0.92,0.995,n.y);
+        // Thin runoff stays narrow. Only a supplied stream fills a whole bed.
+        d.wetness*=0.30+0.70*smoothstep(0.0,0.82,strength);
+        // A level field saturates below 0.60. Above that, draw a connected
+        // waterline rather than breaking the basin up with puddle noise.
+        // Small irregularities only perturb the shoreline, never its centre.
+        if(field.a>0.72) {
+            float depth=field.a;
+            if(depth<0.92) depth-=0.035*surfaceWetNoise(p.xz/12.0);
+            d.pool=smoothstep(0.72,0.88,depth)*smoothstep(0.93,0.995,n.y);
         }
         float running=smoothstep(0.12,0.60,length(d.flow));
-        // Retain moving channel relief in deep, fast reaches. A still pool
-        // gets only the existing broad water reflection and impact ripples.
-        d.surface.y=mix(d.surface.y*(1.0-0.85*running),1.0-0.38*running,d.pool);
+        // Tributaries disappear under standing water at the bank.
+        d.surface.y=mix(d.surface.y*(1.0-0.85*running),1.0,d.pool);
     }
     d.weight=smoothstep(0.2,0.8,heading.y*heading.y/max(dot(heading,heading),0.00001));
     return d;
@@ -285,6 +287,36 @@ vec4 terrainSurfaceWaterGeometry(vec3 p,TerrainDrainage d) {
     // Keep eligibility out of the relief gradient and use the complementary
     // surface fraction for rain ripples and standing water in the compositor.
     return vec4(channels.x*mask,channels.y,channels.z*mask,channels.w*mask);
+}
+
+// Mid distance keeps the same warped grid, shared ports and projections.
+// Replace the forks, tributaries and neighbouring relief queries with a
+// single broad bed per cell. Its width still follows the local water supply.
+float terrainMainBed(vec2 at,float wetness,float pixel) {
+    vec2 chart=terrainFlowChart(at);
+    vec2 cell=floor(chart),f=fract(chart);
+    float centre=mix(terrainPort(cell),terrainPort(cell+vec2(0,1)),smoothstep(0.0,1.0,f.y));
+    float radius=mix(0.009,0.19,pow(wetness,1.65));
+    float edge=max(0.035,pixel/32.0);
+    return (1.0-smoothstep(radius-edge,radius+edge,abs(f.x-centre)))
+        *smoothstep(0.0,0.025,wetness);
+}
+
+float terrainMainChannels(vec3 p,TerrainDrainage d,float pixel) {
+    vec2 along=terrainAlong(p,d);
+    return mix(terrainMainBed(vec2(p.z,along.x),d.wetness,pixel),
+               terrainMainBed(vec2(p.x,along.y),d.wetness,pixel),d.weight)
+        *d.surface.x*(1.0-d.surface.y)*smoothstep(0.0,1.5,p.y);
+}
+
+// Two overlapping phases advect the existing rain texture without stretching
+// the pattern as currents change. Still water keeps a small wind ripple.
+vec2 wetSurfaceNormal(vec2 xz,vec2 flow) {
+    vec2 phase=fract(terrainFlowTime*0.25+vec2(0.0,0.5));
+    vec2 drift=flow*12.0+vec2(1.7,0.9);
+    vec2 a=textureLod(noisetex,(xz-drift*phase.x)/1024.0,0.0).rg;
+    vec2 b=textureLod(noisetex,(xz-drift*phase.y)/1024.0+vec2(0.37,0.71),0.0).rg;
+    return (mix(b,a,1.0-abs(phase.x*2.0-1.0))-0.5)*0.024;
 }
 
 // Evaluate both neighbours on this pixel's tangent plane with the same flow
