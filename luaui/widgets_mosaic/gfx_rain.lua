@@ -24,6 +24,8 @@ local naturalRainPercent = 0.0
 local rainShader = nil
 local bindRainLighting
 local glitterEnabled = true
+local neonEnabled = true
+local neonStrengthLoc, nightIntensity
 local rainShaderFingerprint = "uncompiled"
 local function sourceFingerprint(source)
     local a,b = 1,0
@@ -270,6 +272,7 @@ local function compileRain(level)
     terrainFlowTimeLoc = glGetUniformLocation(rainShader, "terrainFlowTime")
     reflectionDebugLoc              = glGetUniformLocation(rainShader, "reflectionDebug")
     rainIsolationLoc = glGetUniformLocation(rainShader, "rainIsolation")
+    neonStrengthLoc = glGetUniformLocation(rainShader, "rainNeonStrength")
     rainDetailDebugLoc              = glGetUniformLocation(rainShader, "rainDetailDebug")
     uniformViewPortSize             = glGetUniformLocation(rainShader, "viewPortSize")
     cityCenterLoc                   = glGetUniformLocation(rainShader, "cityCenter")
@@ -383,9 +386,9 @@ local rainCapture = VFS.Include("luaui/widgets_mosaic/include/rain_capture.lua")
     -- Snapshot stages show settled water at each level, with a repeatable phase.
     setRain = function(amount) rainPercent, terrainWetness = amount, amount end,
     metadata = function()
-        return "rain_isolation\t" .. rainIsolation .. "\nwater_revision\thydraulic-runoff-v8\nhydraulics_requested\t" .. tostring(hydraulics.enabled) .. "\nshader_fingerprint\t" .. rainShaderFingerprint .. "\n" .. string.format("time_percent\t%.8f\nsun_rgb\t%s\nsky_rgb\t%s\nsun_direction\t%s\nglitter\t%s\n",
+        return "rain_isolation\t" .. rainIsolation .. "\nwater_revision\thydraulic-runoff-v8\nhydraulics_requested\t" .. tostring(hydraulics.enabled) .. "\nshader_fingerprint\t" .. rainShaderFingerprint .. "\n" .. string.format("time_percent\t%.8f\nsun_rgb\t%s\nsky_rgb\t%s\nsun_direction\t%s\nglitter\t%s\nneon_reflections\t%s\n",
             timePercent, table.concat(sunCol, ","), table.concat(skyCol, ","),
-            table.concat(sunPos, ","), tostring(glitterEnabled))
+            table.concat(sunPos, ","), tostring(glitterEnabled), tostring(neonEnabled))
     end,
 })
 
@@ -450,6 +453,8 @@ local function updateUniforms(flowMap)
     glUniform(reflectionDebugLoc, reflectionDebug and 1 or 0)
     glUniform(rainDetailDebugLoc, rainDetailDebug)
     glUniform(rainIsolationLoc, rainIsolation)
+    glUniform(neonStrengthLoc, neonEnabled and glitterEnabled and rainIsolation ~= 1
+        and nightIntensity(timePercent) or 0)
     glUniform(timePercentLoc, timePercent)
     glUniform(uniformViewPortSize, vsx, vsy )
     glUniform(uniformTime, diffTime )
@@ -533,6 +538,7 @@ function widget:Initialize()
     lastFrametime = Spring.GetTimer()
     self:ViewResize()
     startTimer = Spring.GetTimer()
+    nightIntensity = VFS.Include("luaui/widgets_mosaic/include/radiance_time.lua").Intensity
     quality = VFS.Include("luaui/widgets_mosaic/include/rain_quality.lua")
     local level = quality.read()
     if not compileRain(level) then
@@ -610,6 +616,11 @@ function widget:TextCommand(command)
         return true
     elseif weatherCommand == "weatherman" or weatherCommand:match("^weatherman%s") then
         Spring.Echo("Usage: /Weatherman on | /Weatherman off")
+        return true
+    end
+    if weatherCommand == "rainneon on" or weatherCommand == "rainneon off" then
+        neonEnabled = weatherCommand == "rainneon on"
+        Spring.Echo(neonEnabled and "Rain: elongated night reflections on" or "Rain: elongated night reflections off")
         return true
     end
     if weatherCommand == "rainflow on" or weatherCommand == "rainflow off" then

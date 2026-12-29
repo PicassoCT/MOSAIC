@@ -82,6 +82,7 @@ uniform float rainIsolation;
 uniform float rainDetailDebug;
 uniform vec3 eyePos;
 uniform float rainAltitude;
+uniform float rainNeonStrength;
 uniform vec3 eyeDir;
 uniform vec3 sunCol;
 uniform vec3 sunPos;
@@ -648,6 +649,31 @@ vec2 waterDetail(float pixel) {
     return vec2(fine,medium);
 }
 
+// The local cascade resolves shop fronts. Keep its coarser map fallback
+// unchanged. Sample toward the emitter so the streak extends toward the eye.
+vec3 wetNeon(vec3 p,vec3 toEye,vec3 here,vec2 lod,vec2 ripple,vec2 flow) {
+    vec2 at=(p.xz-rainLocalOrigin)/max(rainLocalSpan,1.0);
+    float edge=max(abs(at.x-0.5),abs(at.y-0.5));
+    float facing=dot(toEye.xz,toEye.xz);
+    float source=max(here.r,max(here.g,here.b));
+    if(edge>=0.35 || facing<0.015 || source<0.003) return vec3(0);
+    // Ripple slope breaks up the reflected edge without moving the banks.
+    vec2 reach=(-toEye.xz*(44.0+38.0*facing)+ripple*94.0+flow*3.0)/max(rainLocalSpan,1.0);
+    vec2 a=at+0.27*reach, b=at+0.63*reach;
+    if(textureLod(rainLocalOccupancyTex,a,0.0).r>0.5) return vec3(0);
+    vec3 light=textureLod(rainLocalRadianceTex,a,0.0).rgb*(0.67-0.18*lod.x);
+    if(textureLod(rainLocalOccupancyTex,b,0.0).r<=0.5) {
+        light+=textureLod(rainLocalRadianceTex,b,0.0).rgb*0.33;
+        if(lod.x>0.0 && textureLod(rainLocalOccupancyTex,at+reach,0.0).r<=0.5)
+            light+=textureLod(rainLocalRadianceTex,at+reach,0.0).rgb*(0.18*lod.x);
+    }
+    vec3 tint=(1.0-exp(-max(light,vec3(0))*rainLightStrength))*rainLightIntensity;
+    // Remove the uniform ambient component. Do not double the centre light.
+    vec3 tail=max(tint-here,vec3(0));
+    float gain=smoothstep(0.003,0.05,source)*(1.0-smoothstep(0.26,0.35,edge));
+    return tail*(gain*smoothstep(0.015,0.44,facing)*1.45);
+}
+
 // Terrain water is composited by the existing rain pass from deferred ground
 // position/normal and one shared map-wide drainage sample.
 vec4 GetTerrainRainWater(vec3 p,vec3 n,float detail,float pixel,TerrainDrainage drainage,
@@ -774,6 +800,11 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     target*=1.0-0.52*pool*(1.0-pool);
     float surfaceAlpha=coverage*mix(0.65,0.90,pool);
     target = mix(target,reflected.rgb/max(reflected.a,0.0001),reflected.a*reflectivity);
+    if(rainNeonStrength>0.0 && rainLightActive>0.5 && rainLocalActive>0.5 &&
+       NormalIsOnGround && lod.y>0.0 && terrainWetness>0.025 && water.y>0.0) {
+        target+=wetNeon(pixelPos,toEye,localLight,lod,rippleSlope,drainage.flow)
+            * (rainNeonStrength*water.y*mix(0.35,1.0,puddle)*lod.y);
+    }
     if(lod.x>0.0 && pool>0.0 && rainIsolation<2.5) {
         float glints=terrainFloodGlints(pixelPos.xz,drainage,pixel)*lod.x;
         target+=lighting*(0.55*glints);

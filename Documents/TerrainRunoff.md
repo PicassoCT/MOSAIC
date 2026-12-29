@@ -77,6 +77,28 @@ The procedural channel network in `surfaceWater.glsl` supersedes the
 older baked bank atlas. The legacy `terrain-runoff.png` and its generator
 in `tools/rain/` remain available. No atlas rebuild is required.
 
+## Neon reflections at night
+
+Use a low, oblique camera looking across a puddle toward a lit sign.
+Compare `/rainneon off` and `/rainneon on` while the camera is still.
+The local toggle starts enabled and survives rain quality changes for the
+session. Both `/rainview noreflections` and `/rainglitter off` suppress it.
+The capture metadata records the requested toggle separately from the
+lighting conditions.
+
+The rain pass reads the existing camera-local radiance field along the
+ground projection of the view direction. Ripples and runoff perturb the
+sample positions. Only positive colour differences from the centre add
+light. This keeps uniform illumination stable and concentrates the effect
+in puddles and deeper pools. The shared night fade, terrain mask, viewing
+angle, local field edge and water detail all limit the contribution.
+
+At most three, two and zero extra radiance samples are used at close, medium
+and far range respectively. Each sample checks the occupancy field first.
+A blocked sample ends the streak. Thin obstacles between samples may be
+missed. There is no new render target, pass or per-light loop. The broad
+radiance tint remains available beyond the local field.
+
 ## Timing and cost
 
 `include/rain_hydraulics.lua` uses a fixed 10 Hz clock with at most three
