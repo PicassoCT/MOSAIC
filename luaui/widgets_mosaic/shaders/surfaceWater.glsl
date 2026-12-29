@@ -27,6 +27,79 @@ const float TERRAIN_SHORE_FULL_HEIGHT=8.0;
 float terrainShoreFade(float height) {
     return smoothstep(TERRAIN_SHORE_CLEAR_HEIGHT,TERRAIN_SHORE_FULL_HEIGHT,height);
 }
+// RG = signed XZ direction, B = discharge factor, A = retained water depth.
+// The solver and the consumer use the same cell centres on rectangular maps.
+vec4 terrainFlowAt(vec3 p) {
+    vec2 uv=p.xz*flowMapScale;
+    if(flowMapScale.x<=0.0 || any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))
+        return vec4(0);
+    return textureLod(terrainFlowTex,uv,0.0);
+}
+
+struct TerrainDrainage {
+    vec2 along;
+    vec2 flow;
+    float weight;
+    float wetness;
+    float pool;
+    vec2 surface;
+};
+
+TerrainDrainage terrainDrainage(vec3 p,vec3 n,bool ground) {
+    TerrainDrainage d;
+    vec2 heading=n.xz;
+    d.along=vec2(0);
+    d.flow=vec2(0);
+    d.wetness=clamp(terrainWetness,0.0,1.0);
+    d.pool=0.0;
+    d.surface=surfaceWaterWeights(n.y);
+    if(ground && flowMapScale.x>0.0) {
+        vec4 field=terrainFlowAt(p);
+        // Keep local relief authoritative where a coarse cell spans a ridge.
+        // On shallow ground the catchment supplies the missing direction.
+        float agreement=smoothstep(-0.12,0.0,dot(n.xz,field.rg));
+        float strength=field.b*agreement;
+        d.flow=field.rg*strength;
+        heading+=d.flow;
+        d.along=sign(heading)*0.75;
+        d.wetness*=0.66+0.64*strength;
+        // A uniformly rained-on flat stays below the pooling threshold. Only
+        // actual through-flow cuts channels across otherwise level ground.
+        if(field.a>0.62) {
+            float bank=surfaceWetNoise(p.xz/11.0)*0.45;
+            d.pool=smoothstep(0.62+bank,1.65+bank,field.a)*smoothstep(0.92,0.995,n.y);
+        }
+        float running=smoothstep(0.12,0.60,length(d.flow));
+        // Retain moving channel relief in deep, fast reaches. A still pool
+        // gets only the existing broad water reflection and impact ripples.
+        d.surface.y=mix(d.surface.y*(1.0-0.85*running),1.0-0.38*running,d.pool);
+    }
+    d.weight=smoothstep(0.2,0.8,heading.y*heading.y/max(dot(heading,heading),0.00001));
+    return d;
+}
+
+// Fixed signed projections keep seeded banks stationary. Blend their results,
+// never rotate world coordinates by a time-varying per-pixel angle. A projection
+// has zero weight as its heading crosses zero and its sign changes.
+vec2 terrainAlong(vec3 p,TerrainDrainage d) {
+    return d.along*p.xz-p.y*1.41421356;
+}
+
+// Advect a broken line of glints along the full flow vector in flooded
+// channels. Crossfading two short cycles bounds distortion on winding reaches.
+float terrainFloodGlints(vec2 xz,TerrainDrainage d,float pixel) {
+    float churn=d.pool*smoothstep(0.32,0.90,length(d.flow))
+        *(1.0-smoothstep(2.0,6.0,pixel));
+    if(churn<=0.0) return 0.0;
+    vec2 phase=fract(terrainFlowTime*0.25+vec2(0,0.5));
+    vec2 uv=xz*0.29;
+    vec2 shift=4.5*d.flow;
+    float a=surfaceWetNoise(uv-phase.x*shift);
+    float b=surfaceWetNoise(uv-phase.y*shift+vec2(17,91));
+    float foam=mix(b,a,1.0-abs(2.0*phase.x-1.0));
+    return churn*smoothstep(0.57,0.88,foam);
+}
+
 // World-cell seeds replace the four-tile repeated bank image. Neighbouring
 // rows evaluate the same shared port; branches have zero offset/tangent at joins.
 float terrainSeed(vec2 id) {
@@ -97,9 +170,8 @@ vec2 terrainFlowChart(vec2 at) {
     return chart;
 }
 // Derivative-free core is shared by coverage and same-surface relief queries.
-vec4 terrainChannelCore(vec2 at,float pixel,out vec4 traits) {
+vec4 terrainChannelCore(vec2 at,float pixel,float wetness,out vec4 traits) {
     vec3 path=terrainPathInfo(terrainFlowChart(at),traits);
-    float wetness=clamp(terrainWetness,0.0,1.0);
     float radius=mix(0.009,0.19,pow(wetness,1.65));
     float depth=max(1.0-path.x/max(radius,0.001),0.0);
     depth=depth*depth*wetness;
@@ -107,9 +179,8 @@ vec4 terrainChannelCore(vec2 at,float pixel,out vec4 traits) {
     float resolved=1.0-smoothstep(1.0,4.0,pixel);
     return vec4(path.x,depth,vec2(cos(phase),sin(phase))*resolved);
 }
-vec4 terrainChannelFrameInfo(vec2 at, float pixel, out vec4 traits) {
-    vec4 channel=terrainChannelCore(at,pixel,traits);
-    float wetness=clamp(terrainWetness,0.0,1.0);
+vec4 terrainChannelFrameInfo(vec2 at,float pixel,float wetness,out vec4 traits) {
+    vec4 channel=terrainChannelCore(at,pixel,wetness,traits);
     float radius=mix(0.009,0.19,pow(wetness,1.65));
     float aa=max(fwidth(channel.x)*0.6,0.001);
     channel.x=(1.0-smoothstep(radius-aa,radius+aa,channel.x))
@@ -117,7 +188,7 @@ vec4 terrainChannelFrameInfo(vec2 at, float pixel, out vec4 traits) {
     return channel;
 }
 vec4 terrainChannelFrame(vec2 at, float pixel) {
-    vec4 traits; return terrainChannelFrameInfo(at,pixel,traits);
+    vec4 traits; return terrainChannelFrameInfo(at,pixel,clamp(terrainWetness,0.0,1.0),traits);
 }
 // x: sparse waves, y: aeration. Small divided flow mainly carries glints.
 vec2 terrainFlowRegime(vec4 traits,float wetness) {
@@ -134,19 +205,19 @@ float terrainImpactCue(vec3 p,vec3 n) {
         *smoothstep(0.0,1.5,p.y)*(1.0-smoothstep(2.0,6.0,p.y));
 }
 // Only concentrated, aerated flow contributes shoreline flashes.
-float terrainChartSpray(vec2 at) {
+float terrainChartSpray(vec2 at,float wetness) {
     vec4 traits;
     vec3 path=terrainPathInfo(terrainFlowChart(at),traits);
-    float wetness=clamp(terrainWetness,0.0,1.0);
     float radius=mix(0.009,0.19,pow(wetness,1.65));
     float inside=1.0-smoothstep(radius*0.65,radius,path.x);
     return inside*traits.y*terrainFlowRegime(traits,wetness).y
         *smoothstep(0.7,1.0,wetness);
 }
 float terrainRunoffSpray(vec3 p,vec3 n) {
-    float weight=smoothstep(0.2,0.8,n.z*n.z/max(dot(n.xz,n.xz),0.00001));
-    return mix(terrainChartSpray(vec2(p.z,-p.y*1.41421356)),
-               terrainChartSpray(vec2(p.x,-p.y*1.41421356)),weight)
+    TerrainDrainage d=terrainDrainage(p,n,true);
+    vec2 along=terrainAlong(p,d);
+    return mix(terrainChartSpray(vec2(p.z,along.x),d.wetness),
+               terrainChartSpray(vec2(p.x,along.y),d.wetness),d.weight)
         *terrainImpactCue(p,n)*terrainShoreFade(p.y);
 }
 float terrainCrest(vec2 phase) {
@@ -174,8 +245,8 @@ float getSurfaceRivulets(vec3 p, vec3 normal) {
     return getSurfaceRivulets(p,normal,false);
 }
 // x coverage, y rounded water relief, z broken foam coverage, w local depth.
-vec2 terrainChartRelief(vec2 at,float pixel,vec4 channel,vec4 traits) {
-    vec2 regime=terrainFlowRegime(traits,terrainWetness);
+vec2 terrainChartRelief(vec2 at,float pixel,vec4 channel,vec4 traits,float wetness) {
+    vec2 regime=terrainFlowRegime(traits,wetness);
     vec2 drift=vec2(at.x*0.7,at.y*0.45-terrainFlowTime*1.9);
     float broken=surfaceWetNoise(drift);
     float resolved=1.0-smoothstep(0.8,3.0,pixel);
@@ -187,11 +258,14 @@ vec2 terrainChartRelief(vec2 at,float pixel,vec4 channel,vec4 traits) {
     float relief=0.025+channel.y*0.18+crest*0.07+glisten;
     return vec2(relief,foam);
 }
-vec4 terrainChartWater(vec2 at,float pixel) {
+vec4 terrainChartWater(vec2 at,float pixel,float wetness) {
     vec4 traits;
-    vec4 channel=terrainChannelFrameInfo(at,pixel,traits);
-    vec2 response=terrainChartRelief(at,pixel,channel,traits);
+    vec4 channel=terrainChannelFrameInfo(at,pixel,wetness,traits);
+    vec2 response=terrainChartRelief(at,pixel,channel,traits,wetness);
     return vec4(channel.x,response.x,channel.x*response.y,channel.y);
+}
+vec4 terrainChartWater(vec2 at,float pixel) {
+    return terrainChartWater(at,pixel,clamp(terrainWetness,0.0,1.0));
 }
 // Use geometry derivatives for terrain eligibility, never the splat normal.
 vec3 terrainGeometricNormal(vec3 p) {
@@ -201,46 +275,50 @@ vec3 terrainGeometricNormal(vec3 p) {
 }
 // Production passes the silhouette-safe depth normal already reconstructed by
 // rainGeometryNormal; do not derive a second slope across adjacent surfaces.
-vec4 terrainSurfaceWaterGeometry(vec3 p, vec3 n) {
-    vec2 eligibility=surfaceWaterWeights(n.y);
-    float banks=eligibility.x*(1.0-eligibility.y);
+vec4 terrainSurfaceWaterGeometry(vec3 p,TerrainDrainage d) {
+    float banks=d.surface.x*(1.0-d.surface.y);
     float pixel=max(length(dFdx(p)),length(dFdy(p)));
-    float weight=smoothstep(0.2,0.8,n.z*n.z/max(dot(n.xz,n.xz),0.00001));
-    vec2 chartA=vec2(p.x,-p.y*1.41421356);
-    vec2 chartB=vec2(p.z,-p.y*1.41421356);
-    // Keep a fixed world scale on every incline. Slope controls eligibility,
-    // not density; doubling this projection made the banks visually crowded.
-    vec4 channels=mix(terrainChartWater(chartB,pixel),terrainChartWater(chartA,pixel),weight);
-    // The rain compositor owns flat-ground puddles and impact ripples.
-    // Match its slope mask so banks crossfade without a second flat film.
+    vec2 along=terrainAlong(p,d);
+    vec4 channels=mix(terrainChartWater(vec2(p.z,along.x),pixel,d.wetness),
+                      terrainChartWater(vec2(p.x,along.y),pixel,d.wetness),d.weight);
     float mask=banks*smoothstep(0.0,1.5,p.y);
-    // Coverage/eligibility controls compositing, never the water height gradient.
+    // Keep eligibility out of the relief gradient and use the complementary
+    // surface fraction for rain ripples and standing water in the compositor.
     return vec4(channels.x*mask,channels.y,channels.z*mask,channels.w*mask);
 }
 
-// Evaluate both neighbours on this pixel's tangent plane. No adjacent screen
-// depth, silhouette, coverage or slope-mask discontinuity enters this gradient.
-float terrainReliefAt(vec3 p,vec3 n,float pixel) {
+// Evaluate both neighbours on this pixel's tangent plane with the same flow
+// sample. No depth, silhouette or hydraulic cell boundary enters this gradient.
+float terrainReliefAt(vec3 p,TerrainDrainage d,float pixel) {
     vec4 traitsA,traitsB;
-    vec2 a=vec2(p.x,-p.y*1.41421356),b=vec2(p.z,-p.y*1.41421356);
-    vec4 ca=terrainChannelCore(a,pixel,traitsA),cb=terrainChannelCore(b,pixel,traitsB);
-    float weight=smoothstep(0.2,0.8,n.z*n.z/max(dot(n.xz,n.xz),0.00001));
-    return mix(terrainChartRelief(b,pixel,cb,traitsB).x,
-               terrainChartRelief(a,pixel,ca,traitsA).x,weight);
+    vec2 along=terrainAlong(p,d);
+    vec2 a=vec2(p.x,along.y),b=vec2(p.z,along.x);
+    vec4 ca=terrainChannelCore(a,pixel,d.wetness,traitsA);
+    vec4 cb=terrainChannelCore(b,pixel,d.wetness,traitsB);
+    return mix(terrainChartRelief(b,pixel,cb,traitsB,d.wetness).x,
+               terrainChartRelief(a,pixel,ca,traitsA,d.wetness).x,d.weight);
 }
-vec3 terrainReliefGradient(vec3 p,vec3 n,float height,float pixel) {
+vec3 terrainReliefGradient(vec3 p,vec3 n,float height,float pixel,TerrainDrainage d) {
     vec3 axis=abs(n.y)<0.9 ? vec3(0,1,0) : vec3(1,0,0);
     vec3 tx=normalize(cross(n,axis)),ty=cross(n,tx);
     float stepSize=clamp(pixel*0.5,0.15,1.25);
-    vec2 dh=vec2(terrainReliefAt(p+tx*stepSize,n,pixel),
-                 terrainReliefAt(p+ty*stepSize,n,pixel))-height;
+    vec2 dh=vec2(terrainReliefAt(p+tx*stepSize,d,pixel),
+                 terrainReliefAt(p+ty*stepSize,d,pixel))-height;
     vec3 gradient=(tx*dh.x+ty*dh.y)*(0.18/stepSize);
     return gradient/max(1.0,length(gradient)/0.25);
 }
 
-// Standalone callers with a continuous analytic surface retain this helper.
+// Standalone probes with a continuous analytic surface.
+float terrainReliefAt(vec3 p,vec3 n,float pixel) {
+    return terrainReliefAt(p,terrainDrainage(p,n,true),pixel);
+}
+vec3 terrainReliefGradient(vec3 p,vec3 n,float height,float pixel) {
+    return terrainReliefGradient(p,n,height,pixel,terrainDrainage(p,n,true));
+}
 vec4 terrainSurfaceWater(vec3 p, vec3 shadingNormal) {
-    return terrainSurfaceWaterGeometry(p,terrainGeometricNormal(p));
+    TerrainDrainage d=terrainDrainage(p,terrainGeometricNormal(p),true);
+    vec4 water=terrainSurfaceWaterGeometry(p,d);
+    return water.x>0.0 ? water : vec4(0);
 }
 
 // Stop-and-go motion is monotone: each smooth burst is separated by a rest.

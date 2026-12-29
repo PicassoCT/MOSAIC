@@ -71,7 +71,9 @@ local eyex,eyey,eyez         = 0,0,0
 -- Variables
 local pausedTime = 0
 local lastFrametime = Spring.GetTimer()
-local pipeline
+local pipeline, hydraulics
+local flowMapScaleLoc
+local flowMapSlot = 6
 local screentex, depthCopyTex, raincanvastex
 local targetsFailed = false
 
@@ -104,6 +106,7 @@ local function updateTerrainWater(dt)
     local _, _, paused = Spring.GetGameSpeed()
     if paused then return end
     dt = math.max(dt, 0)
+    if getRainWetness() > 0.001 then hydraulics.update(dt) end
     local tau = rainPercent > terrainWetness and 8 or 35
     local decay = math.exp(-dt/tau)
     local old = terrainWetness
@@ -217,7 +220,7 @@ local function compileRain(level)
         dephtCopyTex = dephtCopyTexIndex,
         rainRadianceTex = 10, rainOccupancyTex = 11,
         rainLocalRadianceTex = 12, rainLocalOccupancyTex = 13,
-        terrainRunoffTex = 14
+        terrainFlowTex = flowMapSlot, terrainRunoffTex = 14
     }
 
     local candidate =
@@ -262,6 +265,7 @@ local function compileRain(level)
     rainShaderFingerprint = sourceFingerprint(fragmentShader .. vertexShader)
     timePercentLoc                  = glGetUniformLocation(rainShader, "timePercent")
     rainPercentLoc                  = glGetUniformLocation(rainShader, "rainPercent")
+    flowMapScaleLoc = glGetUniformLocation(rainShader, "flowMapScale")
     terrainWetnessLoc = glGetUniformLocation(rainShader, "terrainWetness")
     terrainFlowTimeLoc = glGetUniformLocation(rainShader, "terrainFlowTime")
     reflectionDebugLoc              = glGetUniformLocation(rainShader, "reflectionDebug")
@@ -364,6 +368,7 @@ local rainCapture = VFS.Include("luaui/widgets_mosaic/include/rain_capture.lua")
             isolation = rainIsolation, detail = rainDetailDebug, wetness = terrainWetness, flowTime = terrainFlowTime}
     end,
     restore = function(state)
+        hydraulics.endCapture()
         rainPercent, boolDebugActive = state.rain, state.debug
         reflectionDebug, rainDetailDebug = state.reflection, state.detail
         rainIsolation = state.isolation or 0
@@ -378,7 +383,7 @@ local rainCapture = VFS.Include("luaui/widgets_mosaic/include/rain_capture.lua")
     -- Snapshot stages show settled water at each level, with a repeatable phase.
     setRain = function(amount) rainPercent, terrainWetness = amount, amount end,
     metadata = function()
-        return "rain_isolation\t" .. rainIsolation .. "\nwater_revision\tterrain-shore-relief-v7\nshader_fingerprint\t" .. rainShaderFingerprint .. "\n" .. string.format("time_percent\t%.8f\nsun_rgb\t%s\nsky_rgb\t%s\nsun_direction\t%s\nglitter\t%s\n",
+        return "rain_isolation\t" .. rainIsolation .. "\nwater_revision\thydraulic-runoff-v8\nhydraulics_requested\t" .. tostring(hydraulics.enabled) .. "\nshader_fingerprint\t" .. rainShaderFingerprint .. "\n" .. string.format("time_percent\t%.8f\nsun_rgb\t%s\nsky_rgb\t%s\nsun_direction\t%s\nglitter\t%s\n",
             timePercent, table.concat(sunCol, ","), table.concat(skyCol, ","),
             table.concat(sunPos, ","), tostring(glitterEnabled))
     end,
@@ -422,6 +427,7 @@ end
 function widget:Shutdown()
     if WG.SetMosaicRainQuality == setRainQuality then WG.SetMosaicRainQuality = nil end
     rainCapture.shutdown()
+    if hydraulics then hydraulics.shutdown() end
     if WG.GetMosaicRainIntensity == getRainIntensity then WG.GetMosaicRainIntensity = nil end
     if WG.GetVehicleHeadlightWetness == getRainWetness then WG.GetVehicleHeadlightWetness = nil end
     releaseTargets()
@@ -431,7 +437,7 @@ function widget:Shutdown()
     end
 end
 
-local function updateUniforms()
+local function updateUniforms(flowMap)
     onTresholdCrossWriteToMapTexture()
     diffTime = Spring.DiffTimers(lastFrametime, startTimer) 
     diffTime = diffTime - pausedTime
@@ -439,6 +445,7 @@ local function updateUniforms()
     --Spring.Echo("Time passed:"..diffTime)
     glUniform(rainPercentLoc, rainPercent)
     glUniform(terrainWetnessLoc, terrainWetness)
+    glUniform(flowMapScaleLoc, flowMap and 1/Game.mapSizeX or 0, flowMap and 1/Game.mapSizeZ or 0)
     glUniform(terrainFlowTimeLoc, rainCapture.shaderTime() or terrainFlowTime)
     glUniform(reflectionDebugLoc, reflectionDebug and 1 or 0)
     glUniform(rainDetailDebugLoc, rainDetailDebug)
@@ -478,7 +485,7 @@ local function cleanUp()
     glBlending(true)
 end
 
-local function prepareTextures()
+local function prepareTextures(flowMap)
     glBlending(false)
     -- CopyToTexture leaves the destination on texture unit 0. Take both
     -- snapshots before binding the separate model and combined depth inputs.
@@ -493,6 +500,7 @@ local function prepareTextures()
     glTexture(noisetexIndex, noisetextureFilePath);
     glTexture(raintexIndex, rainPicPath)
     glTexture(dephtCopyTexIndex, depthCopyTex)
+    glTexture(flowMapSlot, flowMap or false)
     glTexture(14, terrainRunoffPath)
 end
 
@@ -506,13 +514,15 @@ end
 
 -- Capture after the complete scene, effects and UI, not the intermediate rain FBO.
 function widget:DrawScreenPost()
-    rainCapture.draw()
+    if hydraulics.captureReady() then rainCapture.draw() end
 end
 
 function widget:Initialize()
     WG.GetMosaicRainIntensity = getRainIntensity
     WG.GetVehicleHeadlightWetness = getRainWetness
-    pipeline = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua").New()
+    local Pipeline = VFS.Include("luaui/widgets_mosaic/include/fbo_pipeline.lua")
+    pipeline = Pipeline.New()
+    hydraulics = VFS.Include("luaui/widgets_mosaic/include/rain_hydraulics.lua")(Pipeline.New(), shaderFilePath)
     if not glCreateShader or not glCopyToTexture or (not pipeline.optimized and not glRenderToTexture) then
         Spring.Echo("Rain: shader, scene capture or render target support unavailable")
         widgetHandler:RemoveWidget(self)
@@ -547,11 +557,12 @@ local function cameraIsUnchanged()
 function widget:DrawWorld()
     if not rainShader then return end
     if getRainWetness() <= 0.001 then
+        if not rainCapture.active() then hydraulics.dry() end
         if raincanvastex then releaseTargets() end
         return
     end
     local _, _, isPaused = Spring.GetGameSpeed()
-    if raincanvastex and isPaused and cameraIsUnchanged() then
+    if raincanvastex and isPaused and not rainCapture.active() and cameraIsUnchanged() then
         local currentTime = Spring.GetTimer()
         pausedTime = pausedTime + Spring.DiffTimers(currentTime, lastFrametime)
         return
@@ -562,9 +573,10 @@ function widget:DrawWorld()
     end
 
     lastFrametime = Spring.GetTimer()
-    prepareTextures()
+    local flowMap = hydraulics.draw(rainPercent, rainCapture.shaderTime() ~= nil)
+    prepareTextures(flowMap)
     glUseShader(rainShader)
-    updateUniforms()
+    updateUniforms(flowMap)
     bindRainLighting(glitterEnabled)
     pipeline:Draw(raincanvastex, renderToTextureFunc)
     cleanUp()
@@ -600,6 +612,12 @@ function widget:TextCommand(command)
         Spring.Echo("Usage: /Weatherman on | /Weatherman off")
         return true
     end
+    if weatherCommand == "rainflow on" or weatherCommand == "rainflow off" then
+        hydraulics.enabled = weatherCommand == "rainflow on"
+        if not hydraulics.enabled then hydraulics.dry() end
+        Spring.Echo(hydraulics.enabled and "Rain: hydraulic runoff enabled" or "Rain: local channels only")
+        return true
+    end
     local isolationViews = { ["rainview noreflections"] = 1,
         ["rainview norelief"] = 2, ["rainview nofoam"] = 3 }
     if isolationViews[command] then
@@ -613,13 +631,16 @@ function widget:TextCommand(command)
     end
     local detailViews = { ["rainview off"] = 0, ["rainview rain"] = 1,
                           ["rainview runoff"] = 2, ["rainview normals"] = 3,
-                          ["rainview scale"] = 4, ["rainview beads"] = 5 }
+                          ["rainview scale"] = 4, ["rainview beads"] = 5,
+                          ["rainview flow"] = 6 }
     if detailViews[command] ~= nil then
         rainDetailDebug = detailViews[command]
         if rainDetailDebug == 4 then
             Spring.Echo("Rain scale: 4 engine units per projected square; cyan models, orange terrain")
         elseif rainDetailDebug == 5 then
             Spring.Echo("Rain beads: roof droplet/wake coverage, 4x display gain")
+        elseif rainDetailDebug == 6 then
+            Spring.Echo("Rain flow: red +X, green +Z, brightness = discharge, blue = accumulated water")
         end
         Spring.Echo("Rain detail view: " .. command .. " (uses current weather)")
         return true

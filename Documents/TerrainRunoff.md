@@ -1,68 +1,79 @@
 # Terrain runoff in the rain shader
 
-This replaces the terrain Voronoi pattern inside `gfx_rain.lua`'s existing
-fullscreen rain shader. It reads the same deferred ground position and geometric
-normal as before. Roof beads, roof streams, landscape geometry, map textures and
-the engine's ocean renderer are unchanged. No Recoil shader framework is needed.
+Hydraulic runoff is enabled by default on this branch. It uses Recoil's
+global `$heightmap` for drainage and keeps the seeded split-and-rejoin
+channels for close views. All water here is a local visual effect. The
+heightmap, pathfinding, units, roof effects and ocean renderer are unchanged.
 
-The shipped `luaui/images/rain/terrain-runoff.png` contains a deterministic
-recursive split/rejoin network. Streams divide around fixed synthetic islands,
-collect tributaries and reunite downstream. Shared ports conserve graph flux;
-both atlas axes repeat. One tile is 32 engine units. The 1024-square RGBA8 texture
-uses texture unit 14, about 5.33 MiB including mipmaps, and replaces per-pixel
-Voronoi searches with three filtered texture samples.
+## Inspect a storm
 
-RG store square-root encoded bank and connected spill heights. Water expands
-when its local head exceeds the spill threshold; it does not relocate channels
-or regenerate obstacles as rain changes. BA store a complex wave phase, avoiding
-a phase discontinuity at texture wrap. Waves match at graph junctions, with
-varying spacing/speed along different branches. Filtering removes unresolved
-crests. Distant masks blend toward mean coverage instead of thresholding a
-single averaged bank height.
+1. On a dry map, aim at a valley or a hollow with a low outlet. Enter
+   `/Weatherman on` and let the game run for 20–30 seconds.
+2. Use `/rainview flow` to see the coarse field. Red increases toward +X
+   and green toward +Z. Both scale with discharge. Blue shows water depth.
+   Look for tributaries feeding the valley and pools growing behind sills.
+3. Use `/rainview runoff` to inspect the combined channel and pool footprint.
+   Pan away and back. The simulation includes terrain outside the camera.
+4. Use `/rainview off` to restore shading. Compare with `/rainflow off`
+   for the previous local channels. `/rainflow on` starts a fresh hydraulic
+   field and retains the current rain intensity and wetness.
+5. Use `/Weatherman off` to restore natural weather. When rain stops, residual
+   water drains and infiltrates. Truly flat terrain without incoming flow
+   should show puddles and impacts without a preferred stream direction.
 
-The texture is data, not a painted landscape. On slopes it uses fixed vertical
-world projections with downhill height coordinates, blended using the geometric
-normal. Level ground uses a horizontal bank field and impact rings. Falling rain
-and impact rings respond to current rain; ground water persists during drainage.
-High-flow crests receive a restrained foam highlight. Submerged ground is clipped.
+## Water transport
 
-## Rain levels and timing
+`rainHydraulics.frag` adapts the virtual pipes in Jákó and Tóth's
+[Fast Hydraulic and Thermal Erosion on GPU](https://doi.org/10.2312/EG2011/short/057-060).
+It models the water transport stage only. Each tick uses two GPU passes.
 
-The water head is `0.010 + 0.990 * wetness^1.85`. Settled atlas coverage for rain
-10–100% is approximately 1.5, 4.5, 9.3, 15.9, 24.6, 34.3, 45.1, 57.3, 67.6 and
-76.1 percent, before projection, antialiasing, slope and shoreline masks.
-These are visual controls, not rainfall rates or a physical flood prediction.
+1. Sample current terrain elevations at cell centres. Compare **ground plus
+   water depth** across each of the four faces. Dampen previous outflow,
+   accelerate down the pressure gradient and scale total outflow to at most
+   80% of the available water. A filled depression can overtop its rim.
+2. Gather matching neighbour outflows, subtract outgoing water and apply
+   infiltration. Average opposing face transfers to obtain signed discharge.
+   Smooth the vector before normalization so opposing currents cancel.
 
-Wetness approaches current rain exponentially: 8-second fill and 35-second drain
-time constants. Starting dry, sustained full rain reaches about 86% wetness after
-16 seconds and 95% after 24 seconds. After rain stops, roughly 37% remains after
-35 seconds. Updates and crest motion pause with the game. Crest time integrates
-changing speed so weather changes do not jump the animation's phase.
+Map edges are closed. Cells at or below sea level absorb water. Each tick
+adds up to 0.005 depth units of rain and removes 0.83% of the resulting
+depth. These are visual tuning parameters. A uniformly wet plane remains
+below the 0.62-unit threshold where low areas start to join into pools.
 
-`/Weatherman on` forces rain and allows water to fill. `/Weatherman off` returns to
-natural weather; a dry daytime map makes drainage easiest to inspect.
-`/rainview runoff` shows the terrain water footprint; `/rainview off` restores
-normal rendering. `/rainsnap` captures the existing 0–100% sequence with settled
-water at each level, then restores both wetness and animation time on completion
-or cancellation.
+The rain pass samples the latest RGBA16F field on texture unit 6, using
+world XZ divided by map size. RG gives the signed unit direction, B gives
+a bounded discharge factor and A stores the retained depth. The renderer
+blends two fixed, signed world projections with the local geometric slope.
+Discharge widens the seeded 32-unit channels and affects foam and spray.
+In flooded channels, two overlapping animation cycles carry glints along
+the current. Still pools retain broad reflections and impact ripples.
+The normal shoreline fade and scene-depth rejection apply to the result.
 
-## Validation and limits
+The procedural channel network in `surfaceWater.glsl` supersedes the
+older baked bank atlas. The legacy `terrain-runoff.png` and its generator
+in `tools/rain/` remain available. No atlas rebuild is required.
 
-Run `python tests/world_rain_gpu.py`, `python tests/rain_network_gpu.py`,
-`python tests/rain_channel_waves_gpu.py`, `python tests/rain_runoff_gpu.py`,
-`python tests/rain_composite_gpu.py`, and `python tests/rain_surface_art_gpu.py`.
-GPU probes require Mesa EGL/OpenGL and Pillow. The existing roof, geometry and
-splashback probes also exercise the assembled production shader. Run
-`lua tests/rain_capture_weather.lua` and `lua tests/rain_capture_lifecycle.lua`
-for filling, drainage, pause, frame-rate and capture restoration checks.
+## Timing and cost
 
-Regenerate the asset with `python tools/rain/bake_runoff.py` using numpy, scipy
-and Pillow. The generator validates graph flux, downhill edges and border ports,
-then computes connected spill thresholds once; none of this runs in-game.
+`include/rain_hydraulics.lua` uses a fixed 10 Hz clock with at most three
+live ticks per draw. Pausing freezes transport. Long stalls drop excess
+time. The grid targets 16 world units per cell and scales both dimensions
+together to fit 384 × 384. Four half-float textures for the two pairs of
+buffers use at most 4.5 MiB. The field survives viewport and quality changes.
+Dry weather releases it after the wetness fade. A missing heightmap, shader
+or offscreen target falls back to local channels. Toggle the effect off
+and on to retry.
 
-This is local visual runoff, not a terrain-wide drainage simulation. The fixed
-network does not discover real boulders, buildings, watersheds or persistent
-flood levels, and blended world projections can overlap on curved slopes. A
-terrain-derived flow field would be a separate upgrade if those effects are
-needed. GPU tests are synthetic shader renders; actual map appearance and target
-hardware performance still need an engine run.
+The existing wetness envelope has 8-second fill and 35-second drain time
+constants. Crest motion integrates speed independently of changing rain.
+`/rainsnap` pauses the live field and uses a separate temporary field
+(up to another 4.5 MiB). Each successive wet level advances exactly 40
+ticks, with no extra ticks for additional images at that level. Completion
+and cancellation discard the temporary field.
+
+The grid cannot resolve obstacles smaller than a cell or buildings absent
+from the heightmap. Water shades existing surfaces without displacing their
+geometry. For regression checks, run the external suite described in
+`AGENTS.md`, especially `rain_quality_gpu.py`, `rain_network_gpu.py`,
+`rain_flow_regimes_gpu.py` and the shore visibility and cutoff probes.
+Use the storm sequence above to check appearance and frame time in Recoil.
