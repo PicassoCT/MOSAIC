@@ -10,6 +10,7 @@ for _, body in ipairs(catalog.variants) do
 end
 
 local spGetCameraPosition = Spring.GetCameraPosition
+local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetGroundExtremes = Spring.GetGroundExtremes
 local spGetMyAllyTeamID = Spring.GetMyAllyTeamID
 local spGetSoundStreamTime = Spring.GetSoundStreamTime
@@ -58,6 +59,9 @@ local function source(id, fullView, ally)
 end
 
 local function proximity(active)
+    -- The ambient playlist follows casualties, so it can still be quiet
+    -- during anarchy. Gate the stage on the actual city state.
+    if spGetGameRulesParam('GlobalGameState:') ~= 'normal' then return 0 end
     local cx, cy, cz = spGetCameraPosition()
     local radius = active and EXIT or ENTER
     if spGetGroundExtremes then

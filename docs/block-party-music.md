@@ -1,5 +1,7 @@
 # Here to Stay in MOSAIC
 
+The band plays only during peacetime. When the city leaves its normal state, the music fades back to the ambient playlist. The band can start again once peace returns.
+
 Zoom in on a civilian **Band stage** truck. The existing Music Player widget switches from ambient music to the block party when its visible carrier comes within 650 world units of your camera. Camera height counts. Volume reaches your music setting within 200 units. Returning to the strategic view, turning away, losing sight of the vehicle or destroying it fades the party out and starts the appropriate ambient playlist again. Leaving beyond 850 units prevents rapid switches near the entry threshold.
 
 ## The music
