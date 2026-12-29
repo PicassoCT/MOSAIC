@@ -104,6 +104,14 @@ local center = piece('center');
 local Feet1 = piece('Feet1');
 local Feet2 = piece('Feet2');
 local Head1 = piece('Head1');
+-- Choose once per pedestrian, separately from the synced gameplay RNG and
+-- the modulo selection of the existing Head and Deco groups.
+local streetStyle = (unitID * 37 + 11) % 101
+local crossflow = streetStyle < 55 and map.Crossflow
+local officeHair = streetStyle < 55 and map.CorporateMohawk or map.OfficePonytail
+local adSpace = streetStyle < 75 and map.AdSpace
+local courierPack = map.CourierPack
+local walkingStick = streetStyle < 55 and map.WalkingStick
 local MilitiaMask = nil
 local civilianMaskVisible = false
 local gatheringMaskVisible = false
@@ -111,8 +119,12 @@ local gatheringMaskVisible = false
 -- Preserve the authored outfit/protest/armed mask independently of weather.
 function updateWeatherMask()
     if not MilitiaMask or boolDying then return end
-    if civilianMaskVisible or gatheringMaskVisible or GG.CivilianWeatherMasks then Show(MilitiaMask)
-    else Hide(MilitiaMask) end
+    local masked = civilianMaskVisible or gatheringMaskVisible or GG.CivilianWeatherMasks
+    if masked then Show(MilitiaMask) else Hide(MilitiaMask) end
+    -- Crossflow's first mask is a full hood. The other only covers the face.
+    if crossflow and MilitiaMask == map.MilitiaMask1 then
+        if masked then Hide(crossflow) else Show(crossflow) end
+    end
 end
 
 function setCivilianMask(visible)
@@ -203,6 +215,25 @@ home = {}
 
 local damagedCoolDown = 0
 local bodyConfig = {}
+
+-- Only the relaxed hand and ordinary walk own a cane. Reuse the finite
+-- gravity worker for the Hand2 pivot and release it before any special pose.
+local stickVisible = false
+local function setWalkingStick(active)
+    local visible = active and not (bodyConfig.boolLoaded or bodyConfig.boolHandbag
+        or bodyConfig.boolWounded or bodyConfig.boolArmed or bodyConfig.boolProtest
+        or bodyConfig.boolInfluenced or boolStunImpact or boolAiming or surrendering)
+    if visible == stickVisible then return end
+    stickVisible = visible
+    if visible then
+        Show(walkingStick)
+        bagAlignment.add(unitID, walkingStick, parentPieceMap, 0, 0, {0, 0, -1})
+    else
+        Hide(walkingStick)
+        bagAlignment.remove(walkingStick)
+    end
+end
+
 local humanShieldPose = include("lib_human_shield_pose.lua")(unitID, {
     root=root, center=center, UpBody=UpBody, Head1=Head1,
     UpArm1=UpArm1, UpArm2=UpArm2, LowArm1=LowArm1, LowArm2=LowArm2,
@@ -287,6 +318,7 @@ end
 
 function externalPickUpHandbag()
     if humanShieldCarrier then return false end
+    if stickVisible then setWalkingStick(false) end
     bodyConfig.boolHandbag = true
     if Handbag then
         Hide(Handbag)
@@ -307,6 +339,7 @@ function externalSetCivilianBags(kind)
     if ShoppingBag then Hide(ShoppingBag); bagAlignment.remove(ShoppingBag) end
     if Handbag then Hide(Handbag); bagAlignment.remove(Handbag) end
     shoppingBagConfig, handBagConfig = nil, nil
+    if stickVisible then setWalkingStick(false) end
     bodyConfig.boolShoppingLoaded = kind == "shopping"
     bodyConfig.boolHandbag = kind == "luggage"
     if iShoppingConfig == 1 then iShoppingConfig = 5 end
@@ -324,6 +357,7 @@ function externalSetCivilianBags(kind)
 end
 
 function externalInterruptCivilian()
+    if stickVisible then setWalkingStick(false) end
     if bodyConfig.boolInfluenced then return false end
     if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
     paradeParticipation:Stop(false)
@@ -691,6 +725,7 @@ end
 
 
 function bodyBuild()
+    if walkingStick then setWalkingStick(false) end
     hideAll(unitID)
     setCivilianMask(false)
     Show(UpBody)
@@ -699,7 +734,10 @@ function bodyBuild()
     showT(TablesOfPiecesGroups["LowLeg"])
     showT(TablesOfPiecesGroups["LowArm"])
     showT(TablesOfPiecesGroups["UpArm"])
-    showOnePiece(TablesOfPiecesGroups["Head"], unitID)
+    local head = showOnePiece(TablesOfPiecesGroups["Head"], unitID)
+    if officeHair then Show(officeHair) end
+    if crossflow and MilitiaMask ~= map.MilitiaMask1 then Show(crossflow) end
+    if adSpace and head == Head1 then Show(adSpace) end
     showT(TablesOfPiecesGroups["Feet"])
     if TablesOfPiecesGroups["Hand"] then showT(TablesOfPiecesGroups["Hand"]) end
     if TablesOfPiecesGroups["Suit"] and randChance(75) then showT(TablesOfPiecesGroups["Suit"]) end
@@ -707,6 +745,10 @@ function bodyBuild()
     if TablesOfPiecesGroups["Deco"] and bodyConfig.boolHasDeco then 
         decoPiece, index= showOnePiece(TablesOfPiecesGroups["Deco"], unitID)       
         showAllSubsSpinsOfPiece(TablesOfPiecesGroups, "Deco", index)
+    elseif courierPack and adSpace and head == Head1 then
+        -- The original Deco draw already includes a pack, vests and a second
+        -- torso. Use its empty slot so none of those variants overlap or vanish.
+        Show(courierPack)
     end
 
     if math.random(0, 4) > 3 or GG.GlobalGameState ~=  GameConfig.game.states.normal then setCivilianMask(true) end
@@ -767,6 +809,7 @@ function carriesShoppingBag()
 end
 
 function hideAllProps()
+    if stickVisible then setWalkingStick(false) end
     setCivilianMask(false)
     Hide(ak47)    
     hideT(TablesOfPiecesGroups["Weapons"])
@@ -887,6 +930,7 @@ function startInterrogationStun()
     if passengerTransport then passengerTransport:Stop(false) end
     if gatheringParticipation then gatheringParticipation:Stop(nil, false) end
     paradeParticipation:Stop(false)
+    if stickVisible then setWalkingStick(false) end
     boolStunImpact = true
     StartThread(stunImpactAnimation)
 end
@@ -1051,9 +1095,10 @@ end
 function noTPoses(range, speed)
     if boolDying then return end
     if humanShieldCarrier or (passengerTransport and passengerTransport:IsActive()) then return end
+    if walkingStick then setWalkingStick(true) end
     local bags = bagAlignment.beginPose()
     IdlePoses.apply(idlePieces, unitID, speed, bags and bagAlignment.turn or Turn,
-        idleCalibration, bodyConfig.boolLoaded or bodyConfig.boolHandbag or carriesShoppingBag())
+        idleCalibration, stickVisible or bodyConfig.boolLoaded or bodyConfig.boolHandbag or carriesShoppingBag())
     if bags then bagAlignment.finishPose() end
 end
 
@@ -1589,6 +1634,9 @@ local playback = include("lib_civilian_playback.lua")
 
 function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
     if boolDying or humanShieldCarrier then return 0 end
+    if stickVisible and animname ~= "WALKCYCLE_UNLOADED" and piecesToFilterOutTable ~= upperBodyPieces then
+        setWalkingStick(false)
+    end
     local speedFactor = speed or 1.0
 
     local startTimeFrame = spGetGameFrame()
@@ -2124,7 +2172,9 @@ UpperAnimationStateFunctions = {
                 -- resetT(upperBodyPieces, math.pi,false, true)
                 return eAnimState.walking
             else
-                IdlePoses.walk(idlePieces,unitID,Spring.GetGameFrame(),Turn,idleCalibration)
+                if walkingStick then setWalkingStick(true) end
+                IdlePoses.walk(idlePieces,unitID,spGetGameFrame(),Turn,idleCalibration)
+                if stickVisible then bagAlignment.wake(500) end
                 WaitForTurns(upperBodyPieces)
                 return eAnimState.walking
             end
@@ -2653,6 +2703,7 @@ deathAnimation = include('lib_civilian_death.lua')(unitID, {
 })
 
 function script.Killed(recentDamage, maxHealth)
+    if stickVisible then setWalkingStick(false) end
     boolDying = true
     -- Death must stop momentum too; setSpeedEnv deliberately clamps above zero.
     SetUnitValue(COB.MAX_SPEED, 0)

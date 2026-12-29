@@ -83,9 +83,11 @@ local function update(config,frame)
     local a=config.downAxis
     local x,y,z=align(a[1],a[2],a[3],gx,gy,gz)
     -- The target is recomputed every three frames; no blocking WaitForTurn.
-    Turn(piece,x_axis,x,0)
-    Turn(piece,y_axis,y,0)
-    Turn(piece,z_axis,z,0)
+    -- align() returns native YXZ Euler components, as read by GetPieceRotation.
+    -- The script header swaps the animation aliases y_axis and z_axis.
+    Turn(piece,1,x,0)
+    Turn(piece,2,y,0)
+    Turn(piece,3,z,0)
 end
 local function worker()
     SetSignalMask(0)
@@ -105,13 +107,15 @@ function M.wake(milliseconds)
     untilFrame=max(untilFrame,Spring.GetGameFrame()+ceil((milliseconds or 0)*0.03)+30)
     if not running then running=true; StartThread(worker) end
 end
-function M.add(id,piece,parentPieceMap,speed,iterations)
-    local info=Spring.GetUnitPieceInfo(id,piece)
-    -- The bag pivot is its handle. Its bounds centre points into the bag,
-    -- including models authored sideways in the T-pose.
-    local lo,hi=info.min,info.max
-    local x,y,z=norm((lo[1]+hi[1])*0.5,(lo[2]+hi[2])*0.5,(lo[3]+hi[3])*0.5)
-    local config={unitID=id,pieceId=piece,downAxis={x,y,z},iterations=iterations or 0}
+function M.add(id,piece,parentPieceMap,speed,iterations,downAxis)
+    if not downAxis then
+        local info=Spring.GetUnitPieceInfo(id,piece)
+        -- A bag's bounds centre points down from its handle, including in
+        -- sideways T-poses. A hooked cane supplies its shaft axis instead.
+        local lo,hi=info.min,info.max
+        downAxis={norm((lo[1]+hi[1])*0.5,(lo[2]+hi[2])*0.5,(lo[3]+hi[3])*0.5)}
+    end
+    local config={unitID=id,pieceId=piece,downAxis=downAxis,iterations=iterations or 0}
     bags[piece]=config
     M.wake(1000)
     return config
