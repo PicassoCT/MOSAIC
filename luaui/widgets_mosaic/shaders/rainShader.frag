@@ -765,7 +765,8 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     // As the water table rises, the dry gaps between puddles close first in
     // low spots. Through-flow and retained depth are independent in a basin.
     float pool=drainage.pool;
-    float puddle=mix(surfacePuddleMask(pixelPos.xz),1.0,pool);
+    float relief;
+    float puddle=mix(surfacePuddleMask(pixelPos.xz,relief),1.0,pool);
     runoffCoverage = water.x*(1.0-water.y)*channels;
     float coverage = water.x*mix(channels,0.35+0.65*puddle,water.y);
     float roofFilm=roofWetFilm(pixelPos,n,NormalIsOnUnit);
@@ -847,10 +848,15 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     // Complementary slope masks preserve flat-ground impacts and the existing
     // rain-driven expansion of the channel network on banks.
     float aboveSea=smoothstep(0.0,1.5,pixelPos.y);
-    flatWater.a*=aboveSea;
+    // Show the actual ground, including its material and lighting. Mask
+    // both the reflected film and additive impacts at the same wet edge.
+    float exposed=puddleGroundExposure(relief,pool,puddle,water.y,pixel)*lod.y;
+    float film=aboveSea*(1.0-exposed);
+    flatWater.a*=film;
+    flatWater.rgb*=1.0-0.72*exposed*(1.0-exposed);
     // Additive highlights must obey the same pooled-water eligibility as alpha.
     // Otherwise a fading flat layer still paints rings across flowing banks.
-    vec3 flatEnergy=runoffEnergy*aboveSea*water.x*water.y;
+    vec3 flatEnergy=runoffEnergy*film*water.x*water.y;
     runoffEnergy=slopeEnergy+flatEnergy;
     runoffCoverage=max(slopeCoverage,pool*aboveSea);
     float alpha=flatWater.a+slopeWater.a;

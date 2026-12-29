@@ -59,6 +59,14 @@ reflection normal, darkens the wet rim and leaves the bed partly visible.
 The apparent waterline follows the interpolated simulation grid. It cannot
 produce a geometric water plane above the terrain.
 
+In shallow ground puddles, roughly five percent of the film gives way
+to exposed patches of the underlying material. These small high spots
+reuse the fine, world-anchored noise that already shapes the puddles.
+Rising water covers their edges first. The same mask attenuates surface
+reflections, impact rings and highlights. It fades with pixel footprint
+and distance and leaves deep pools, channel shading and roofs intact.
+The exposed spots are visual only and do not drain the hydraulic grid.
+
 On Low, the close view uses the full channel network, relief, foam, crests
 and individual impact rings. Between 390 and 552 units of camera altitude,
 the shader blends into a single meandering bed per channel cell. This uses

@@ -503,9 +503,22 @@ float surfaceWetNoise(vec2 p) {
     return mix(mix(hash3(cell).z,hash3(cell+vec2(1,0)).z,f.x),
                mix(hash3(cell+vec2(0,1)).z,hash3(cell+vec2(1,1)).z,f.x),f.y);
 }
-float surfacePuddleMask(vec2 p) {
-    float patch=surfaceWetNoise(p/24.0)*0.7+surfaceWetNoise(p/7.0)*0.3;
+float surfacePuddleMask(vec2 p, out float relief) {
+    relief=surfaceWetNoise(p/7.0);
+    float patch=surfaceWetNoise(p/24.0)*0.7+relief*0.3;
     return smoothstep(0.28,0.7,patch);
+}
+float surfacePuddleMask(vec2 p) {
+    float relief;
+    return surfacePuddleMask(p,relief);
+}
+
+// The highest ~5% of the existing fine noise inside shallow puddles show
+// through the film. Rising water shrinks the islands to their tips.
+float puddleGroundExposure(float relief,float pool,float puddle,float flatness,float pixel) {
+    float resolved=1.0-smoothstep(0.55,2.0,pixel);
+    float tips=smoothstep(0.84,0.92,relief-0.18*pool);
+    return tips*resolved*smoothstep(0.1,0.5,puddle)*smoothstep(0.72,1.0,flatness);
 }
 
 // Analytic gradient of a small Gaussian water ridge. Keep the existing impact
