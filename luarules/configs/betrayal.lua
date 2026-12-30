@@ -13,6 +13,11 @@ return {
     escapeExitMargin = 48,
     deliveryRadius = 100,
     deliveryFrames = 60,
+    -- Militia can defect, but routine battlefield losses carry no dossiers.
+    fieldOperatives = {"operativeasset", "operativeinvestigator", "operativepropagator"},
+    dropDeathClearance = 900,
+    dropOperativeClearance = 600,
+    dropSpacing = 300,
     dropLifetimeFrames = 5400,
     stalledFrames = 900,
     revealFrames = 9000,
