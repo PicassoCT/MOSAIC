@@ -125,6 +125,7 @@ local function setCacheBy(identifier, value)
 end
 
   local function getMapOverrideCitypart()
+    if cityGeography.mapDistrict then return cityGeography.mapDistrict end
     local foundDubai = isDubaiMap()
     if foundDubai then return "Trade center"  end
   end
@@ -303,6 +304,7 @@ local function getNeighbourhoodName(country, hash)
 end
 
 local function getMapOverrideCity()
+    if cityGeography.mapCity then return cityGeography.mapCity end
     local foundDubai = isDubaiMap()
     if foundDubai then return "Dubai"   end
   end
@@ -7051,6 +7053,7 @@ local function getCityNameByProvince(provincelocal, hash)
 end
 
   local function getMapOverrideProvince()
+    if cityGeography.mapProvince then return cityGeography.mapProvince end
     local foundDubai = isDubaiMap()
     if foundDubai then  return "Capital City"    end
   end

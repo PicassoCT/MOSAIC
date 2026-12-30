@@ -9,12 +9,14 @@ local buildingDamage = include "lib_building_damage.lua"
 
 local boolDebugActive = false
 local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local GameConfig = getGameConfig()
 local grafitiMessages =  include('grafitiMessages.lua')
 
 function getScriptName() return "house_western_script.lua::" end
 LevelPieces = {}
 local TablesOfPiecesGroups = {}
+local materialPools
 decoPieceUsedOrientation = {}
 boolIsCombinatorial = (maRa() == maRa()) == maRa()
 factor = 40
@@ -108,6 +110,7 @@ end
 
 function script.Create()
     TablesOfPiecesGroups = GetSetSharedOneTimeResult("house_western_script_PiecesTable", GetPieceTableGroups)
+    materialPools = GetSetSharedOneTimeResult("house_western_script_MaterialPools", function() return {} end)
     x, y, z = spGetUnitPosition(unitID)
     StartThread(removeFeaturesInCircle,x,z, GameConfig.city.buildings.sizeZ/2)
     math.randomseed(x + y + z)
@@ -402,7 +405,10 @@ function selectGroundBuildMaterial(boolRedo)
     nice, x,y,z = getBuildingTypeHash(unitID, #materialChoiceTable)
 
     if getManualCivilianBuildingMaps(Game.mapName) then
-        mapeDependenHouseTypes = getMapDependentHouseTypes(Game.mapName)    
+        -- LuaGaia can specify a per-plot facade before the first assembly tick.
+        local style = materialChoiceTableReverse[spGetUnitRulesParam(unitID, "western_facade")]
+        if style then return materialChoiceTable[style] end
+        mapeDependenHouseTypes = getMapDependentHouseTypes(Game.mapName)
         nice = math.random(3,4)
         return materialChoiceTable[nice]
     end
@@ -632,73 +638,47 @@ function getElasticTable(...)
     return resulT
 end
 
-function nameContainsMaterial(name, materialColourName)
-    if not name or name == "" then
-        return true, true 
-    end
-    
-    name = string.lower(name)
-    materialColourName = string.lower(materialColourName)
-    print(name)
-    
-    boolContainsMaterialName =  (string.find(name, materialColourName) ~= nil)
-    boolContainsNoOtherName = true
-    matColour ={"office", "ghetto", "classic", "white"}
+local stringLower, stringFind, tableConcat = string.lower, string.find, table.concat
 
-    for i=1,#matColour do
-        if not (matColour[i] == materialColourName) and string.find(name, matColour[i]) ~= nil then
-          boolContainsNoOtherName = false
-          break
-         end
+local function matchesPieceGroup(name, material, required, excluded)
+    if stringFind(name, "sub") or stringFind(name, "spin") then return false end
+    for i = 1, #required do
+        if not stringFind(name, stringLower(required[i])) then return false end
     end
-
-    return boolContainsMaterialName, boolContainsNoOtherName
+    for i = 1, #excluded do
+        if stringFind(name, stringLower(excluded[i])) then return false end
+    end
+    -- A group may name several compatible materials, or none for a generic piece.
+    if stringFind(name, material) then return true end
+    for other in pairs(materialChoiceTableReverse) do
+        if stringFind(name, other) then return false end
+    end
+    return true
 end
 
 function getMaterialElementsContaingNotContaining(materialColourName, mustContainTable, mustNotContainTable)
-    local resultTable = {}
-    assert(materialColourName)
-    for nameUp,data in pairs(TablesOfPiecesGroups) do
-        local name = string.lower(nameUp)
-        if   string.find(name, "sub") == nil and
-              string.find(name, "spin")  == nil  then
-                boolFullfilledConditions= true
-          
-                boolContainsMaterialName, boolContainsNoOtherName =  nameContainsMaterial(name, materialColourName)
+    local material = stringLower(materialColourName)
+    -- Filter terms are fixed words. Include both lists so office yards and doors
+    -- with different exclusions never share a pool.
+    local key = material .. ":" .. tableConcat(mustContainTable, ",") .. "!" .. tableConcat(mustNotContainTable, ",")
+    local cached = materialPools[key]
+    if cached then return cached end
 
-                if boolContainsMaterialName == true or boolContainsNoOtherName == true then
-
-                for i=1, #mustContainTable do
-                    if string.find(name, string.lower(mustContainTable[i])) == nil then
-                        boolFullfilledConditions = false
-                        break
-                    end  
-                end
-
-                if boolFullfilledConditions == true then
-                    for j=1, #mustNotContainTable do
-                        if string.find(name, string.lower(mustNotContainTable[j])) then
-                        boolFullfilledConditions = false
-                        break
-                        end
-                    end
-
-                    if boolFullfilledConditions == true then
-                        if type(TablesOfPiecesGroups[nameUp]) == "table" then
-                            for h=1, #TablesOfPiecesGroups[nameUp] do
-                                resultTable[#resultTable + 1] = TablesOfPiecesGroups[nameUp][h]
-                            end
-                        else
-                          resultTable[#resultTable + 1] = TablesOfPiecesGroups[nameUp]
-                        end
-                    end
-                end
-                end
+    -- Keep the original iteration order for synced random selection. These initial
+    -- lists are read-only: removeElementFromBuildMaterial returns a per-house list.
+    local result = {}
+    for group, pieces in pairs(TablesOfPiecesGroups) do
+        if matchesPieceGroup(stringLower(group), material, mustContainTable, mustNotContainTable) then
+            if type(pieces) == "table" then
+                for i = 1, #pieces do result[#result + 1] = pieces[i] end
+            else
+                result[#result + 1] = pieces
+            end
         end
     end
-    return resultTable
+    materialPools[key] = result
+    return result
 end
-
 
 function buildDecorateGroundLvl()
     Sleep(1)
@@ -1314,6 +1294,7 @@ function buildBuilding()
         --echo(getScriptName() .. "post selectGroundBuildMaterial")
     end
     --echo(getScriptName() .. "pre selectBase")
+    Spring.SetUnitRulesParam(unitID, "civilian_office", string.lower(materialColourNameWall) == "office" and 1 or 0, {private=true})
     selectBase()
     --echo(getScriptName() .. "post selectBase")
     local buildMaterial =  getMaterialElementsContaingNotContaining(materialColourName, {"Wall", "Block"}, {})
