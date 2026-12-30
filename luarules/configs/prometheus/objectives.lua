@@ -15,6 +15,12 @@ return {
         antagonassembly=20, protagonassembly=20, warheadfactory=30,
         launcher=40, nimrod=16, blacksite=20, hivemind=20,
     },
+    -- One uncertain clue or a denial. Baselines: exposed operative 10,
+    -- known safehouse 12, assembly 20, warhead factory 30, launcher 40.
+    deadDrop = {value=8, minHealth=.60, maxDistance=2400, etaMargin=1.35,
+        pickupSeconds=4, ambushRadius=350, minGain=1,
+        -- Propagator/Investigator 66 * .35, Asset 132 * .175.
+        disguisedSpeed=23.1, watchedPickup=2, watchedApproach=.75},
     evidenceLifetime = 18000,
     investigationFrames = 3600,
     productionRadius = 160,

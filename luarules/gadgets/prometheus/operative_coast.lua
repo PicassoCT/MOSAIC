@@ -4,7 +4,8 @@ return function(terrain)
     local height,testMove=Spring.GetGroundHeight,Spring.TestMoveOrder
     local sqrt,ceil,floor,min,max=math.sqrt,math.ceil,math.floor,math.min,math.max
     local offsets={96,192,320,512,768,1152,1728,2592}
-    local cooldown=60
+    local water=VFS.Include("luarules/configs/operative_water.lua")
+    local cooldown=water.cloakCooldownSeconds
     local waiting={}
     local function length(a,b)
         return sqrt((a.x-b.x)^2+(a.z-b.z)^2)
@@ -12,7 +13,7 @@ return function(terrain)
     local function dry(a,b)
         local steps=min(512,max(1,ceil(length(a,b)/24)))
         for i=1,steps do
-            if height(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps)< -1 then return false end
+            if height(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps)< -water.wadeDepth then return false end
         end
         return true
     end
@@ -29,22 +30,59 @@ return function(terrain)
         end
         return d2
     end
+    -- Sample only the first crossing for a flight. A second channel needs a
+    -- new decision from the actual touchdown point, with current HP and cash.
+    local function crossing(def,a,b,steps,first,last,deep)
+        local d=length(a,b)
+        local dx,dz=(b.x-a.x)/d,(b.z-a.z)/d
+        local function along(t)
+            return {x=a.x+dx*t,z=a.z+dz*t}
+        end
+        local duration=(deep+1)*d/steps / max(1,def.speed*water.swimSpeedFactor)
+        -- Allow for acceleration, shore samples and one extra damage tick of
+        -- reserve. Separate channels reset the actual drowning timer.
+        local risk={damage=water.damage*(1+floor((duration+2)/water.intervalSeconds))}
+        local takeoff=along(max(0,(first-1)*d/steps-64))
+        if not waypoint(def,takeoff) or not dry(a,takeoff) then return risk end
+        local shore=last*d/steps
+        for offset=56,152,24 do
+            local q=along(min(d,shore+offset))
+            if height(q.x,q.z)<0 then break end
+            local landing=waypoint(def,q)
+            if landing and dry(along(shore),q) and
+                height(q.x-12,q.z)>=0 and height(q.x+12,q.z)>=0 and
+                height(q.x,q.z-12)>=0 and height(q.x,q.z+12)>=0 then
+                risk.launch,risk.landing=takeoff,landing
+                break
+            end
+        end
+        return risk
+    end
+
     local function plan(id,def,a,b,frame)
-        if not a or height(a.x,a.z)< -1 or height(b.x,b.z)< -1 then return end
+        if not a then return nil,true end
+        if height(b.x,b.z)< -water.wadeDepth then return nil,true end
+        if height(a.x,a.z)< -water.wadeDepth then return end
         local dx,dz=b.x-a.x,b.z-a.z
         local d=length(a,b)
         if d<1 then return end
         local steps=min(512,max(1,ceil(d/24)))
         local wet,deep,center=0,0,0
+        local first,last
         for i=1,steps-1 do
             local y=height(a.x+dx*i/steps,a.z+dz*i/steps)
-            if y< -1 then wet=wet+1;center=center+i end
-            if y< -8 then deep=deep+1 end
+            if y< -water.wadeDepth then
+                wet=wet+1;center=center+i
+                first=first or i
+            elseif first and not last and y>=0 then
+                last=i
+            end
+            if y< -water.swimDepth then deep=deep+1 end
         end
         if wet==0 then waiting[id]=nil;return end
         -- Swimming takes about 3.33 times as long as walking, plus the cooldown.
         -- Wading exposes the disguise but does not start the full timer.
-        local budget=d+deep*d/steps*2.33+def.speed*(deep>0 and cooldown or 5)
+        local budget=d+deep*d/steps*(1/water.swimSpeedFactor-1)+def.speed*(deep>0 and cooldown or 5)
         local path,pending
         if terrain.ready then path,pending=terrain.LandRoute(a,b) end
         if path then
@@ -88,7 +126,31 @@ return function(terrain)
             if frame-waiting[id]<3*Game.gameSpeed then return nil,true end
         end
         waiting[id]=nil
-        -- No affordable dry approach. Keep the original amphibious order.
+        if deep>0 then
+            return nil,false,crossing(def,a,b,steps,first,last or steps,deep)
+        end
     end
-    return {Cost=cost,Plan=plan}
+    -- An engine path can deviate from the requested line. If an injured
+    -- swimmer is already in trouble, seek the closest passable bank.
+    local function bank(def,p)
+        for radius=24,1536,24 do
+            for i=0,11 do
+                local angle=i*math.pi/6
+                local q={x=p.x+radius*math.cos(angle),z=p.z+radius*math.sin(angle)}
+                local target=waypoint(def,q)
+                if target then return target end
+            end
+        end
+    end
+    local function withdraw(def,p,goal)
+        local d=length(p,goal)
+        if d<1 then return end
+        for step=240,60,-60 do
+            local t=min(step/d,1)
+            local q={x=p.x+(goal.x-p.x)*t,z=p.z+(goal.z-p.z)*t}
+            if dry(p,q) then return waypoint(def,q) end
+        end
+    end
+    local function forget(id) waiting[id]=nil end
+    return {Cost=cost,Plan=plan,Dry=dry,Bank=bank,Withdraw=withdraw,Forget=forget}
 end

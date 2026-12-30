@@ -11,9 +11,10 @@ local spGetUnitTeam, spGetTeamInfo = Spring.GetUnitTeam, Spring.GetTeamInfo
 local spGetUnitStates, spGetUnitCurrentCommand = Spring.GetUnitStates, Spring.GetUnitCurrentCommand
 local mathSin, mathRad, abs, min, floor = math.sin, math.rad, math.abs, math.min, math.floor
 local M = {names = {civilianagent=true, operativeasset=true, operativepropagator=true, operativeinvestigator=true}}
+local water = VFS.Include("luarules/configs/operative_water.lua")
 local fps = (Game and Game.gameSpeed) or 30
-local cloakCooldownFrames = 60 * fps
-local damageInterval = 10 * fps
+local cloakCooldownFrames = water.cloakCooldownSeconds * fps
+local damageInterval = water.intervalSeconds * fps
 local spAddUnitDamage = Spring.AddUnitDamage
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local allied = {allied=true}
@@ -26,14 +27,14 @@ local function waterDepth(id)
 end
 
 function M.InWater(id, depth)
-    return waterDepth(id) > (depth or 1)
+    return waterDepth(id) > (depth or water.wadeDepth)
 end
 
 -- Share wet/drying state with the engine cloak gate. Write only on transitions.
 local function cloakBlocked(id, depth)
     local wet = spGetUnitRulesParam(id, 'swim_cloak_pending') == 1
-    if depth > 1 then
-        if not wet and depth > 8 then
+    if depth > water.wadeDepth then
+        if not wet and depth > water.swimDepth then
             spSetUnitRulesParam(id, 'swim_cloak_pending', 1, allied)
         end
         return true
@@ -59,8 +60,8 @@ function M.NewExposure(id)
         local depth = waterDepth(id)
         local blocked = cloakBlocked(id, depth)
         if blocked then spSetUnitCloak(id, false) end
-        if depth <= 1 then reported = false end
-        if depth <= 8 then
+        if depth <= water.wadeDepth then reported = false end
+        if depth <= water.swimDepth then
             nextDamageFrame = nil
             return
         end
@@ -70,7 +71,7 @@ function M.NewExposure(id)
         elseif frame >= nextDamageFrame then
             local ticks = 1 + floor((frame - nextDamageFrame) / damageInterval)
             nextDamageFrame = nextDamageFrame + ticks * damageInterval
-            spAddUnitDamage(id, 100 * ticks)
+            spAddUnitDamage(id, water.damage * ticks)
             if spGetUnitIsDead(id) then return end
         end
         if not suspended and not reported and GG and GG.ReportSwimming then
