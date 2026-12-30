@@ -14,7 +14,8 @@ infantry = piece "Infantrz"
 step = piece "step"
 testOffset = 300
 stationaryDropRate = 2.0
-travellingDropRate = 0.5
+local water = VFS.Include("luarules/configs/operative_water.lua")
+travellingDropRate = water.dropStep
 dropRate = travellingDropRate
 local canopySlots = {}
 
@@ -97,7 +98,7 @@ function detectStationary()
 end
 
 local passengerID = unitID
-operativeTypeTable = getOperativeTypeTable(Unitdefs)
+operativeTypeTable = getOperativeTypeTable(UnitDefs)
 
 function fallingDown()
     waitTillComplete(unitID)
@@ -141,7 +142,7 @@ function fallingDown()
 
     while GG.ParachutPassengers[unitID] == assignment and isPieceAboveGround(unitID, center, 15) do
         x, y, z = Spring.GetUnitPosition(unitID)
-        xOff, zOff = getComandOffset(passengerID, x, z, 1.52)
+        xOff, zOff = getComandOffset(passengerID, x, z, water.glideStep)
         Spring.MoveCtrl.SetPosition(unitID, x + xOff, y - dropRate, z + zOff)
         Sleep(1)
     end

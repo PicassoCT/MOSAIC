@@ -135,6 +135,7 @@ shownPieces={}
 local boolWalking = false
 local boolDecoupled = false
 local boolFlying = false
+local parachuteCarrier
 local boolAiming = false
 local boolOnRoof = false
 
@@ -469,26 +470,56 @@ end
 boolTransportedNoFiring = false
 motorBikeTypeTable = getMotorBikeTypeTable(UnitDefs)
 parachuteDefId = UnitDefNames["air_parachut"].id
+local function releaseParachutePose()
+    if bodyDying or boolInClosedCombat or hasHumanShield() or rooftopMotion
+        or swimming.Active() then return end
+    -- The slaved upper channel may be idle after landing. Unwind only the
+    -- joints we posed, without disturbing the movement or aiming pivot.
+    for _, joint in ipairs({Torso, Head, UpArm1, LowArm1, UpArm2, LowArm2,
+                           UpLeg1, LowLeg1, UpLeg2, LowLeg2}) do
+        if joint ~= Torso or not isManualAimActive() then
+            for axis = 1, 3 do Turn(joint, axis, 0, 10) end
+        end
+    end
+end
+
 function transportControl()
+    local getTransporter = Spring.GetUnitTransporter
     Sleep(10)
 
     waitTillComplete(unitID)
     while true do
         if not boolInClosedCombat and isTransported(unitID) == true then
-            local transporterID = Spring.GetUnitTransporter(unitID)
+            local transporterID = getTransporter(unitID)
             if not (GG.HumanShield and GG.HumanShield.IsTransportAllowed
                 and GG.HumanShield.IsTransportAllowed(unitID)) then releaseHumanShield() end
-            transporterdefID = Spring.GetUnitDefID(transporterID)
+            local transporterdefID = Spring.GetUnitDefID(transporterID)
 
             if  motorBikeTypeTable[transporterdefID] then
                 boolTransportedNoFiring = true
                 setOverrideAnimationState(eAnimState.slaved, eAnimState.riding, true, function() return not boolInClosedCombat and isTransported(unitID) end,    false)
             end
 
-            while not boolInClosedCombat and isTransported(unitID) and Spring.GetUnitTransporter(unitID) == transporterID do
-                Sleep(100)
-                if not boolInClosedCombat and Spring.GetUnitTransporter(unitID) == transporterID and transporterdefID == parachuteDefId then
-                    PlayAnimation("PARACHUTE_POSE")
+            if transporterdefID == parachuteDefId then
+                parachuteCarrier = transporterID
+                if boolFlying then
+                    boolFlying = false
+                    Turn(center, x_axis, 0, 6)
+                end
+                local firstKey = 1
+                while not bodyDying and not boolInClosedCombat and getTransporter(unitID) == transporterID do
+                    PlayAnimation("PARACHUTE_POSE", nil, nil, firstKey)
+                    firstKey = 4 -- repeat only the two slow banks
+                    if bodyDying or boolInClosedCombat or getTransporter(unitID) ~= transporterID then break end
+                    Sleep(100)
+                end
+                parachuteCarrier = nil
+                if not boolInClosedCombat and not getTransporter(unitID) then
+                    releaseParachutePose()
+                end
+            else
+                while not boolInClosedCombat and getTransporter(unitID) == transporterID do
+                    Sleep(100)
                 end
             end
 
@@ -557,15 +588,19 @@ function breathing()
     SetSignalMask(SIG_HUMAN_SHIELD_AMBIENT)
     local breathSpeed = 0.1 / 3
     while true do
-        if not (swimming and swimming.Active()) and not hasHumanShield() and boolAiming == false and boolWalking == false then
+        if not parachuteCarrier and not (swimming and swimming.Active()) and not hasHumanShield() and boolAiming == false and boolWalking == false then
             Turn(Head, x_axis, math.rad(-1), breathSpeed)
             WTurn(Torso, x_axis, math.rad(1), breathSpeed)
-            Turn(Head, x_axis, math.rad(0), breathSpeed)
-            WTurn(Torso, x_axis, math.rad(0), breathSpeed)
-	       rx,ry,rz = math.random(-40,40)/10, math.random(-40,40)/10, math.random(-40,40)/10
-            tP(Eye1,rx,ry,rz, 16)
-    	    tP(Eye2,rx,ry,rz, 16)
-            tP(Head,0,math.random(-25,25),0, 2)
+            if not parachuteCarrier then
+                Turn(Head, x_axis, math.rad(0), breathSpeed)
+                WTurn(Torso, x_axis, math.rad(0), breathSpeed)
+            end
+            if not parachuteCarrier then
+                local rx, ry, rz = math.random(-40,40)/10, math.random(-40,40)/10, math.random(-40,40)/10
+                tP(Eye1,rx,ry,rz, 16)
+                tP(Eye2,rx,ry,rz, 16)
+                tP(Head,0,math.random(-25,25),0, 2)
+            end
         end
         Sleep(250)
     end
@@ -587,15 +622,15 @@ function flyingMonitored()
 		if boolFlying == true then		
 			while(boolFlying == true) do
 				Sleep(100)
-				if (swimming and swimming.InWater()) or (hasHumanShield() and Spring.GetUnitTransporter(unitID)) then
+				if parachuteCarrier or (swimming and swimming.InWater()) or (hasHumanShield() and Spring.GetUnitTransporter(unitID)) then
                     boolFlying = false
                 else
                     flyingPose(unitID)
                 end
 			end
-            if not hasHumanShield() then
+            if not hasHumanShield() and not parachuteCarrier then
                 WaitForTurns(TablesOfPiecesGroups)
-                if not hasHumanShield() then reset(center) end
+                if not hasHumanShield() and not parachuteCarrier then reset(center) end
             end
 		end
 		Sleep(100)
@@ -663,7 +698,7 @@ local animCmd = {['turn'] = Turn, ['move'] = Move};
 
 local axisSign = {[x_axis] = 1, [y_axis] = 1, [z_axis] = 1}
 
-function PlayAnimation(animname, piecesToFilterOutTable, speed)
+function PlayAnimation(animname, piecesToFilterOutTable, speed, firstKey)
     if bodyDying and animname ~= "DEATH" then return 0 end
     if swimming and swimming.Active() and animname ~= "DEATH" then Sleep(100); return 0 end
     if hasHumanShield() then return 0 end
@@ -679,7 +714,9 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
     if meleeEpoch then speedFactor=MeleeExchanges.speed(meleeArena,speedFactor) end
     local anim = Animations[animname];
     local randoffset
-    for i = 1, #anim do
+    for i = firstKey or 1, #anim do
+        if parachuteCarrier and animname ~= "PARACHUTE_POSE" and animname ~= "DEATH"
+            and not boolInClosedCombat then return 0 end
         if MeleeExchanges.stale(meleeArena, meleeEpoch) then return 0 end
         if hasHumanShield() then return 0 end
         if swimming and swimming.Active() and animname ~= "DEATH" then return 0 end
@@ -710,7 +747,17 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed)
         end
         if (i < #anim) then
             local t = anim[i + 1]['time'] - anim[i]['time'];
-            if not MeleeExchanges.waitKey(meleeArena, meleeEpoch, anim[i+1].time, t, speedFactor) then return 0 end
+            if animname == "PARACHUTE_POSE" then
+                -- Poll at the old transport cadence even during long banks.
+                local getTransporter = Spring.GetUnitTransporter
+                while t > 0 do
+                    Sleep(33 * math.min(3, t))
+                    if bodyDying or boolInClosedCombat or getTransporter(unitID) ~= parachuteCarrier then return 0 end
+                    t = t - 3
+                end
+            elseif not MeleeExchanges.waitKey(meleeArena, meleeEpoch, anim[i+1].time, t, speedFactor) then
+                return 0
+            end
         end
     end
 end
@@ -1020,7 +1067,7 @@ function animationStateMachineLower(AnimationTable)
     local animationTable = AnimationTable
     -- Spring.Echo("lower Animation StateMachine Cycle")
     while true do
-        while hasHumanShield() do Sleep(100) end
+        while hasHumanShield() or (parachuteCarrier and not boolInClosedCombat) do Sleep(100) end
         assert(LowerAnimationState)
         assert(animationTable[LowerAnimationState],
                "Animationstate not existing " .. LowerAnimationState)
@@ -1054,7 +1101,7 @@ function animationStateMachineUpper(AnimationTable)
     local animationTable = AnimationTable
 
     while true do
-        while hasHumanShield() do Sleep(100) end
+        while hasHumanShield() or (parachuteCarrier and not boolInClosedCombat) do Sleep(100) end
         assert(UpperAnimationState)
         assert(animationTable[UpperAnimationState],
                "Upper Animationstate not existing " .. UpperAnimationState)
