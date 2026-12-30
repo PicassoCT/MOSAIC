@@ -21,13 +21,7 @@ end
 SIG_DEATH = 32
 stmax = 20
 
--- "custom:330rlexplode",1024
--- "custom:flames",
--- "custom:glowsmoke",
--- "custom:blackerThenSmoke",
--- "custom:LightUponSmoke",
--- "custom:vortflames",--1029
--- "custom:volcanolightsmall",--1030
+-- 1024 explosion, 1026 glowing smoke, 1028 smoke pillar. FlamePainter owns the fire.
 
 function onFire(times, endtimes)
     Time = math.ceil(math.random(100, 160))
@@ -41,8 +35,7 @@ function onFire(times, endtimes)
     -- One LOS-limited publication; rendering follows the animated emitter locally.
     local burningSteps = math.min(times, math.max(0, endtimes - 1))
     Spring.SetUnitRulesParam(unitID, "mosaic_fire_piece", emitfire, {inlos=true})
-    -- Car wrecks opt into one broad upward FlamePainter flame. Tank wrecks and
-    -- shared CEG definitions retain their existing appearance.
+    -- Car wrecks opt into one broad upward FlamePainter flame.
     Spring.SetUnitRulesParam(unitID, "mosaic_fire_broad", 1, {inlos=true})
     local started = Spring.GetGameFrame()
     Spring.SetUnitRulesParam(unitID, "mosaic_fire_started", started, {inlos=true})
@@ -51,7 +44,6 @@ function onFire(times, endtimes)
     for i = 1, times, 1 do
         if i < endtimes then
 
-            -- The recurring "flames" CEG is replaced only for this wreck.
             -- Keep the existing smoke/ash and the initial explosion calls.
             EmitSfx(emitfire, 1028)
             EmitSfx(emitfire, 1026)

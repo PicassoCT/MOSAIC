@@ -78,8 +78,11 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     local aimingLasers = AimLaserGlow.New(Spring,WeaponDefs,UnitDefs)
     self.sfx=Sfx.New(Spring,Game,WeaponDefs,WeaponDefNames)
     local cursor,scanAge=0,1
-    local drawFrame,lights,flames,tracers,firstHotWreck
+    local drawFrame,lights,flames,tracers,firstHotWreck,firstFuel
     local molotovID=WeaponDefNames and WeaponDefNames.molotow and WeaponDefNames.molotow.id
+    local molotovDef=molotovID and WeaponDefs[molotovID]
+    local spillRadius=tonumber(molotovDef and molotovDef.customParams and molotovDef.customParams.spill_radius) or 50
+    local getUnitRadius=Spring.GetUnitRadius
     local groundHeight=Spring.GetGroundHeight
     local definitions={}
     for id,wd in pairs(WeaponDefs) do
@@ -191,26 +194,24 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
             and old.weaponID==weaponID then return end
         local record={x=x,y=y,z=z,born=born,expires=expires,weaponID=weaponID}
         if molotovID and weaponID==molotovID then
-            -- Three ground streams share one bounded strip draw. Cache the
-            -- terrain envelope once per impact, not once per rendered frame.
-            local heights={}
-            for band=1,8 do
-                local top=y
-                for strand=0,2 do
-                    local angle=id+strand*math.pi*2/3
-                    for step=0,2 do
-                        local distance=70*.65*((band-1+step*.5)/8)
-                        local dx,dz=math.cos(angle),math.sin(angle)
-                        for side=-1,1 do
-                            local sx,sz=x+dx*distance-dz*side*10,z+dz*distance+dx*side*10
-                            top=math.max(top,groundHeight and groundHeight(sx,sz) or y)
-                        end
-                    end
-                end
-                heights[band]=top
+            -- Cache independent downhill/uphill paths. A single high curb
+            -- under one tongue must not lift the entire pool into the air.
+            local function surface(dx,dz)
+                return groundHeight and groundHeight(x+dx,z+dz) or y
             end
-            record.streamTerrain={near={heights[1],heights[2],heights[3],heights[4]},
-                far={heights[5],heights[6],heights[7],heights[8]},pad=1.2}
+            record.yGround=surface(0,0)
+            record.slope={(surface(spillRadius,0)-surface(-spillRadius,0))*.5,
+                          (surface(0,spillRadius)-surface(0,-spillRadius))*.5}
+            record.streamTerrain={}
+            for strand=0,2 do
+                local angle=id+strand*math.pi*2/3
+                local dx,dz=math.cos(angle)*spillRadius*.91,math.sin(angle)*spillRadius*.91
+                local path={}
+                for step=1,4 do
+                    path[step]=surface(dx*step/4,dz*step/4)-record.yGround
+                end
+                record.streamTerrain[strand+1]=path
+            end
         end
         self.fires[id]=record
         drawFrame=nil
@@ -355,8 +356,8 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
     end
     function self:Collect()
         local stamp=Spring.GetDrawFrame()
-        if drawFrame==stamp then return lights,flames,tracers,firstHotWreck end
-        drawFrame=stamp;lights,flames,tracers,firstHotWreck={},{},{},nil
+        if drawFrame==stamp then return lights,flames,tracers,firstHotWreck,firstFuel end
+        drawFrame=stamp;lights,flames,tracers,firstHotWreck,firstFuel={},{},{},nil,nil
         local extraFlames={}
         local cx,cy,cz=Spring.GetCameraPosition()
         local frame=Spring.GetGameFrame()+(Spring.GetFrameTimeOffset() or 0)
@@ -376,7 +377,7 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
             lights[#lights+1]={x=x,y=y,z=z,radius=radius,color=color,strength=strength*gain,
                 nightOnly=nightOnly,ribbon=ribbon,tracer=tracer,unitID=visibleUnitID,
                 d2=d2,priority=priority,order=#lights+1}
-            return lights[#lights]
+            return lights[#lights],gain
         end
         local function fire(x,y,z,scale,seed,opacity,priority)
             priority=priority or Sfx.HIGH
@@ -393,32 +394,64 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
                 if light then light.unitID=r.ownerID end
             end
         end
+        -- FlamePainter hands off to the additive disc mesh across a broad
+        -- distance band. Beyond it no paint strips or depth textures are used.
+        local function detail(d2)
+            local t=clamp((math.sqrt(d2)-600)/850,0,1)
+            return 1-t*t*(3-2*t)
+        end
         for id,r in pairs(self.fires) do
             if frame<r.expires then
                 local fade=clamp((r.expires-frame)/30,0,1)
-                local light=fire(r.x,r.y+5,r.z,1.1,id,fade)
+                local y=r.yGround or r.y
+                local light=fire(r.x,y+5,r.z,1.1,id,fade)
                 if light and r.streamTerrain then
-                    local spread=flame(r.x,r.y+1.2,r.z,1,id,false,0,0,0,fade)
-                    spread.mode='ground_fire'
-                    spread.length=70;spread.width=14;spread.strands=3
-                    spread.speed=2.7;spread.curl=.45
-                    spread.colorStart={1,.72,.16,.9};spread.colorEnd={1,.13,.015,0}
-                    spread.emission={3.5,.4};spread.windInfluence=.08;spread.trailTime=.15
-                    spread.terrainGuard=r.streamTerrain
-                    spread.opacity=spread.opacity*self.sfx:Gain(Sfx.HIGH,r.x,r.y,r.z,cx,cy,cz)
-                    extraFlames[#extraFlames+1]={ribbon=spread,d2=light.d2,priority=Sfx.HIGH}
+                    local core=light.ribbon
+                    core.mode='fuel_core'
+                    core.curl=.33
+                    core.y=y
+                    core.fuelRadius=spillRadius
+                    core.slope=r.slope
+                    core.detail=detail(light.d2)
+                    core.length=spillRadius*1.25
+                    core.width=spillRadius*.47
+                    core.colorStart={1,.84,.42,.95}
+                    core.emission={3.5,.35}
+                    if core.detail>0 then
+                        local spread=flame(r.x,y+1.2,r.z,1,id,false,0,0,0,fade*core.detail)
+                        spread.mode='ground_fire'
+                        spread.length=spillRadius*1.4;spread.width=spillRadius*.32;spread.strands=3
+                        spread.speed=2.7;spread.curl=.45
+                        spread.colorStart={1,.78,.28,.9};spread.colorEnd={1,.13,.015,0}
+                        spread.emission={3.5,.4};spread.windInfluence=.08;spread.trailTime=.15
+                        spread.terrainGuard=r.streamTerrain
+                        extraFlames[#extraFlames+1]={ribbon=spread,d2=light.d2,priority=Sfx.HIGH}
+                    end
                 end
             end
         end
-        -- The burn gadget already emits the flames. Attach only a small
-        -- radiance source here, fading over the last half second.
+        -- Burn ownership follows the unit, even after it escapes the pool.
+        -- Active wrecks already have an emitter and a heat treatment below.
         for id,expires in pairs(self.burns) do
-            if frame<expires and unitVisible(id) then
+            if frame<expires and unitVisible(id) and
+                (not self.wrecks[id] or frame>=(Spring.GetUnitRulesParam(id,'mosaic_fire_until') or 0)) then
                 local x,y,z=Spring.GetUnitViewPosition(id)
                 if x then
-                    local intensity=(.84+.16*math.sin(frame*.52+id))*clamp((expires-frame)/15,0,1)
-                    add(x,y+5,z,58*self.radius/1.3,{1,.28,.035},intensity*self.brightness/1.3,
+                    local fade=clamp((expires-frame)/15,0,1)
+                    local intensity=(.84+.16*math.sin(frame*.52+id))*fade
+                    local light,gain=add(x,y+5,z,58*self.radius/1.3,{1,.28,.035},intensity*self.brightness/1.3,
                         false,nil,nil,id,Sfx.LOW)
+                    if light then
+                        local radius=clamp(getUnitRadius and getUnitRadius(id) or 15,8,36)
+                        local f=flame(x,y+2,z,1,id,false,0,0,0,fade*gain)
+                        f.unitID=id
+                        f.burnRadius=radius
+                        f.detail=detail(light.d2)
+                        f.length=radius*2.35;f.width=radius*.85
+                        f.speed=3;f.curl=.28;f.windInfluence=.18
+                        f.emission={3.5,.35};f.sourceGlow={1,.3,.03,.55}
+                        light.ribbon=Sfx.PrepareRibbon(f,Sfx.LOW,light.d2)
+                    end
                 end
             end
         end
@@ -650,13 +683,14 @@ function M.New(weaponConf, policeProfiles, tankProfiles, debugLampProfiles)
         table.sort(ribbonCandidates,Sfx.Before)
         for i=1,math.min(64,#ribbonCandidates) do
             flames[i]=ribbonCandidates[i].ribbon
+            if not firstFuel and (flames[i].fuelRadius or flames[i].burnRadius) then firstFuel=i end
             if flames[i].wreckID and not firstHotWreck then firstHotWreck=i end
         end
         self.sfx.stats.missiles=missileCount
         self.sfx.stats.lights=#lights
         self.sfx.stats.ribbons=#flames
         self.sfx.stats.tracers=#tracers
-        return lights,flames,tracers,firstHotWreck
+        return lights,flames,tracers,firstHotWreck,firstFuel
     end
     -- On-demand diagnostics; no extra per-frame LOS or piece queries.
     -- Read the shot stamp even after the brief flash has expired, so a user can

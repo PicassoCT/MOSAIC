@@ -1,5 +1,5 @@
 #version 150 compatibility
-uniform float orbitalMode, orbitalSand;
+uniform float orbitalMode, orbitalSand, landingMode;
 uniform float effectTime, strandOpacity, hairMode, electricMode;
 uniform vec4 colorStart, colorEnd;
 uniform vec4 sourceGlow;
@@ -172,6 +172,26 @@ void main() {
         float sourceFade = 1.0-smoothstep(0.0,max(sourceGlow.a,0.0001),age);
         vec3 energy = color.rgb*halo + coreColor*(core+fork*0.7)*1.4;
         gl_FragColor = vec4((energy*glow+sourceGlow.rgb*sourceFade*halo)*coverage,alpha);
+        return;
+    }
+    if (landingMode>2.5 || landingMode< -0.5) {
+        // Vertical advection along the raised edge of a stream or the central
+        // updraft. Break up both the outer flame and its hotter inner core.
+        bool pool = landingMode>2.5;
+        float h = pool ? x*0.5+0.5 : age;
+        float lateral = pool ? age : x*0.5+0.5;
+        float rim = min(lateral,1.0-lateral);
+        float clock = effectTime*0.85;
+        vec2 uv=vec2(lateral*(pool ? 6.0 : 3.2)+ribbonSeed,h*3.0-clock);
+        float billow=noise(uv);
+        float tongue=noise(uv*vec2(2.1,1.35)+vec2(billow*1.6,-clock*0.42));
+        float sparks=noise(uv*4.0+vec2(tongue*2.4,-clock));
+        float heat=billow*0.46+tongue*0.36+sparks*0.18+0.3-h*0.77;
+        float coverage=smoothstep(0.0,pool ? 0.14 : 0.29,rim)*(1.0-smoothstep(0.72,1.0,h));
+        float alpha=coverage*smoothstep(0.11,0.44,heat)*strandOpacity;
+        alpha*=smoothstep(0.0,pool ? 0.24 : 0.09,h);
+        vec3 fire=mix(vec3(1.0,0.12,0.007),vec3(2.4,1.96,1.15),smoothstep(0.20,0.67,heat));
+        gl_FragColor=vec4(fire*alpha,alpha*0.6);
         return;
     }
     vec2 flow=vec2(x*2.0+ribbonSeed,age*7.0-effectTime*0.85);

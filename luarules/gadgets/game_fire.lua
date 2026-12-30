@@ -14,11 +14,9 @@ end
 
 
 if (gadgetHandler:IsSyncedCode()) then
-    local spSpawnCEG = Spring.SpawnCEG
     local spGetPosition = Spring.GetUnitPosition
     local spIsUnitDead = Spring.GetUnitIsDead
     local spAddUnitDamage = Spring.AddUnitDamage
-    local spGetGroundNormal =Spring.GetGroundNormal
 
     VFS.Include("scripts/lib_UnitScript.lua", nil, VFSMODE)
     VFS.Include("scripts/lib_mosaic.lua", nil, VFSMODE)
@@ -71,14 +69,13 @@ if (gadgetHandler:IsSyncedCode()) then
             spSetUnitNoSelect(id, true)
             spSetUnitMoveGoal(id, x + mathRandom(-20, 20), y, z + mathRandom(-20, 20))
         end
-        local height = mathRandom(3, 9)
-        local offsetX, offsetZ = mathRandom(0, 4), mathRandom(0, 4)
-        local signX, signZ = mathRandom(-1, 1), mathRandom(-1, 1)
-        local dx, dy, dz = spGetGroundNormal(x + offsetX * signX, z + offsetZ * signZ, true)
-        spSpawnCEG("flames", x + offsetX * signX, y + height, z + offsetZ * signZ, dx, dy, dz, 50, 0)
-        if frame % 3 == 0 then
-            spSpawnCEG("vortflames", x + offsetX * signX, y + height, z + offsetZ * signZ, 0, 1, 0, 50, 0)
-        end
+        -- LuaUI draws from the LOS-filtered burn snapshot. Keep the five
+        -- old scatter rolls in sync so removing particles cannot reroll panic.
+        mathRandom(3, 9)
+        mathRandom(0, 4)
+        mathRandom(0, 4)
+        mathRandom(-1, 1)
+        mathRandom(-1, 1)
         spAddUnitDamage(id, fireDamagePerFrame)
     end
 

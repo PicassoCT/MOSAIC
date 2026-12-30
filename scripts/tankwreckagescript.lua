@@ -24,13 +24,7 @@ end
 SIG_DEATH = 32
 stmax = 20
 
--- "custom:330rlexplode",1024
--- "custom:flames",
--- "custom:glowsmoke",
--- "custom:blackerThenSmoke",
--- "custom:LightUponSmoke",
--- "custom:vortflames",--1029
--- "custom:volcanolightsmall",--1030
+-- 1024 explosion, 1026 glowing smoke, 1028 smoke pillar. FlamePainter owns the fire.
 
 function onFire(times, endtimes)
     Time = math.ceil(math.random(100, 160))
@@ -55,7 +49,6 @@ function onFire(times, endtimes)
     for i = 1, times, 1 do
         if i < endtimes then
 
-            EmitSfx(emitfire, 1025)
             EmitSfx(emitfire, 1028)
             EmitSfx(emitfire, 1026)
         else
