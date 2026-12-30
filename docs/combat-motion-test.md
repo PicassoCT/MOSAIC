@@ -170,12 +170,17 @@ reclaim/removal paths that bypass `script.Killed`. Already released projectiles
 finish their normal flight. The helper actor definitions are not build options
 and do not belong to civilian or operative gameplay type sets.
 
-Molotov impacts also emit three smaller ground-fed FlamePainter streams using
-the landing-flame renderer. The streams are 14 units wide, with a matching
-terrain sampling footprint. They spread radially, curl upward in warm yellow,
-orange and red, follow a sampled terrain envelope and expire with the existing
-15-second fire. They share the existing visibility and 64-ribbon budget and add
-no extra damage, lights, units or synced per-frame jobs.
+Molotov impacts burn for 15 seconds. The weapon's 50-unit spill radius
+controls the damage search and the visible pool. Up close, the renderer uses
+the nearest map or model depth to place burning fuel along the road and up
+low walls. The central plume and three FlamePainter streams share the existing
+64-ribbon budget. Each stream has its own cached slope samples.
+
+Between 600 and 1450 world units from the camera the fire fades into eight
+overlapping additive discs. Beyond that distance the pool needs one display
+list and no depth textures. If deferred depth is unavailable the discs also
+provide the base under the close flames. Burning units carry a smaller glow
+and their visible health bars pulse until the damage timer expires.
 
 Playback advances on the clip's timeline rather than waiting indefinitely for
 every asynchronous piece turn. The original cover clip contains slow head

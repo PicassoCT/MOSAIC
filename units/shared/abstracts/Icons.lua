@@ -14,7 +14,7 @@ local DeadDropIcon =
     --
     upright  = true,
     name = "Dead Drop",
-    description = "Contains the secrets of a betrayed operative. Drive over to collect",
+    description = "Send an operative to recover enemy intelligence or destroy friendly evidence before time runs out.",
     levelGround = false,
     CanAttack = false,
     CanGuard = false,

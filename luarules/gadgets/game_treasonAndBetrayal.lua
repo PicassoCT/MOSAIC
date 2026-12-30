@@ -8,6 +8,12 @@ VFS.Include("scripts/lib_UnitScript.lua")
 VFS.Include("scripts/lib_mosaic.lua")
 local cfg = VFS.Include("luarules/configs/betrayal.lua")
 local replaceUnit = VFS.Include("scripts/lib_unit_replacement.lua")
+local fieldOperatives = {}
+for _, name in ipairs(cfg.fieldOperatives) do
+    local def = UnitDefNames[name]
+    if def then fieldOperatives[def.id] = true end
+end
+local nextExpiry = math.huge
 local operatives = getOperativeTypeTable(UnitDefs)
 local safehouses = getSafeHouseTypeTable(UnitDefs)
 local houses = getHouseTypeTable(UnitDefs)
@@ -82,14 +88,22 @@ local function snapshot(id, team)
     end
     return {team = team, sourceID = id, x = x or 0, y = y or 0, z = z or 0, links = links}
 end
-local function reveal(record, x,y,z)
+local function reveal(record, x,y,z, singleContact)
     if record.disclosed then return end
     record.disclosed = true
     local loc = {teamID = record.team, x = x, y = y, z = z, radius = 40, revealedUnits = {},
         endFrame = spGetGameFrame() + ((GG.GameConfig and GG.GameConfig.espionage.raids and
             GG.GameConfig.espionage.raids.revealedGraphLifetimeFrames) or cfg.revealFrames)}
+    -- Choose at recovery so a contact killed during the race costs no clue
+    -- when another still survives. Stable ID order keeps all clients in sync.
+    local chosen
+    if singleContact then
+        local candidates = sortedKeys(record.links)
+        if #candidates==0 then return end
+        chosen = candidates[1 + record.sourceID % #candidates]
+    end
     for id, isParent in pairs(record.links) do
-        if alive(id) then
+        if (not chosen or id==chosen) and alive(id) then
             local ux,uy,uz = spGetUnitPosition(id)
             local defID = spGetUnitDefID(id)
             loc.revealedUnits[id] = {pos = {x=ux,y=uy,z=uz}, defID = defID,
@@ -141,37 +155,74 @@ local function groundPoint(x,z,defID)
     if defID and not spTestMoveOrder(defID,x,y,z,0,0,0,true,true,true) then return end
     return x,y,z
 end
-local function dropPoint(record)
-    local recipient = chooseRecipient(record.team, record.x, record.z, cfg.minRunDistance)
-    local x,z = Game.mapSizeX/2, Game.mapSizeZ/2
-    if recipient then
-        local rx,_,rz = spGetUnitPosition(recipient)
-        x,z = (record.x+rx)/2, (record.z+rz)/2
+-- A dead drop is a remote cache. The execution site, a waiting collector
+-- and the previous cache in a chain of ambushes must all be out of range.
+local function dropPoint(record, casualty)
+    local x,z = record.x,record.z
+    if casualty then
+        local dx,_,dz = spGetUnitPosition(casualty)
+        if dx then x,z=dx,dz end
     end
-    -- Fixed bounded search; no all-operative pair scan or random-house dependency.
-    for ring=1,4 do
+    local excluded = {}
+    local function exclude(id,clearance)
+        local ux,_,uz = spGetUnitPosition(id)
+        if ux then excluded[#excluded+1]={x=ux,z=uz,r2=clearance^2} end
+    end
+    for id in pairs(contacts) do
+        if fieldOperatives[spGetUnitDefID(id)] and alive(id) then exclude(id,cfg.dropOperativeClearance) end
+    end
+    for id in pairs(drops) do exclude(id,cfg.dropSpacing) end
+    local function clear(px,pz)
+        if (px-x)^2+(pz-z)^2<cfg.dropDeathClearance^2 or
+            (px-record.x)^2+(pz-record.z)^2<cfg.dropDeathClearance^2 then return false end
+        for _,q in ipairs(excluded) do
+            if (px-q.x)^2+(pz-q.z)^2<q.r2 then return false end
+        end
+        return true
+    end
+    -- Start between the two sides. Expand on both banks if the midpoint
+    -- is flooded or occupied. Never relax the exclusion distances.
+    local recipient = chooseRecipient(record.team,x,z,cfg.minRunDistance)
+    local cx,cz = Game.mapSizeX/2,Game.mapSizeZ/2
+    if recipient then
+        local rx,_,rz=spGetUnitPosition(recipient)
+        cx,cz=(x+rx)/2,(z+rz)/2
+    end
+    local phase = (record.sourceID+spGetGameFrame())%12
+    local fallback
+    for _,radius in ipairs({160,320,480,640,960,1280,1760,2400,3200,4800}) do
         for sector=0,11 do
-            local angle = sector*math.pi/6
-            local px,py,pz = groundPoint(x+mathCos(angle)*ring*160,z+mathSin(angle)*ring*160,walkingDef)
-            if px and distance(px,pz,record.x,record.z) >= 300 then return px,py,pz end
+            local angle = (sector+phase)*math.pi/6
+            local px,pz = cx+mathCos(angle)*radius,cz+mathSin(angle)*radius
+            if clear(px,pz) then
+                local _,py = groundPoint(px,pz)
+                if py then
+                    if spTestMoveOrder(walkingDef,px,py,pz,0,0,0,true,true,true) then return px,py,pz end
+                    if not fallback then fallback={px,py,pz} end
+                end
+            end
         end
     end
-    return mathMax(64,mathMin(Game.mapSizeX-64,x)), mathMax(0,spGetGroundHeight(x,z)),
-        mathMax(64,mathMin(Game.mapSizeZ-64,z))
+    -- Preserve the stalled-runner backup on maps with no walkable sample.
+    if fallback and not casualty then return fallback[1],fallback[2],fallback[3] end
 end
-local function createDrop(record)
+local function createDrop(record, casualty)
     if record.disclosed or record.dropID then return end
-    local x,y,z = dropPoint(record)
-    local id = spCreateUnit("deaddropicon", x,y,z,0,gaia)
+    local x,y,z=dropPoint(record,casualty)
+    local id = x and spCreateUnit("deaddropicon", x,y,z,0,gaia)
     if not id then
         -- Unit cap/spawn failure must never silently delete compromised evidence.
-        reveal(record,x,y,z)
+        reveal(record,x or record.x,y or record.y,z or record.z,casualty)
         return
     end
     record.dropID = id
-    drops[id] = {record=record, expires=spGetGameFrame()+cfg.dropLifetimeFrames}
+    local expires = spGetGameFrame()+cfg.dropLifetimeFrames
+    drops[id] = {record=record, expires=expires, singleContact=casualty~=nil}
+    nextExpiry = mathMin(nextExpiry,expires)
     spSetUnitRulesParam(id,"betrayal_drop",1,public)
-    label(id,"Dead drop: operative contact reveals secrets; former allies can recover and suppress it")
+    spSetUnitRulesParam(id,"betrayal_drop_expires",expires,public)
+    label(id,casualty and "Send an operative to recover one enemy contact or destroy your own evidence."
+        or "Send an operative to recover enemy intelligence or destroy your own evidence.")
     expose(id)
 end
 local function escapeObstacles(source)
@@ -389,12 +440,20 @@ function gadget:AllowUnitTransfer(id) return not runners[id] and not pending[id]
 function gadget:UnitDestroyed(id,def,team,attacker,attackerDef,attackerTeam)
     contacts[id]=nil
     escapeReady[id]=nil
-    local runner = runners[id]
-    if runner then createDrop(runner.record) end
-    if not replacing and not GG.UnitReplacement and not runner and interrogatable[def] and team~=gaia then
+    if not replacing and not GG.UnitReplacement and interrogatable[def] and team~=gaia then
+        local runner = runners[id]
         local record = pending[id] or (executions[id] and executions[id].record)
-        if not record and attackerTeam==team then record=snapshot(id,team) end
-        if record and not defectors[id] then createDrop(record) end
+        if runner then
+            -- A runner still carries the original employer's evidence.
+            createDrop(runner.record,id)
+        elseif fieldOperatives[def] then
+            -- A delivered defector now has a different employer and contacts.
+            -- Never resurrect the old dossier or reward a cancelled build.
+            local _,_,_,_,built = spGetUnitHealth(id)
+            if not built or built>=1 then createDrop(record or snapshot(id,team),id) end
+        elseif not defectors[id] and (record or attackerTeam==team) then
+            createDrop(record or snapshot(id,team))
+        end
     end
     runners[id],defectors[id],pending[id],executions[id],drops[id]=nil,nil,nil,nil,nil
     if not replacing and interrogatable[def] then removeUnit(team,id) end
@@ -405,6 +464,19 @@ function gadget:UnitDestroyed(id,def,team,attacker,attackerDef,attackerTeam)
     for _, e in pairs(executions) do e.record.links[id]=nil end
 end
 function gadget:GameFrame(frame)
+    -- Expire before pickup, even between the half-second collection checks.
+    if frame>=nextExpiry then
+        nextExpiry=math.huge
+        for _,id in ipairs(sortedKeys(drops)) do
+            local d=drops[id]
+            if frame>=d.expires then
+                drops[id]=nil
+                if alive(id) then spDestroyUnit(id,false,true) end
+            else
+                nextExpiry=mathMin(nextExpiry,d.expires)
+            end
+        end
+    end
     for _, id in ipairs(sortedKeys(executions)) do
         local execution=executions[id]
         if frame>=execution.frame then
@@ -477,13 +549,19 @@ function gadget:GameFrame(frame)
         if alive(id) then
             local x,y,z=spGetUnitPosition(id)
             for _, other in ipairs(spGetUnitsInCylinder(x,z,cfg.deliveryRadius)) do
-                if alive(other) and operatives[spGetUnitDefID(other)] and not runners[other]
+                if fieldOperatives[spGetUnitDefID(other)] and alive(other) and not runners[other]
                     and not spGetUnitTransporter(other) and spGetUnitTeam(other)~=gaia then
-                    if not allied(spGetUnitTeam(other),d.record.team) then reveal(d.record,x,y,z) end
-                    drops[id]=nil;spDestroyUnit(id,false,true);break
+                    local hp,_,stun,_,built=spGetUnitHealth(other)
+                    if hp and hp>0 and (stun or 0)<hp and (built or 1)>=1 then
+                        if not allied(spGetUnitTeam(other),d.record.team) then
+                            reveal(d.record,x,y,z,d.singleContact)
+                        end
+                        drops[id]=nil
+                        spDestroyUnit(id,false,true)
+                        break
+                    end
                 end
             end
-            if drops[id] and frame>=d.expires then drops[id]=nil;spDestroyUnit(id,false,true) end
         else drops[id]=nil end
     end
 end

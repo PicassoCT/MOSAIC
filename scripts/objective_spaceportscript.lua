@@ -67,6 +67,17 @@ local truckParkZ = 300
 function script.HitByWeapon(x, z, weaponDefID, damage)
     return transit.Hit(weaponDefID, damage)
 end
+
+-- Each fuel head counter-rotates to stay level as its arm swings in.
+local function turnFuelTowers(angle, speed)
+    local arms, heads = TableOfPiecesGroups.FuelCrane, TableOfPiecesGroups.FuelCraneHead
+    Turn(arms[1], z_axis, -angle, speed)
+    Turn(heads[1], z_axis, angle, speed)
+    Turn(arms[2], x_axis, angle, speed)
+    Turn(heads[2], x_axis, -angle, speed)
+end
+
+local foldedAngle = math.rad(80)
 function initialSetup()
     if not vtolTrafficStarted then
         resetAll(unitID)
@@ -87,6 +98,9 @@ function initialSetup()
     Show(CraneHead)
     showT(TableOfPiecesGroups[BoosterCrawlerN])
     Show(CrawlerMain)
+    showT(TableOfPiecesGroups.FuelCrane)
+    showT(TableOfPiecesGroups.FuelCraneHead)
+    turnFuelTowers(foldedAngle, 0)
     Show(CapsuleCrane)
     Show(RocketCraneBase)
     Show(SpaceHarbour)
@@ -222,7 +236,6 @@ function script.Create()
     parkVehicles()
     StartThread(launchAnimation)
     StartThread(traffic)
-    StartThread(foldFuelTowers)
 end
 
 local function canService(i)
@@ -588,56 +601,43 @@ function closeClaw()
 end
 rocketCraneBaseSpeed= 200
 function craneLoadToPlatform()
---    echoEnter("craneLoadToPlatform")
     openClaw()
     WTurn(CraneHead, y_axis, math.rad(crawlerRocketPosY), 0.1)
     closeClaw()
     Hide(RocketCrawler)
     Show(CraneRocket)
 
-
     StartThread(driveBackCrawler)
     WTurn(CraneHead, y_axis, math.rad(RocketOnPlatformPos), 0.1)
-
-    Hide(CraneRocket)   
+    Hide(CraneRocket)
     ShowRocket()
-    unfoldFuelTowers()
     openClaw()
-    -- Recall the rear crews during capsule fitting, well ahead of ignition.
+
+    -- Once the stage is seated and released, both cranes and the fuel arms
+    -- can work independently. Keep the empty claw straight until it clears.
     rearWorking = false
+    turnFuelTowers(0, 5)
+    local towerClear = false
+    StartThread(function()
+        WMove(RocketCraneBase, z_axis, -4500, rocketCraneBaseSpeed)
+        WTurn(CraneHead, y_axis, math.rad(crawlerRocketPosY), 0.1)
+        towerClear = true
+    end)
     deployCapsule()
-    WMove(RocketCraneBase, z_axis, -4500, rocketCraneBaseSpeed)
-    WTurn(CraneHead, y_axis, math.rad(crawlerRocketPosY), 0.1)
-    WMove(RocketCraneBase, z_axis, -4500, rocketCraneBaseSpeed)
-    while not frontSecured or not rearSecured do Sleep(250) end
-    foldFuelTowers()
 
-end
-
-function unfoldFuelTowers()
-    resetT(TableOfPiecesGroups["FuelCrane"], 5.0)
-    resetT(TableOfPiecesGroups["FuelCraneHead"], 5.0)
-    WaitForTurns(TableOfPiecesGroups["FuelCrane"])
-    WaitForTurns(TableOfPiecesGroups["FuelCraneHead"])
-end
-
-function foldFuelTowers()
-    showT(TableOfPiecesGroups["FuelCrane"])
-    showT(TableOfPiecesGroups["FuelCraneHead"])
-    Turn(TableOfPiecesGroups["FuelCrane"][1],z_axis, math.rad(-80), 5.0)
-    Turn(TableOfPiecesGroups["FuelCraneHead"][1],z_axis, math.rad(80), 5.0)
-    Turn(TableOfPiecesGroups["FuelCrane"][2],x_axis, math.rad(80), 5.0)
-    Turn(TableOfPiecesGroups["FuelCraneHead"][2],x_axis, math.rad(-80), 5.0)
+    -- Stay connected until the capsule crane, tower and ground crews are clear.
+    while not towerClear or not frontSecured or not rearSecured do Sleep(250) end
+    turnFuelTowers(foldedAngle, 5)
+    WaitForTurnT(TableOfPiecesGroups.FuelCrane)
+    WaitForTurnT(TableOfPiecesGroups.FuelCraneHead)
 end
 
 function deployCapsule()
-    WMove(CapsuleCrane, x_axis, -5000, 0)
     Show(CraneCapsule)
     WMove(CapsuleCrane, x_axis, 0, 5000 / 30)
     Hide(CraneCapsule)
     Show(CapsuleRocket)
     WMove(CapsuleCrane, x_axis, -5000, 5000 / 10)
-
 end
 
 function RandomRocketPlumage()

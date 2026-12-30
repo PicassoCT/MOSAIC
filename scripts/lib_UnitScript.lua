@@ -457,7 +457,12 @@ end
 function removeFeaturesInCircle(px, pz, radius)
     foreach(Spring.GetFeaturesInCylinder(px,pz, radius),
         function(id)
-            Spring.DestroyFeature (id) 
+            -- Cylinder queries include model radii. Large authored landmarks can touch
+            -- the search area even when their footprint is clear of the house.
+            local def = FeatureDefs[Spring.GetFeatureDefID(id)]
+            if not (def and def.customParams and def.customParams.preserve_city_scenery == "1") then
+                Spring.DestroyFeature(id)
+            end
         end
         )
 end

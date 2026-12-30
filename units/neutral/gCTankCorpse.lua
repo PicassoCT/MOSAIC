@@ -58,8 +58,7 @@ local unitDef = {
 					   "custom:glowsmoke",
 					   "custom:blackerThenSmoke",
 					   "custom:vehsmokepillar",
-					   "custom:vortflames",--1029
-					   "custom:volcanolightsmall",--1030
+					   "custom:volcanolightsmall",--1029
 					},
 
 	},

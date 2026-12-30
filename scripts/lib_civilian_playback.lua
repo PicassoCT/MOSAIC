@@ -3,6 +3,12 @@
 local M = {}
 local random = math.random
 
+-- Keep timing, callbacks and leg motion when a bag takes ownership mid-clip.
+M.freeHandClips = {
+    UPBODY_CONSUMPTION = true, UPBODY_PHONE = true, UPBODY_SWAT_AD = true,
+    UPBODY_NORMAL_TALK = true, UPBODY_AGGRO_TALK = true, WALKCYCLE_UNLOADED = true,
+}
+
 local function filteredClip(clip, filter, key)
     if clip[key] then return clip[key] end
     local frames = {}

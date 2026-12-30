@@ -8,6 +8,12 @@ return {
     maxParkedFraction = 0.30,
     departureSpacing = 5,
     parkingClearance = 100,
+    meals = {
+        -- Local city hours, with the same noon start as getDayTime().
+        windows = {{7,9}, {12,14}, {18,20}},
+        radius = 220, crowd = 5, officeCrowd = 3, coworkers = 2,
+        sampleSize = 4, min = 15*30, max = 24*30,
+    },
     profiles = {
         car = {chance=20, min=60*30, max=180*30, activity="parked"},
         sport = {chance=20, min=45*30, max=120*30, activity="parked"},

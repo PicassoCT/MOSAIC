@@ -101,6 +101,8 @@ function api.SetPayload(id,family,variant)
     if not alive(id) or not choices then return end
     local cargo=choices[variant] or 'medium'
     save(id,'cargo_mass',config.cargoMass[cargo])
+    local vendors=config.mealVendors[family]
+    save(id,'meal_vendor',vendors and vendors[variant] and 1 or 0)
     local parent=spGetUnitTransporter(id)
     if parent then mark(parent) end
 end

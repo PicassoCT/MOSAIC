@@ -272,7 +272,7 @@ if (gadgetHandler:IsSyncedCode()) then
                             py = y,
                             pz = z,
                             lifetimeFrames = 15 * (Game.gameSpeed or 30),
-                            range=50
+                            range=tonumber(WeaponDefs[weaponDefID].customParams.spill_radius) or 50
                         }, spGetGameFrame() + mathRandom(1,18)% 3 )
     end
 

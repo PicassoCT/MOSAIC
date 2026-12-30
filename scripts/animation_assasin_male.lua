@@ -2,7 +2,69 @@ deg_90 = math.pi / 2
 deg_45 = math.pi / 4
 deg_1 = math.pi /180
 
+-- Angles in the exported rig's XYZ order. setupAnimation swaps Y/Z once.
+-- Interpolate from the preceding key at 30 Hz, including the looping bank.
+local function parachuteKey(time, frames, pose, previous)
+    local commands = {}
+    local axes = {x_axis, y_axis, z_axis}
+    for i, joint in ipairs(pose) do
+        for axis = 1, 3 do
+            local angle = joint[axis + 1]
+            local prior = previous and previous[i][axis + 1]
+            if angle ~= prior then
+                local speed = prior and math.abs(angle - prior) * deg_1 * 30 / frames or 10
+                commands[#commands + 1] = {
+                    c = "turn", p = joint[1], a = axes[axis], t = angle * deg_1, s = speed,
+                }
+            end
+        end
+    end
+    return {time = time, commands = commands}
+end
+
+local function parachutePose()
+    -- The harness catches hard. Pull one knee high and reach for the risers.
+    local catch = {
+        {"Torso", -24, -9,  6}, {"Head", 38,  5, -12},
+        {"UpArm1", -10,  91,  18}, {"LowArm1", -10,  61,  8},
+        {"UpArm2", -15, -73, -15}, {"LowArm2", -12, -62, -6},
+        {"UpLeg1", -98,  13,  0}, {"LowLeg1", 122, 0, 0},
+        {"UpLeg2", -32, -11,  0}, {"LowLeg2",  66, 0, 0},
+    }
+    -- Swing through, then settle into a slower pendulum, scanning below.
+    local recoil = {
+        {"Torso", 14,  8, -5}, {"Head", 10, -5,   9},
+        {"UpArm1", -9,  70,  16}, {"LowArm1", -7,  65,  8},
+        {"UpArm2", -8, -87, -13}, {"LowArm2", -9, -60, -6},
+        {"UpLeg1", -39,  9, 0}, {"LowLeg1", 82, 0, 0},
+        {"UpLeg2",   8, -8, 0}, {"LowLeg2", 48, 0, 0},
+    }
+    local left = {
+        {"Torso", -9, -6,  4}, {"Head", 29,  4, -21},
+        {"UpArm1", -9,  86,  17}, {"LowArm1", -8,  60,  8},
+        {"UpArm2", -9, -71, -14}, {"LowArm2", -8, -64, -6},
+        {"UpLeg1", -71, 11, 0}, {"LowLeg1", 89, 0, 0},
+        {"UpLeg2", -22, -9, 0}, {"LowLeg2", 37, 0, 0},
+    }
+    local right = {
+        {"Torso", 6,  6, -4}, {"Head", 15, -4,  18},
+        {"UpArm1", -9,  72,  17}, {"LowArm1", -8,  64,  8},
+        {"UpArm2", -9, -84, -14}, {"LowArm2", -8, -60, -6},
+        {"UpLeg1", -47,  8, 0}, {"LowLeg1", 75, 0, 0},
+        {"UpLeg2",  -5, -7, 0}, {"LowLeg2", 46, 0, 0},
+    }
+    return {
+        parachuteKey(1,  9, catch),
+        parachuteKey(10, 12, recoil, catch),
+        parachuteKey(22, 18, left, recoil),
+        parachuteKey(40, 24, right, left),
+        parachuteKey(64, 24, left, right),
+        {time = 88, commands = {}},
+    }
+end
+
 return {
+    ["PARACHUTE_POSE"] = parachutePose(),
     ["FIGHTING"] = {
           {
             ['time'] = 1,

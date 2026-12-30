@@ -320,6 +320,9 @@ function externalPickUpHandbag()
     if humanShieldCarrier then return false end
     if stickVisible then setWalkingStick(false) end
     bodyConfig.boolHandbag = true
+    bodyConfig.boolLoaded = true
+    showHideProps(unitID % #uppperBodyAnimations[eAnimState.idle] + 1, false)
+    noTPoses(15, 0)
     if Handbag then
         Hide(Handbag)
         bagAlignment.remove(Handbag)
@@ -344,6 +347,12 @@ function externalSetCivilianBags(kind)
     bodyConfig.boolHandbag = kind == "luggage"
     if iShoppingConfig == 1 then iShoppingConfig = 5 end
     bodyConfig.boolLoaded = bodyConfig.boolCarrysBaby or bodyConfig.boolTrolley or kind ~= "none"
+    -- Pickup can interrupt a phone call, drink or swat between keyframes.
+    -- Release the prop and lower the hand before making its new payload visible.
+    if kind ~= "none" then
+        showHideProps(unitID % #uppperBodyAnimations[eAnimState.idle] + 1, false)
+        noTPoses(15, 0)
+    end
     if kind == "shopping" and ShoppingBag then
         iShoppingConfig = 1
         Show(ShoppingBag)
@@ -1656,6 +1665,7 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
     local frames, filter = playback.selectFrames(anim, piecesToFilterOutTable, upperBodyPieces, lowerBodyPieces)
     local sleep, scale = Sleep, math.abs(1 / speedFactor)
     local dispatch = playback.dispatch
+    local needsFreeHands = playback.freeHandClips[requestedName]
     for i = 1, #frames do
         while boolStunImpact do sleep(33) end
         if boolDying or humanShieldCarrier then return 0 end
@@ -1663,7 +1673,9 @@ function PlayAnimation(animname, piecesToFilterOutTable, speed, onFrame)
         local frame = frames[i]
         if #frame.commands > 0 then
             local passenger = passengerTransport and passengerTransport:IsActive() and passengerTransport
-            local protectUpper = (gatheringParticipation and gatheringParticipation:OwnsUpperBody()
+            local protectUpper = (needsFreeHands and bodyConfig.boolLoaded
+                and (bodyConfig.boolShoppingLoaded or bodyConfig.boolHandbag))
+                or (gatheringParticipation and gatheringParticipation:OwnsUpperBody()
                 and requestedName ~= gatheringParticipation.animation)
                 or (isPrayerGestureActive() and animname ~= prayerAnimationName)
                 or (swatUntil and animname ~= "UPBODY_SWAT_AD" and spGetGameFrame() < swatUntil
@@ -2160,7 +2172,11 @@ UpperAnimationStateFunctions = {
         if bodyConfig.boolProtest == true then return eAnimState.protest end
 
         if bodyConfig.boolLoaded == true then
-            PlayAnimation("UPBODY_LOADED", walkMotionExcludeTable)
+            if bodyConfig.boolShoppingLoaded or bodyConfig.boolHandbag then
+                playUpperBodyIdleAnimation()
+            else
+                PlayAnimation("UPBODY_LOADED", walkMotionExcludeTable)
+            end
             return eAnimState.walking
         end
 

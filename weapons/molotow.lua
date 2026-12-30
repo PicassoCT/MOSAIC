@@ -1,4 +1,5 @@
 local weaponName = "molotow" --this is the actually maschinegune of the inferno trooper
+local spillRadius = 50
 local weaponDef = {
 	name = "molotow cocktail",
 	weaponType = [[Cannon]],
@@ -42,7 +43,8 @@ local weaponDef = {
 		default = 50,
 		heavyarmor = 75,
 	},
-	areaOfEffect = 50,
+	areaOfEffect = spillRadius,
+    customParams = { spill_radius = spillRadius },
 	craterMult = 1,
 	impulseFactor = 3.0,
 

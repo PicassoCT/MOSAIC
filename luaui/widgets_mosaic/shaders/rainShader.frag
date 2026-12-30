@@ -82,6 +82,7 @@ uniform float rainIsolation;
 uniform float rainDetailDebug;
 uniform vec3 eyePos;
 uniform float rainAltitude;
+uniform float rainNeonStrength;
 uniform vec3 eyeDir;
 uniform vec3 sunCol;
 uniform vec3 sunPos;
@@ -636,15 +637,70 @@ vec4 paintRainSky(vec2 rotatedUV)
 // SURFACE_WATER
 // RAIN_SPLASHBACK
 // RAIN_AIRBORNE
+// X is the resolved fraction of fine relief, Y of medium-scale detail.
+// The uniform altitude gates keep derivatives in coherent control flow.
+// At grazing angles a large pixel footprint can retire detail earlier.
+const vec2 FINE_WATER_RANGE = REFLECTION_ZOOM.x*vec2(0.65,0.92);
+vec2 waterDetail(float pixel) {
+    float fine=1.0-smoothstep(FINE_WATER_RANGE.x,FINE_WATER_RANGE.y,rainAltitude);
+    float medium=1.0-smoothstep(REFLECTION_ZOOM.y*0.63,REFLECTION_ZOOM.y,rainAltitude);
+    fine*=1.0-smoothstep(REFLECTION_PIXEL.x,REFLECTION_PIXEL.y,pixel);
+    medium*=1.0-smoothstep(REFLECTION_PIXEL.y,REFLECTION_PIXEL.y*2.0,pixel);
+    return vec2(fine,medium);
+}
+
+// The local cascade resolves shop fronts. Keep its coarser map fallback
+// unchanged. Sample toward the emitter so the streak extends toward the eye.
+vec3 wetNeon(vec3 p,vec3 toEye,vec3 here,vec2 lod,vec2 ripple,vec2 flow) {
+    vec2 at=(p.xz-rainLocalOrigin)/max(rainLocalSpan,1.0);
+    float edge=max(abs(at.x-0.5),abs(at.y-0.5));
+    float facing=dot(toEye.xz,toEye.xz);
+    float source=max(here.r,max(here.g,here.b));
+    if(edge>=0.35 || facing<0.015 || source<0.003) return vec3(0);
+    // Ripple slope breaks up the reflected edge without moving the banks.
+    vec2 reach=(-toEye.xz*(44.0+38.0*facing)+ripple*94.0+flow*3.0)/max(rainLocalSpan,1.0);
+    vec2 a=at+0.27*reach, b=at+0.63*reach;
+    if(textureLod(rainLocalOccupancyTex,a,0.0).r>0.5) return vec3(0);
+    vec3 light=textureLod(rainLocalRadianceTex,a,0.0).rgb*(0.67-0.18*lod.x);
+    if(textureLod(rainLocalOccupancyTex,b,0.0).r<=0.5) {
+        light+=textureLod(rainLocalRadianceTex,b,0.0).rgb*0.33;
+        if(lod.x>0.0 && textureLod(rainLocalOccupancyTex,at+reach,0.0).r<=0.5)
+            light+=textureLod(rainLocalRadianceTex,at+reach,0.0).rgb*(0.18*lod.x);
+    }
+    vec3 tint=(1.0-exp(-max(light,vec3(0))*rainLightStrength))*rainLightIntensity;
+    // Remove the uniform ambient component. Do not double the centre light.
+    vec3 tail=max(tint-here,vec3(0));
+    float gain=smoothstep(0.003,0.05,source)*(1.0-smoothstep(0.26,0.35,edge));
+    return tail*(gain*smoothstep(0.015,0.44,facing)*1.45);
+}
+
 // Terrain water is composited by the existing rain pass from deferred ground
 // position/normal and one shared map-wide drainage sample.
-vec4 GetTerrainRainWater(vec3 p,vec3 n,float detail,float pixel,TerrainDrainage drainage) {
-    vec4 water=terrainSurfaceWaterGeometry(p,drainage);
+vec4 GetTerrainRainWater(vec3 p,vec3 n,float detail,float pixel,TerrainDrainage drainage,
+                         vec2 lod,vec2 textureSlope) {
+    // Only the close path needs fwidth on the procedural banks. Do this
+    // before per-fragment rejects, including model edges and shorelines.
+    vec4 water=vec4(0);
+    if(rainAltitude<FINE_WATER_RANGE.y)
+        water=terrainSurfaceWaterGeometry(p,drainage);
+    runoffCoverage=0.0;
+    if(NormalIsOnUnit || lod.y<=0.0 || drainage.surface.y>=1.0) return NONE;
+    float fineMask=water.x;
+    if(lod.x<1.0) {
+        float bed=terrainMainChannels(p,drainage,pixel);
+        water.x=mix(bed,fineMask,lod.x)*lod.y;
+        water.z*=lod.x;
+        water.w=mix(bed*drainage.wetness*0.45,water.w,lod.x);
+    }
     runoffCoverage=water.x;
-    if(NormalIsOnUnit || water.x<=0.0001) return NONE;
+    if(water.x<=0.0001) return NONE;
     vec3 gradient=vec3(0);
-    if(!(rainIsolation>1.5 && rainIsolation<2.5))
-        gradient=terrainReliefGradient(p,n,water.y,pixel,drainage);
+    if(!(rainIsolation>1.5 && rainIsolation<2.5)) {
+        vec3 coarse=vec3(textureSlope.x,0.0,textureSlope.y);
+        gradient=coarse-n*dot(n,coarse);
+        if(lod.x>0.0 && fineMask>0.0001)
+            gradient=mix(gradient,terrainReliefGradient(p,n,water.y,pixel,drainage),lod.x);
+    }
     // Circular impacts belong to the separate pooled-water layer.
     vec3 waterNormal=normalize(n-gradient);
     vec3 scene=texture2D(screentex,uv).rgb;
@@ -685,19 +741,32 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     vec2 water=drainage.surface;
     // Evaluate the derivative-bearing runoff once, before the flat/roof branch.
     float pixel=max(length(dFdx(pixelPos)),length(dFdy(pixelPos)));
-    float detail=reflectionDetail(pixel);
-    vec4 slopeWater=GetTerrainRainWater(pixelPos,n,detail,pixel,drainage);
+    vec2 lod=waterDetail(pixel);
+    // Keep a short reflection trace in the middle band. Far surfaces
+    // sample only the existing sky and radiance fallback in getReflection.
+    float detail=reflectionDetail(pixel)*mix(0.4,1.0,lod.x)*lod.y;
+    vec2 textureSlope=vec2(0);
+    if(lod.x<1.0 && lod.y>0.0)
+        textureSlope=wetSurfaceNormal(pixelPos.xz,drainage.flow);
+    vec4 slopeWater=GetTerrainRainWater(pixelPos,n,detail,pixel,drainage,lod,textureSlope);
     vec3 slopeEnergy=runoffEnergy;
     float slopeCoverage=runoffCoverage;
     runoffEnergy=vec3(0);
-    float channels = 0.0; // Terrain channels are composited separately below.
-    vec2 rippleSlope = surfaceRippleProfile(pixelPos.xz);
-    vec4 roofBeads = roofWaterBeads(pixelPos,n,NormalIsOnUnit);
+    // Collapse distant channels into a thin continuous wet film. The
+    // hydraulic pool mask and the broad puddles survive at every distance.
+    float channels=NormalIsOnGround ? 0.18*(1.0-lod.y)*drainage.wetness : 0.0;
+    vec2 rippleSlope=textureSlope*lod.y;
+    vec4 roofBeads=vec4(0);
+    if(rainAltitude<FINE_WATER_RANGE.y)
+        rippleSlope=mix(rippleSlope,surfaceRippleProfile(pixelPos.xz),lod.x);
+    if(rainAltitude<REFLECTION_ZOOM.y)
+        roofBeads=roofWaterBeads(pixelPos,n,NormalIsOnUnit)*lod.y;
 
     // As the water table rises, the dry gaps between puddles close first in
     // low spots. Through-flow and retained depth are independent in a basin.
     float pool=drainage.pool;
-    float puddle=mix(surfacePuddleMask(pixelPos.xz),1.0,pool);
+    float relief;
+    float puddle=mix(surfacePuddleMask(pixelPos.xz,relief),1.0,pool);
     runoffCoverage = water.x*(1.0-water.y)*channels;
     float coverage = water.x*mix(channels,0.35+0.65*puddle,water.y);
     float roofFilm=roofWetFilm(pixelPos,n,NormalIsOnUnit);
@@ -718,16 +787,32 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     lighting *= max(1.0,0.22/max(luminance,0.0001));
     lighting /= 1.0+max(luminance,0.22);
     vec3 toEye = normalize(eyePos-pixelPos);
-    float fresnel = 0.08+0.55*pow(1.0-max(dot(n,toEye),0.0),3.0);
-    float reflectivity = max(water.y*puddle,roofFilm)*(0.3+fresnel);
+    // A filled hollow reflects like a level surface, even on a tilted bed.
+    vec3 surfaceNormal=normalize(mix(n,upwardVector,pool));
+    float fresnel = 0.08+0.55*pow(1.0-max(dot(surfaceNormal,toEye),0.0),3.0);
+    float reflectivity = max(water.y*puddle,roofFilm)*min(1.0,0.3+fresnel+0.38*pool);
     vec4 reflected = getReflection(pixelPos, localLight, detail, reflectivity*coverage*0.65);
     // Dark wet substrate + patchy reflection replaces the old uniform blue veil.
     vec3 target = scene*mix(0.68,0.86,water.y) + max(skyCol,vec3(0))*fresnel*0.08;
-    target=mix(target,scene*vec3(0.54,0.62,0.67)+max(skyCol,vec3(0))*(0.10+0.28*fresnel),pool);
+    // A dark wet lip and a sky-coloured interior read as one shallow pond.
+    // Keep the substrate visible and let night radiance supply the colour.
+    vec3 basin=scene*vec3(0.25,0.35,0.41)+max(skyCol,vec3(0))*(0.19+0.40*fresnel);
+    target=mix(target,basin,pool);
+    target*=1.0-0.52*pool*(1.0-pool);
+    float surfaceAlpha=coverage*mix(0.65,0.90,pool);
     target = mix(target,reflected.rgb/max(reflected.a,0.0001),reflected.a*reflectivity);
-    if(pool>0.0 && rainIsolation<2.5) {
-        float glints=terrainFloodGlints(pixelPos.xz,drainage,pixel);
+    if(rainNeonStrength>0.0 && rainLightActive>0.5 && rainLocalActive>0.5 &&
+       NormalIsOnGround && lod.y>0.0 && terrainWetness>0.025 && water.y>0.0) {
+        target+=wetNeon(pixelPos,toEye,localLight,lod,rippleSlope,drainage.flow)
+            * (rainNeonStrength*water.y*mix(0.35,1.0,puddle)*lod.y);
+    }
+    if(lod.x>0.0 && pool>0.0 && rainIsolation<2.5) {
+        float glints=terrainFloodGlints(pixelPos.xz,drainage,pixel)*lod.x;
         target+=lighting*(0.55*glints);
+    }
+    if(lod.y<=0.0) {
+        runoffCoverage=pool*smoothstep(0.0,1.5,pixelPos.y);
+        return vec4(max(target,vec3(0)),surfaceAlpha);
     }
     float ringWetness = water.x*water.y*(0.4+0.6*puddle);
     vec3 rippleNormal=normalize(n-vec3(rippleSlope.x,0,rippleSlope.y)*ringWetness);
@@ -753,20 +838,25 @@ vec4 GetGroundReflectionRipples(vec3 pixelPos)
     runoffEnergy+=lighting*(0.65*max(beadLight,0.0)+0.45*beadGlint);
 
     // Share the puddle rings' surface mask, lighting and depth visibility.
-    vec2 flash = rainSplashback(pixelPos.xz, toEye, pixel);
+    vec2 flash = rainSplashback(pixelPos.xz, toEye, pixel)*lod.y;
     // Lift small highlights in dim streets while retaining the local light hue.
     float peak = max(lighting.r, max(lighting.g, lighting.b));
     vec3 flashLight = lighting * (4.8 / (1.0 + 5.0 * peak));
     runoffEnergy += splashLight(flash, flashLight) * (ringWetness * rainPercent);
-    vec4 flatWater=vec4(max(target,vec3(0)),coverage*0.65);
+    vec4 flatWater=vec4(max(target,vec3(0)),surfaceAlpha);
     if(NormalIsOnUnit) return flatWater;
     // Complementary slope masks preserve flat-ground impacts and the existing
     // rain-driven expansion of the channel network on banks.
     float aboveSea=smoothstep(0.0,1.5,pixelPos.y);
-    flatWater.a*=aboveSea;
+    // Show the actual ground, including its material and lighting. Mask
+    // both the reflected film and additive impacts at the same wet edge.
+    float exposed=puddleGroundExposure(relief,pool,puddle,water.y,pixel)*lod.y;
+    float film=aboveSea*(1.0-exposed);
+    flatWater.a*=film;
+    flatWater.rgb*=1.0-0.72*exposed*(1.0-exposed);
     // Additive highlights must obey the same pooled-water eligibility as alpha.
     // Otherwise a fading flat layer still paints rings across flowing banks.
-    vec3 flatEnergy=runoffEnergy*aboveSea*water.x*water.y;
+    vec3 flatEnergy=runoffEnergy*film*water.x*water.y;
     runoffEnergy=slopeEnergy+flatEnergy;
     runoffCoverage=max(slopeCoverage,pool*aboveSea);
     float alpha=flatWater.a+slopeWater.a;
@@ -1007,9 +1097,9 @@ void main(void)
         vec4 distantRain=drawDistantRain(rayDir,sceneDistance);
         float rainAlpha=1.0-(1.0-rain.a)*(1.0-distantRain.a);
         rain=vec4((rain.rgb*rain.a+distantRain.rgb*distantRain.a)/max(rainAlpha,0.00001),rainAlpha);
-        if (NormalIsOnGround && visibility > 0.0) {
+        if (NormalIsOnGround && visibility > 0.0 && rainAltitude<FINE_WATER_RANGE.y) {
             splash = drawRunoffSpray(surfacePos, vertexNormal * 2.0 - 1.0);
-            splash.a *= visibility;
+            splash.a *= visibility*(1.0-smoothstep(FINE_WATER_RANGE.x,FINE_WATER_RANGE.y,rainAltitude));
         }
 #if RAIN_QUALITY >= 3
         // Uniform cutoff before the neighbourhood search. The textured

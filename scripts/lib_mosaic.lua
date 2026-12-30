@@ -287,6 +287,7 @@ end
 function  getMapCultureMap(mapName)
     mapName = string.lower(mapName)
     mapToCultureDictionary = {
+      ["ratisbonaraid"] = GG.AllCultures.western,
       ["mosaic_lastdayofdubai_v"] = GG.AllCultures.international, 
       ["dsdr 3.99"] = GG.AllCultures.international   
     }
@@ -992,6 +993,7 @@ end
     function  getManualCivilianBuildingMaps(mapName)
         mapName = string.lower(mapName)
         ManualCivilianBuildingPlacement = {
+          ["ratisbonaraid"] = true,
           ["mosaic_lastdayofdubai"] = true
         }
         
@@ -1370,6 +1372,7 @@ end
     function getManualObjectiveSpawnMapNames(mapName)
         mapName = string.lower(mapName)
         ManualBuildingPlacement = {        
+            ["ratisbonaraid"] = true,
             ["mosaic_lastdayofdubai_v"] = true
         }
 

@@ -4,8 +4,9 @@ uniform vec3 origin, direction, cameraPosition;
 uniform vec3 directionalDrift;
 uniform float effectTime, plumeLength, plumeWidth, curl, seed;
 uniform float hairMode, electricMode, stiffness, gravity, strandCount;
-uniform float landingMode; // 0: plume, 1: landing jet, 2: deck fan, 3: fuel spill
+uniform float landingMode; // -1: fuel core, 0: plume, 1: landing jet, 2: deck fan, 3: fuel spill
 uniform vec4 landingPad; // deck centre XZ, surface Y, contact radius; negative disables
+uniform vec4 spillPath0, spillPath1, spillPath2;
 uniform vec4 terrainBandNear, terrainBandFar; // maximum sampled surface height in each 1/8 of a ribbon
 uniform float terrainPad; // nonzero only for ground-guarded combat flames
 out vec2 ribbonUV;
@@ -48,6 +49,12 @@ vec3 canopyCentre(float t, float strand, vec3 u, vec3 v) {
         p += normalize(bend)*(lockLength*t/12.0);
     }
     return p;
+}
+
+float spillHeight(float t,float strand) {
+    vec4 path = strand < 0.5 ? spillPath0 : (strand < 1.5 ? spillPath1 : spillPath2);
+    int i = min(3,int(t*4.0));
+    return mix(i==0 ? 0.0 : path[i-1],path[i],t*4.0-float(i));
 }
 
 // Analytic, advecting vortex paths: no particle buffers or integration passes.
@@ -124,10 +131,11 @@ vec3 centre(float t, float strand, vec3 u, vec3 v) {
         float angle = seed + strand * 6.2831853 / max(strandCount,1.0);
         vec3 radial = vec3(cos(angle),0,sin(angle));
         vec3 across = vec3(-radial.z,0,radial.x);
+        float base = spillHeight(t,strand);
         float lift = plumeLength*(0.025+0.28*t*t);
         lift += plumeWidth*0.35*max(0.0,coil.y)*envelope;
         return origin + radial*(plumeLength*0.65*t)
-            + across*(radius*coil.x*0.3) + vec3(0,lift,0)
+            + across*(radius*coil.x*0.3) + vec3(0,base+lift,0)
             + directionalDrift*(t*t*0.25);
     }
     if (landingMode > 0.5) {
@@ -189,7 +197,7 @@ void main() {
     vec3 v = cross(direction, u);
     vec3 p = centre(t, strand, u, v);
     vec3 tangent = direction;
-    if (hairMode < 1.5) {
+    if (hairMode < 1.5 && landingMode>=0.0 && landingMode<2.5) {
         tangent = centre(min(1.0,t+0.005),strand,u,v) - centre(max(0.0,t-0.005),strand,u,v);
     }
     if (dot(tangent,tangent) < 1e-10) tangent = direction;
@@ -227,7 +235,22 @@ void main() {
         spread = 0.30 * smoothstep(0.0,0.018,t) * (1.0-smoothstep(0.78,1.0,t));
         breath = 0.92 + 0.08*sin(t*23.0-effectTime*3.0+seed+strand);
     }
-    p += across * side * plumeWidth * spread * breath;
+    if (landingMode > 2.5) {
+        // Sweep from the wet edge up through the curled centreline. Using a
+        // fixed radial axis avoids folding the strip back on itself in gusts.
+        float angle = seed + strand*6.2831853/max(strandCount,1.0);
+        float h = 0.5+0.5*side;
+        float base = spillHeight(t,strand);
+        p.y = mix(origin.y+base-1.0, p.y+plumeWidth*(1.15+0.27*breath),h);
+        p.xz += vec2(-sin(angle),cos(angle))*plumeWidth*side*0.19;
+    } else {
+        if (landingMode < -0.5) {
+            across = cross(direction,cameraPosition-origin);
+            across = dot(across,across)>1e-8 ? normalize(across) : u;
+            spread = (0.50+0.20*sin(t*3.14159))*(1.0-smoothstep(0.65,1.0,t));
+        }
+        p += across * side * plumeWidth * spread * breath;
+    }
     if (terrainPad > 0.0) {
         // The eight ceiling bands are sampled across the flame's width too.
         // Clamp AFTER curl and billboard expansion, so the entire ribbon

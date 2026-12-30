@@ -25,6 +25,8 @@ if (System == nil) then
     Script = Script,
     Spring = Spring,
     Game = Game,
+    -- Included shaders need Recoil's depth convention in the widget environment.
+    Platform = Platform,
     gl = gl,
     GL = GL,
     CMD = CMD,

@@ -116,7 +116,8 @@ local OpimizationFleeing = {accumulatedCivilianDamage = 0}
 local chanceOfCivilianSpawningFromTruck = GameConfig.civilians.traffic.passengerSpawnChance
 local newTrafficActivities = VFS.Include("luarules/gadgets/include/civilian_traffic_activities.lua")
 local trafficActivities = newTrafficActivities({gameConfig=GameConfig,
-    types=trafficVehicleTypes, freight=loadableTruckType, motorcycles=motorcycleTypes})
+    types=trafficVehicleTypes, freight=loadableTruckType, motorcycles=motorcycleTypes,
+    walkers=civilianWalkingTypeTable})
 local newCivilianLife = VFS.Include("luarules/gadgets/include/civilian_daily_life.lua")
 local civilianLife = newCivilianLife({gameConfig=GameConfig, walkers=civilianWalkingTypeTable,
     trucks=trafficVehicleTypes, raining=isRaining, trafficManaged=true})
@@ -1552,7 +1553,9 @@ function giveWaypointsToUnit(uID, uType, startNodeID)
     if walking then
         targetNodeID=civilianLife:SelectTarget(uID,startNodeID,validCandidates)
     else
-        targetNodeID=validCandidates[mathRandom(1,#validCandidates)]
+        local choice=mathRandom(1,#validCandidates)
+        targetNodeID=trafficActivities:MealTarget(uID,uType,validCandidates,choice,spGetGameFrame())
+            or validCandidates[choice]
     end
     if type(targetNodeID)~="number" or not doesUnitExistAlive(targetNodeID)
         or not spGetUnitPosition(targetNodeID) then return false end

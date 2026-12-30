@@ -6,11 +6,11 @@ return function()
     local shader = gl.CreateShader({vertex = VFS.LoadFile(path..'vert'), fragment = VFS.LoadFile(path..'frag')})
     if not shader then return nil, gl.GetShaderLog() end
     local self = {records = {}, maxVisible = 128}
-    local landingModes={landing=1,pad=2,ground_fire=3}
+    local landingModes={fuel_core=-1,landing=1,pad=2,ground_fire=3}
     local loc, meshes, hairHistory = {}, {}, {}
     for _, name in ipairs({'origin','direction','cameraPosition','effectTime','plumeLength',
         'plumeWidth','curl','seed','colorStart','colorEnd','emission','sourceGlow','ambient','strandOpacity','strandCount','directionalDrift','hairMode','electricMode','stiffness','gravity',
-        'orbitalMode','orbitalSand','landingMode','landingPad','terrainBandNear','terrainBandFar','terrainPad'}) do
+        'orbitalMode','orbitalSand','landingMode','landingPad','terrainBandNear','terrainBandFar','terrainPad','spillPath0','spillPath1','spillPath2'}) do
         loc[name] = gl.GetUniformLocation(shader, name)
     end
     local function strip(segments, strand)
@@ -35,7 +35,7 @@ return function()
         for _, group in pairs(meshes) do for _, list in pairs(group) do gl.DeleteList(list) end end
         gl.DeleteShader(shader)
     end
-    function self:Draw(worldEffects)
+    function self:Draw(worldEffects,hasFuelDiscs)
         local draw, cx,cy,cz = {}, Spring.GetCameraPosition()
         local _, fullView = Spring.GetSpectatingState()
         local ally = Spring.GetMyAllyTeamID()
@@ -299,7 +299,8 @@ return function()
             else
                 visible=fullView or Spring.IsPosInLos(x,y,z,ally)
             end
-            if visible and d2<cutoff*cutoff
+            local detail=hasFuelDiscs and r.detail or 1
+            if visible and detail>0 and d2<cutoff*cutoff
                 and Spring.IsSphereInView(x,y+length*.5,z,length*2+width*3) then
                 if not wind and Spring.GetWind then wind={Spring.GetWind()} end
                 local v=r.velocity or {0,0,0}
@@ -312,7 +313,7 @@ return function()
                     magnitude=magnitude+drift[axis]^2
                 end
                 local cap=math.min(1,length*2/math.max(.001,math.sqrt(magnitude)))
-                local fade=math.min(1,(cutoff-math.sqrt(d2))/(cutoff*.2))*(r.opacity or 1)
+                local fade=math.min(1,(cutoff-math.sqrt(d2))/(cutoff*.2))*(r.opacity or 1)*detail
                 draw[#draw+1]={r=r,x=x,y=y,z=z,dx=r.direction[1],dy=r.direction[2],dz=r.direction[3],
                     driftX=drift[1]*cap,driftY=drift[2]*cap,driftZ=drift[3]*cap,
                     length=length,width=width,fade=fade,d2=d2}
@@ -382,7 +383,12 @@ return function()
             gl.Uniform(loc.electricMode,r.mode == 'canopy_arc' and 2 or (r.mode == 'electric' and 1 or 0))
             gl.Uniform(loc.landingMode,landingModes[r.mode] or 0)
             gl.Uniform(loc.landingPad,unpack(d.pad or {0,0,0,-1}))
-            if r.terrainGuard then
+            if r.mode=='ground_fire' then
+                gl.Uniform(loc.spillPath0,unpack(r.terrainGuard[1]))
+                gl.Uniform(loc.spillPath1,unpack(r.terrainGuard[2]))
+                gl.Uniform(loc.spillPath2,unpack(r.terrainGuard[3]))
+                gl.Uniform(loc.terrainPad,0)
+            elseif r.terrainGuard then
                 gl.Uniform(loc.terrainBandNear,unpack(r.terrainGuard.near))
                 gl.Uniform(loc.terrainBandFar,unpack(r.terrainGuard.far))
                 gl.Uniform(loc.terrainPad,r.terrainGuard.pad)

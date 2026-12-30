@@ -893,6 +893,24 @@ end --//end do
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 
+-- Reuse the combat widget's filtered snapshot. No per-unit rules queries.
+local visibleBurns, burnFrame
+local fireTint = {1,0,0,1}
+-- Keep the draw function within the Lua 5.1 upvalue limit.
+local function healthBarColor(unitID, hp100)
+  local color = bfcolormap[hp100]
+  local expires = visibleBurns and visibleBurns[unitID]
+  if expires and expires > burnFrame then
+    local pulse = (0.65 + 0.25 * math.sin(burnFrame * 0.48 + unitID)) * math.min(1,(expires-burnFrame)/15)
+    fireTint[1] = color[1] + (1-color[1])*pulse
+    fireTint[2] = color[2] + (0.34-color[2])*pulse
+    fireTint[3] = color[3] + (0.035-color[3])*pulse
+    fireTint[4] = color[4]
+    color = fireTint
+  end
+  return color
+end
+
 local AddBar
 local DrawBars
 local barsN = 0
@@ -1086,7 +1104,7 @@ do
 				infotext = hp100..'%'
 			  end
           end
-          AddBar("health", hp, nil, infotext or '', bfcolormap[hp100])
+          AddBar("health", hp, nil, infotext or '', healthBarColor(unitID, hp100))
         end
       end
 
@@ -1361,7 +1379,10 @@ do
 	
     --if the camera is too far up, higher than maxDistance on smoothmesh, dont even call any visibility checks or nothing 
     local smoothheight=GetSmoothMeshHeight(cx,cz) --clamps x and z
-    if ((cy-smoothheight)^2 < maxUnitDistance) then 
+    if ((cy-smoothheight)^2 < maxUnitDistance) then
+      local effects = WG.lighteffects
+      visibleBurns = effects and effects.getBurns and effects.getBurns()
+      burnFrame = Spring.GetGameFrame()
 
 	  glDepthTest(true)	-- enabling this will make healthbars opague to other healthbars
       glDepthMask(true)

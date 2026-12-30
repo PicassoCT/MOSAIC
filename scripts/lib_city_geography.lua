@@ -233,6 +233,9 @@ function Geography.Resolve(game, metadata)
         longitude = mapLongitude or (coordinates and coordinates[2]),
         source = source, isDubai = isDubai, isDubaiMap = isDubaiMap,
         mapCountry = explicitCountry, mapRegion = mapRegion, mapLongitude = mapLongitude,
+        mapCity = type(metadata.city) == "string" and metadata.city or nil,
+        mapProvince = type(metadata.province) == "string" and metadata.province or nil,
+        mapDistrict = type(metadata.district) == "string" and metadata.district or nil,
     }
 end
 
