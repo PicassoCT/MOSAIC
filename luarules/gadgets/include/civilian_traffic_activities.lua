@@ -5,6 +5,12 @@ local defaults=VFS.Include("luarules/configs/civilian_traffic.lua")
 local geometry=VFS.Include("luarules/gadgets/include/civilian_traffic_routes.lua")
 return function(context)
     local S,G=Spring,GG
+    local spGetUnitIsTransporting=S.GetUnitIsTransporting
+    local spGetUnitRulesParam=S.GetUnitRulesParam
+    local spGetUnitsInCylinder=S.GetUnitsInCylinder
+    local spGetUnitDefID=S.GetUnitDefID
+    local spGetUnitTransporter=S.GetUnitTransporter
+    local spGetUnitPosition=S.GetUnitPosition
     local config=context.config or defaults
     local gaia=S.GetGaiaTeamID()
     local records,holds,crossings,gates,gateNext={},{},{},{},{}
@@ -50,7 +56,7 @@ return function(context)
     end
     function service:IsHolding(id) return holds[id]~=nil end
     function service:PrepareRoute(id,route)
-        self:Register(id,S.GetUnitDefID(id))
+        self:Register(id,spGetUnitDefID(id))
         self:Cancel(id)
         local r=records[id]
         if not r then return route end
@@ -60,13 +66,13 @@ return function(context)
             junctions=network and geometry.junctions(network,config) or {}
         end
         return geometry.decorate(route,junctions,config,radius(id),function(p)
-            return p.y>=0 and S.TestMoveOrder(S.GetUnitDefID(id),p.x,p.y,p.z)
+            return p.y>=0 and S.TestMoveOrder(spGetUnitDefID(id),p.x,p.y,p.z)
         end,S.GetGroundHeight)
     end
     local function externallyOwned(id,pack,frame)
         local state=(G.CivilianUnitInternalLogicActive or {})[id]
         state=type(state)=="table" and state.state or state
-        return not alive(id) or S.GetUnitTeam(id)~=gaia or S.GetUnitTransporter(id)
+        return not alive(id) or S.GetUnitTeam(id)~=gaia or spGetUnitTransporter(id)
             or (G.CityParade and G.CityParade:OwnsUnit(id))
             or (G.CivilianGatherings and G.CivilianGatherings:OwnsUnit(id))
             or (G.DisguiseCivilianFor or {})[id] or (G.AerosolAffectedCivilians or {})[id]
@@ -75,12 +81,80 @@ return function(context)
             or pack.boolRefugee or pack.boolTraumatized
             or frame<(records[id].avoidUntil or 0)
     end
-    local function clearAt(id,x,z,range)
-        for _,other in ipairs(S.GetUnitsInCylinder(x,z,range) or {}) do
-            if other~=id and alive(other) and not S.GetUnitTransporter(other) then
-                local def=UnitDefs[S.GetUnitDefID(other)]
-                -- Buildings and unrelated mobile units also occupy an exit.
-                if def and (def.isImmobile or def.canMove or context.types[def.id or S.GetUnitDefID(other)]) then
+    local meals=config.meals
+    local day=context.gameConfig.game.dayLengthFrames
+    local function vendorBody(id)
+        for _,body in ipairs(spGetUnitIsTransporting(id) or {}) do
+            if spGetUnitRulesParam(body,"vehicle_meal_vendor")==1 then return body end
+        end
+    end
+
+    -- The end frame also identifies this particular meal, including the day.
+    -- No payload or crowd queries for ordinary traffic or between meals.
+    local function mealWindow(id,defID,frame)
+        local r=records[id]
+        if not r or not context.freight[defID] or not day or not meals
+            or frame<(r.avoidUntil or 0) or G.GlobalGameState~=context.gameConfig.game.states.normal then return end
+        local now=(frame+day/2)%day
+        local hour=now*24/day
+        for _,window in ipairs(meals.windows) do
+            if hour>=window[1] and hour<window[2] then
+                local deadline=frame-now+window[2]*day/24
+                if deadline~=r.lastMeal and deadline-frame>=meals.min then
+                    local body=vendorBody(id)
+                    if body then return deadline,body end
+                end
+                return
+            end
+        end
+    end
+
+    local function crowdScore(house,x,z)
+        if G.CityAreaState and G.CityAreaState:IsDangerous(x,z) then return 0 end
+        local count,workers=0,0
+        local people=G.CivilianLife and G.CivilianLife.people
+        for _,person in ipairs(spGetUnitsInCylinder(x,z,meals.radius,gaia) or {}) do
+            if context.walkers[spGetUnitDefID(person)] and not spGetUnitTransporter(person)
+                and not (G.DisguiseCivilianFor and G.DisguiseCivilianFor[person])
+                and not (G.AerosolAffectedCivilians and G.AerosolAffectedCivilians[person]) then
+                count=count+1
+                if people and people[person] and people[person].work==house then workers=workers+1 end
+            end
+        end
+        if count<meals.officeCrowd then return 0 end
+        -- Mixed-use blocks can be workplaces even without an office facade.
+        if workers>=meals.coworkers or spGetUnitRulesParam(house,"civilian_office")==1 then
+            return count+meals.crowd
+        end
+        return count>=meals.crowd and count or 0
+    end
+
+    -- Prefer busy workplaces among existing destinations. Sample a bounded
+    -- slice starting at the normal random choice, then recheck at the curb.
+    function service:MealTarget(id,defID,candidates,choice,frame)
+        if #candidates<2 or not mealWindow(id,defID,frame) then return end
+        local best,score=nil,0
+        for offset=0,math.min(meals.sampleSize,#candidates)-1 do
+            local house=candidates[(choice-1+offset)%#candidates+1]
+            local x,_,z=spGetUnitPosition(house)
+            local value=x and crowdScore(house,x,z) or 0
+            if value>score then best,score=house,value end
+        end
+        return best
+    end
+
+    local function clearAt(id,x,z,range,mealHouse)
+        local bodyClearance=mealHouse and radius(id)+12
+        for _,other in ipairs(spGetUnitsInCylinder(x,z,range) or {}) do
+            -- Route curbs already sit outside their host's footprint. Leave
+            -- the truck's body clear, but allow customers along the sidewalk.
+            if other~=id and other~=mealHouse and alive(other) and not spGetUnitTransporter(other) then
+                local defID=spGetUnitDefID(other)
+                local def=UnitDefs[defID]
+                if mealHouse and context.walkers[defID] then
+                    local ox,_,oz=spGetUnitPosition(other)
+                    if ox and (ox-x)^2+(oz-z)^2<bodyClearance^2 then return false end
+                elseif def and (def.isImmobile or def.canMove or context.types[defID]) then
                     return false
                 end
             end
@@ -88,9 +162,9 @@ return function(context)
         return true
     end
     local function profile(id)
-        local kind=S.GetUnitRulesParam(id,"vehicle_profile")
+        local kind=spGetUnitRulesParam(id,"vehicle_profile")
         if not config.profiles[kind] then
-            local defID=S.GetUnitDefID(id)
+            local defID=spGetUnitDefID(id)
             if context.motorcycles[defID] then kind="motorcycle"
             elseif context.freight[defID] then kind="rigid"
             else kind="car" end
@@ -100,7 +174,7 @@ return function(context)
     function service:IsFreightDelivery(id, pack, frame)
         return records[id] and profile(id).freight == true and not externallyOwned(id, pack, frame)
     end
-    local function parkingAvailable(id,goal)
+    local function parkingAvailable(id,goal,mealHouse)
         local limit=math.min(config.maxParked,math.max(1,math.floor(vehicleCount*config.maxParkedFraction)))
         if parkedCount>=limit then return false end
         local clearance=config.parkingClearance+radius(id)
@@ -110,7 +184,7 @@ return function(context)
                 if dx*dx+dz*dz<(clearance+radius(other))^2 then return false end
             end
         end
-        return clearAt(id,goal.x,goal.z,clearance)
+        return clearAt(id,goal.x,goal.z,clearance,mealHouse)
     end
     local function eligibleDestination(id,goal,frame)
         return goal.trafficDestination and alive(goal.trafficDestination)
@@ -121,14 +195,19 @@ return function(context)
         if r.seenGoal==goal then return end
         r.seenGoal=goal
         local j=goal.trafficJunction
-        local p,seed,duration
+        local p,seed,duration,deadline,body
         if not j then
             if not eligibleDestination(id,goal,frame) then return end
             p=profile(id)
             seed=geometry.hash(id..":"..r.trip..":"..pack.goalIndex)
-            if seed%100>=p.chance or not parkingAvailable(id,goal) then return end
+            deadline,body=mealWindow(id,pack.mydefID,frame)
+            if deadline and crowdScore(goal.trafficDestination,goal.x,goal.z)==0 then deadline,body=nil,nil end
+            if not deadline and seed%100>=p.chance then return end
+            if not parkingAvailable(id,goal,deadline and goal.trafficDestination) then return end
             local low,high=p.min,p.max
-            if p.freight then
+            if deadline then
+                low,high=meals.min,meals.max
+            elseif p.freight then
                 low=context.gameConfig.civilians.traffic.truckBreakMinSeconds*30
                 high=context.gameConfig.civilians.traffic.truckBreakMaxSeconds*30
             end
@@ -136,7 +215,7 @@ return function(context)
         end
         local h={goal=goal,route=pack.goalList,index=pack.goalIndex,junction=j,
             profile=p,duration=duration,phase="approaching",started=frame,
-            pack=pack}
+            pack=pack,mealEnd=deadline,body=body}
         holds[id]=h
         if not j then parkedCount=parkedCount+1 end
         publish(id,"approaching",0)
@@ -165,7 +244,7 @@ return function(context)
         if gates[goal.trafficJunction.id] then return true end
         for other,h in pairs(holds) do
             if other~=id and h.junction and h.junction.id==goal.trafficJunction.id then
-                local ox,_,oz=S.GetUnitPosition(other)
+                local ox,_,oz=spGetUnitPosition(other)
                 if ox then
                     local ahead=(ox-x)*dx+(oz-z)*dz
                     local lateral=math.abs((ox-x)*dz-(oz-z)*dx)
@@ -183,7 +262,7 @@ return function(context)
         local h=holds[id]
         if h and (h.route~=pack.goalList or h.index~=pack.goalIndex) then self:Cancel(id);h=nil end
         if not goal then return false end
-        local x,_,z=S.GetUnitPosition(id)
+        local x,_,z=spGetUnitPosition(id)
         if not x then self:Remove(id);return false end
         if G.CityAreaState and G.CityAreaState:IsDangerous(x,z) then
             self:Cancel(id,frame+30*30);return false
@@ -199,6 +278,10 @@ return function(context)
         if not h and distanceSq<config.arrivalRadius^2 then h=newHold(id,pack,goal,frame) end
         if not h then return false end
         if not h.junction and not eligibleDestination(id,goal,frame) then self:Cancel(id);return false end
+        if h.mealEnd and (frame>=h.mealEnd or not alive(h.body) or spGetUnitTransporter(h.body)~=id
+            or spGetUnitRulesParam(h.body,"vehicle_meal_vendor")~=1) then
+            self:Cancel(id);return false
+        end
         local command=S.GetUnitCurrentCommand(id)
         local vx,vy,vz=S.GetUnitVelocity(id)
         local stopped=vx and vx*vx+vy*vy+vz*vz<=config.stoppedSpeed^2
@@ -212,7 +295,16 @@ return function(context)
             if command==nil and stopped and distanceSq<config.arrivalRadius^2 then
                 h.arrived=frame
                 h.untilFrame=frame+(h.junction and config.junctionStopFrames or h.duration)
-                h.phase=h.junction and "intersection" or h.profile.activity
+                if h.mealEnd then
+                    if h.mealEnd-frame<meals.min or crowdScore(goal.trafficDestination,x,z)==0 then
+                        self:Cancel(id);return false
+                    end
+                    r.lastMeal=h.mealEnd
+                    h.untilFrame=math.min(h.untilFrame,h.mealEnd)
+                    h.phase="serving"
+                else
+                    h.phase=h.junction and "intersection" or h.profile.activity
+                end
                 publish(id,h.phase,h.untilFrame)
             end
         else
@@ -259,7 +351,7 @@ return function(context)
                 if h and externallyOwned(id,h.pack,frame) then self:Cancel(id) end
                 local c=crossings[id]
                 if c then
-                    local x,_,z=S.GetUnitPosition(id)
+                    local x,_,z=spGetUnitPosition(id)
                     local j=c.junction
                     if (x-j.x)*c.dx+(z-j.z)*c.dz>config.junctionRadius+radius(id)
                         or (frame-c.started>config.crossingTimeout and clearAt(id,j.x,j.z,config.junctionRadius)) then

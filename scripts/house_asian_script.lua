@@ -1953,6 +1953,7 @@ function buildBuilding(boolIsReconstruction)
         function() return stackPlanner.inventory(pieceName_pieceNr) end)
     height = splitPlan and splitPlan.height or math.random(2,3)
     local wallStyle = splitPlan and splitPlan.wallStyle or materialColourName
+    Spring.SetUnitRulesParam(unitID, "civilian_office", wallStyle == "office" and 1 or 0, {private=true})
     local legacyGroundNames = {}
     local shopfrontPolicy = stackPlanner.shopfrontPolicies[materialColourName] or {fraction = 0}
     if shopfrontPolicy.fraction > 0 then

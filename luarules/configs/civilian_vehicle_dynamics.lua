@@ -49,6 +49,13 @@ M.paradeCargo = {
     [13]='medium',[14]='medium',[15]='medium',[16]='medium',[17]='heavy',[18]='heavy',
     [19]='medium',[20]='medium',[21]='heavy',[22]='medium',[23]='medium',[24]='heavy',
 }
+-- Public-facing services and loose food loads. Refrigerated freight,
+-- advertising, passenger bodies and parade floats keep their normal routes.
+M.mealVendors = {
+    legacy = {[5]=true, [6]=true, [7]=true, [8]=true, [14]=true},
+    service = {night_kitchen=true, noodle_shop=true, unato_rations=true,
+        casino=true, strip_club=true, bar=true, band=true},
+}
 M.payloadVariants = {legacy=M.legacyCargo,service=M.serviceCargo,parade=M.paradeCargo}
 function M.Calculate(profile, cargoMass, factor)
     local load = cargoMass/profile.mass
