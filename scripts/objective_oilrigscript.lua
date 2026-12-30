@@ -7,6 +7,7 @@ include "lib_radiance_emitters.lua"
 local TablesOfPiecesGroups = {}
 local SIG_SUBANIMATIONS = 2
 local Industrial_Floor1 = piece("Industrial_Floor1")
+local transportedPipeTravel
 
 function script.HitByWeapon(x, z, weaponDefID, damage) end
 
@@ -90,11 +91,11 @@ end
         WTurn(RobotArm, ArmAxis, math.rad(179), 2.5)
 
         if boolPick then
-            Move(TransportedPipe,y_axis, heightOfPipe, 0)
+            Move(TransportedPipe,y_axis, transportedPipeTravel, 0)
             Show(TransportedPipe)
             WMove(TransportedPipe,y_axis, 0, 50)            
         else
-            WMove(TransportedPipe,y_axis, heightOfPipe, 50)
+            WMove(TransportedPipe,y_axis, transportedPipeTravel, 50)
             Hide(TransportedPipe)
         end         
     end
@@ -106,30 +107,40 @@ end
 
     HeadPipe= piece("Pipe1")
 
-    heightOfPipe = 350
+    -- One exported pipe is 28.85 world units long, or 95.82 in the
+    -- drill's parent space. The transfer arm has an additional bind scale.
+    heightOfPipe = 95.82
+    transportedPipeTravel = heightOfPipe / 0.165156
+    local pipeStringOffset = 0
     function DrillMovement(boolDrillDown, index)
-        
-        Spin(Drill, y_axis, math.rad(42), 0.1)
         if boolDrillDown then
-            Show(TablesOfPiecesGroups["Pipe"][index])    
-            Move(Drill, y_axis, -heightOfPipe, 30)      
-        else
+            Show(TablesOfPiecesGroups["Pipe"][index])
+            Spin(Drill, y_axis, math.rad(42), 0.1)
             WMove(Drill, y_axis, -heightOfPipe, 30)
-        end
-
-        Move(HeadPipe, y_axis, -heightOfPipe*index, 30) 
-      
-        if boolDrillDown then    
-            WMove(Drill, y_axis, -heightOfPipe, 30)
-            Move(Drill, y_axis, 0, 30)      
-        else
+            StopSpin(Drill, y_axis, 0)
+            -- Pipe1 carries the entire nested string and is itself a child
+            -- of Drill. Counter the empty carriage's return so installed
+            -- pipes stay at their drilled depth while the next is fetched.
+            pipeStringOffset = pipeStringOffset - heightOfPipe
+            Move(HeadPipe, y_axis, pipeStringOffset, 30)
             WMove(Drill, y_axis, 0, 30)
+        else
+            -- Lower the empty carriage without pushing the string deeper,
+            -- then lift exactly one segment for the handling arm to remove.
+            pipeStringOffset = pipeStringOffset + heightOfPipe
+            Move(HeadPipe, y_axis, pipeStringOffset, 30)
+            WMove(Drill, y_axis, -heightOfPipe, 30)
+            Spin(Drill, y_axis, math.rad(-42), 0.1)
+            WMove(Drill, y_axis, 0, 30)
+            StopSpin(Drill, y_axis, 0)
             Hide(TablesOfPiecesGroups["Pipe"][index])
         end
+        WaitForMove(HeadPipe, y_axis)
     end
 
 
     function toDrill(boolPlace, index)
+        Move(TransportedPipe, y_axis, 0, 0)
         if boolPlace then
             Show(TransportedPipe)
         else
@@ -154,7 +165,7 @@ end
     end
 
     doDrill = true
-    doRetractPipes = fale
+    doRetractPipes = false
     
     function drillDown(index)
         toPipeStorage(doDrill)
@@ -180,17 +191,19 @@ function drillAnimation()
     Show(Crane)
     Show(Slide)
     Hide(TransportedPipe)
+    hideT(TablesOfPiecesGroups["Pipe"])
+    Move(Drill, y_axis, 0, 0)
+    Move(HeadPipe, y_axis, 0, 0)
+    pipeStringOffset = 0
     
     while true do  
         val = math.random(-90, 90)
         Turn(Crane, y_axis , math.rad(val), 0.05)
-        hideT(TablesOfPiecesGroups["Pipe"])     
         if boolDrillDown == true then
             for i = #TablesOfPiecesGroups["Pipe"], 1, -1 do
                 drillDown(i)
             end
         else
-            showT(TablesOfPiecesGroups["Pipe"])
             for i =1, #TablesOfPiecesGroups["Pipe"] do
                 retractDrill(i)                
             end
