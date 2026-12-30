@@ -117,6 +117,62 @@ else
     local spGetMyPlayerID = Spring.GetMyPlayerID
     local spGetSelectedUnits = Spring.GetSelectedUnits
     local spGetUnitPieceMapCached = Spring.GetUnitPieceMap
+    local spGetGameFrame,spGetFrameTimeOffset=Spring.GetGameFrame,Spring.GetFrameTimeOffset
+    local spGetSpectatingState,spGetMyAllyTeamID=Spring.GetSpectatingState,Spring.GetMyAllyTeamID
+    local spIsPosInLos,spWorldToScreenCoords=Spring.IsPosInLos,Spring.WorldToScreenCoords
+    local afterglows={}
+    local afterglowFrames=3*((Game and Game.gameSpeed) or 30)
+
+    -- A retinal streak stays thin even at orbital zoom. Reproject its foot at
+    -- the actual hit every frame, in front of the expanding dust cloud.
+    local offsets={-13,-5,-1.6,-.55,.55,1.6,5,13}
+    local intensity={0,.09,.34,1,1,.34,.09,0}
+    local function streakBand(x,y0,y1,w0,w1,a0,a1,heat)
+        local color,vertex=gl.Color,gl.Vertex
+        for i=1,#offsets do
+            local d,k=offsets[i],intensity[i]
+            local green,blue=.25+k*(.08+heat*.32),.018+k*heat*.22
+            local a=k*a0
+            color(a,green*a,blue*a,0)
+            vertex(x+d*w0,y0)
+            a=k*a1
+            color(a,green*a,blue*a,0)
+            vertex(x+d*w1,y1)
+        end
+    end
+    function gadget:DrawScreenEffects(vsx,vsy)
+        if #afterglows==0 then return end
+        local now=spGetGameFrame()+(spGetFrameTimeOffset() or 0)
+        local _,fullView=spGetSpectatingState()
+        local ally=spGetMyAllyTeamID()
+        local drawing=false
+        for i=#afterglows,1,-1 do
+            local r=afterglows[i]
+            local t=math.max(0,(now-r.born)/afterglowFrames)
+            if t>=1 then
+                table.remove(afterglows,i)
+            elseif fullView or spIsPosInLos(r.x,r.y,r.z,ally) then
+                local x,y,z=spWorldToScreenCoords(r.x,r.y,r.z)
+                if z>0 and z<1 and x>=0 and x<=vsx and y>=0 and y<=vsy then
+                    if not drawing then
+                        gl.PushAttrib(GL.ALL_ATTRIB_BITS)
+                        gl.AlphaTest(false)
+                        gl.DepthTest(false)
+                        gl.DepthMask(false)
+                        gl.Blending(GL.ONE,GL.ONE)
+                        drawing=true
+                    end
+                    local fade=(1-t)^2*(1+2*t)
+                    local heat=math.max(0,1-7*t)^2
+                    local w=math.max(.8,vsy/1080)
+                    local mid=y+.17*vsy
+                    gl.BeginEnd(GL.TRIANGLE_STRIP,streakBand,x,y,mid,w*1.25,w,fade,.72*fade,heat)
+                    gl.BeginEnd(GL.TRIANGLE_STRIP,streakBand,x,mid,y+.62*vsy,w,w*.45,.72*fade,0,heat)
+                end
+            end
+        end
+        if drawing then gl.PopAttrib() end
+    end
 
     local function report()
         spEchoCached('Cloud volumes: renderer '..(renderer and 'ready' or ('FAILED: '..tostring(rendererError)))
@@ -154,20 +210,25 @@ else
         spEchoCached('Cloud volumes: renderer '..(renderer and 'ready' or ('FAILED: '..tostring(err))))
     end
     function gadget:DrawWorld()
-        if not renderer then return end
         if revision~=SYNCED.CloudVolumeRevision then
             revision=SYNCED.CloudVolumeRevision
             local records={}
+            afterglows={}
             for k,s in pairs(SYNCED.CloudVolumeRecords or {}) do
                 local r={}
                 for _,f in ipairs({'unitID','piece','preset','born','seed','x','y','z','scale','duration'}) do r[f]=s[f] end
                 if s.center then r.center={s.center[1],s.center[2],s.center[3]};r.half={s.half[1],s.half[2],s.half[3]} end
                 if s.worldHalf then r.worldHalf={s.worldHalf[1],s.worldHalf[2],s.worldHalf[3]} end
                 records[k]=r
+                -- strike_aftermath already separates Godrods from nuclear launcher kills.
+                if r.preset=='impact' and not r.unitID and not r.worldHalf
+                    and spGetGameFrame()-r.born<afterglowFrames then
+                    afterglows[#afterglows+1]=r
+                end
             end
-            renderer.records=records
+            if renderer then renderer.records=records end
         end
-        renderer:Draw()
+        if renderer then renderer:Draw() end
     end
     function gadget:Shutdown()
         gadgetHandler:RemoveSyncAction('cloud_volume_report')
