@@ -2261,6 +2261,10 @@ function init()
 		{id="tombstones", group="gfx", widget="Tombstones", name="Tombstones", type="bool", value=GetWidgetToggleValue("Tombstones"), description='Displays tombstones where commanders died'},
 
 		-- SND
+		{id="blimpadvertisements", group="snd", basic=true, name="Blimp spoken advertisements", type="bool", value=Spring.GetConfigInt("MosaicBlimpAdvertisements", 1)==1,
+		 description="Play advertisements and other spoken broadcasts from advertising blimps.\nA clip already playing may finish. Your preference is saved.",
+		 onchange=function(i, value) Spring.SetConfigInt("MosaicBlimpAdvertisements", value and 1 or 0) end,
+		},
 		{id="snddevice", group="snd", name="Sound device", type="select", restart=true, options=soundDevices, value=soundDevicesByName[Spring.GetConfigString("snd_device")], description='Select a sound device\ndefault means your default OS playback device\n\nNOTE: Changes require a restart',
 		 onchange = function(i, value)
 			 if options[i].options[options[i].value] == 'default' then

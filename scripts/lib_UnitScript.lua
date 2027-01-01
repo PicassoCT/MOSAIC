@@ -3937,7 +3937,8 @@ end
 -- ======================================================================================
 -- > Play a soundfile only by unittype
 function PlaySoundByUnitDefID(unitdef, soundfile, loudness, Time,
-                              nrOfUnitsParallel, predelay)
+                              nrOfUnitsParallel, predelay, playSound)
+    local playSoundFile = playSound or Spring.PlaySoundFile
     assert(unitdef)
     assert(nrOfUnitsParallel, UnitDefs[unitdef].name)
 
@@ -3954,7 +3955,7 @@ function PlaySoundByUnitDefID(unitdef, soundfile, loudness, Time,
 
     if GG.UnitDefSoundLock[unitdef] < nrOfUnitsParallel then
         GG.UnitDefSoundLock[unitdef] = GG.UnitDefSoundLock[unitdef] + 1
-        Spring.PlaySoundFile(soundfile, loud)
+        playSoundFile(soundfile, loud)
         if Time > 0 then Sleep(Time) end
         GG.UnitDefSoundLock[unitdef] = GG.UnitDefSoundLock[unitdef] - 1
         return true

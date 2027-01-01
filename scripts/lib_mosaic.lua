@@ -4186,30 +4186,31 @@ function getRandomSurNameDir()
     return nameFiles, surnameFiles
 end
 
-function buildRunProGenicsSpot()
+function buildRunProGenicsSpot(unitID, playSound)
+    local spPlaySoundFile = playSound or Spring.PlaySoundFile
     folderName = "sounds/khanprogram"
-    Spring.PlaySoundFile(folderName.."/Prelude_2s.ogg", 1.0)
+    spPlaySoundFile(folderName.."/Prelude_2s.ogg", 1.0)
     Sleep(2000)
     nameFilePaths, surFileNamePaths = getRandomSurNameDir()
     nameFilePath, surFileNamePath = getSafeRandom(nameFilePaths,nameFilePaths[1]),getSafeRandom(surFileNamePaths,surFileNamePaths[1])
     if maRa()then
-         Spring.PlaySoundFile(nameFilePath, 1.0)
+         spPlaySoundFile(nameFilePath, 1.0)
          Sleep(1000)
-         Spring.PlaySoundFile(surFileNamePath, 1.0)
+         spPlaySoundFile(surFileNamePath, 1.0)
          Sleep(1000)
     else
-         Spring.PlaySoundFile(surFileNamePath, 1.0)
+         spPlaySoundFile(surFileNamePath, 1.0)
          Sleep(1000)
-         Spring.PlaySoundFile(nameFilePath, 1.0)
+         spPlaySoundFile(nameFilePath, 1.0)
          Sleep(1000)
     end
    
-    Spring.PlaySoundFile(folderName.."/Outtro_29s.ogg", 1.0)
+    spPlaySoundFile(folderName.."/Outtro_29s.ogg", 1.0)
     Sleep(29000)
 end
 
-function buildRunCandleSpot(unitID)
-    local spPlaySoundFile = Spring.PlaySoundFile
+function buildRunCandleSpot(unitID, playSound)
+    local spPlaySoundFile = playSound or Spring.PlaySoundFile
     if isNight() then
         waitTillDay()
     else
@@ -4244,7 +4245,7 @@ function buildRunCandleSpot(unitID)
         Sleep(2000) 
     end
 
-    Spring.PlaySoundFile(vigilSouthPath.."/Postlude_19s.ogg", 1.0)
+    spPlaySoundFile(vigilSouthPath.."/Postlude_19s.ogg", 1.0)
     Sleep(19000)  
 end
 
@@ -4404,7 +4405,8 @@ sounds/civilian/mostWanted/
 └── postlude/
 
 ]]
-function buildRunMostWanted(unitID)
+function buildRunMostWanted(unitID, playSound)
+    local spPlaySoundFile = playSound or Spring.PlaySoundFile
     local base = "sounds/civilian/mostwanted/"
     local folders = {"intro","name","surname","alias","offence","lastseen",
         "description","warning","consequence","postlude"}
@@ -4449,7 +4451,7 @@ function buildRunMostWanted(unitID)
     for _,clip in ipairs(playlist) do frames=frames+math.ceil(clip.ms*fps/1000) end
     GG.MostWantedAudioUntil=Spring.GetGameFrame()+frames
     for _,clip in ipairs(playlist) do
-        Spring.PlaySoundFile(clip.file,1.0)
+        spPlaySoundFile(clip.file,1.0)
         Sleep(clip.ms)
     end
     return true
@@ -4568,7 +4570,8 @@ end
 ]]
 
 
-function buildRunLostAndFound(unitID)
+function buildRunLostAndFound(unitID, playSound)
+    local spPlaySoundFile = playSound or Spring.PlaySoundFile
     local base = "sounds/civilian/lostandfound/"
     local folders = {"intro", "name", "surname", "additionalInfo", "rewards", "postlude"}
     local pools = {}
@@ -4595,7 +4598,7 @@ function buildRunLostAndFound(unitID)
     local function play(folder)
         local files = pools[folder]
         local file = files[math.random(1,#files)]
-        Spring.PlaySoundFile(file, 1.0)
+        spPlaySoundFile(file, 1.0)
         local pause = (folder == "name" or folder == "surname") and 120 or 300
         Sleep(durations[file:sub(#base+1)] + pause)
     end
@@ -4612,7 +4615,8 @@ end
 
 
 
-function buildRunWeaterForeCast()
+function buildRunWeaterForeCast(unitID, playSound)
+    local spPlaySoundFile = playSound or Spring.PlaySoundFile
 
     local forecastdurations = {
 
@@ -4649,7 +4653,7 @@ function buildRunWeaterForeCast()
 
     -- Stub: replace with your actual audio playback system
     local function play(path)
-        Spring.PlaySoundFile(path, 1.0)
+        spPlaySoundFile(path, 1.0)
     end
 
     -- Stub: replace with engine wait (e.g. coroutine.yield / timer)
@@ -4705,7 +4709,8 @@ function buildRunWeaterForeCast()
     wait(forecastdurations[jingleSet][jingleIdx])
 end
 
-function buildRunDeterministicAdvertisement()
+function buildRunDeterministicAdvertisement(unitID, playSound)
+    local spPlaySoundFile = playSound or Spring.PlaySoundFile
 
     local ListOfMediaAdvertisementFileLength = 
         {
@@ -4864,7 +4869,7 @@ function buildRunDeterministicAdvertisement()
         for k,element in pairs(soundFileType_NameTime_Map[wordPosIdentifier]) do
             counter = counter +1
             if deterministicIndex == counter then
-                Spring.PlaySoundFile(element.path, 1.0)
+                spPlaySoundFile(element.path, 1.0)
                 Sleep(element.time-100)       
                break 
             end

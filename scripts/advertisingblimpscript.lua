@@ -25,6 +25,10 @@ local function removeHologram()
     if id and doesUnitExistAlive(id) then Spring.DestroyUnit(id, false, true) end
 end
 local advertisingFilePath = "sounds/advertising/"
+-- Playback preferences belong to each listener, never the synced schedule.
+local function playAdvertisement(file, volume)
+    SendToUnsynced("blimp_advertisement_audio", file, volume)
+end
 local civilianWalkingTypeTable = getCultureUnitModelTypes(  GameConfig.game.culture,
                                                             "civilian", UnitDefs)
 local maxSoundFiles = 65
@@ -126,7 +130,7 @@ function advertisingLoop()
             soundFile = "sounds/advertising/blimp.ogg"
             loudness = math.random(5,9)/10
         end
-        StartThread(PlaySoundByUnitDefID, unitDefID, soundFile, loudness, 30000, 1)
+        StartThread(PlaySoundByUnitDefID, unitDefID, soundFile, loudness, 30000, 1, 0, playAdvertisement)
         minimum, maximum = 5*60*1000, 10*60*1000
         restTime = math.random(minimum, maximum)
         halfRestTime = math.ceil(restTime/2)
@@ -134,7 +138,7 @@ function advertisingLoop()
         Sleep(halfRestTime)
         if not withdrawing and transit.Safe() and randChance(12.5)
             and (not GG.CityPSAUntil or Spring.GetGameFrame() >= GG.CityPSAUntil) then
-            specials[math.random(1,#specials)](unitID)
+            specials[math.random(1,#specials)](unitID, playAdvertisement)
         end
         Sleep(halfRestTime)
 
