@@ -253,6 +253,107 @@ class IsolatedRunTests(unittest.TestCase):
         self.assertTrue(any(record["path"] == "luaui.lua" and record["sha256"] == digest_file(fixture)
                             for record in result["instrumentation"]))
 
+    def run_cli(self, *options, body=None):
+        scenario = self.root / "example.json"
+        scenario.write_text(json.dumps(example_scenario()))
+        source_map = self.root / "test map.sd7"
+        source_map.write_bytes(b"synthetic map archive")
+        (self.game / "objects3d/model.dae").write_bytes(b"model")
+        (self.game / "scripts/unique.lua").write_text("-- historical pose")
+        if body is None:
+            body = ('(completion.parent / "captures/frame.png").write_bytes(b"frame")\n'
+                    'completion.write_text(json.dumps({"run_id": manifest["run_id"], "status": "complete"}))\n')
+        return subprocess.run([sys.executable, str(Path(__file__).with_name("animlab.py")), "run",
+                               "--game", str(self.game), "--allow-unversioned-game", "--output", str(self.output),
+                               "--scenario", str(scenario), "--engine", str(self.fake_engine(body)), "--map", "Test",
+                               "--map-archive", str(source_map), "--no-analyze", *options],
+                              capture_output=True, text=True, timeout=15)
+
+    @unittest.skipIf(os.name == "nt", "POSIX fake executable protocol fixture")
+    def test_run_reclaims_copies_and_retains_scripts_and_evidence(self):
+        import zipfile
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run = json.loads((self.output / "manifest.json").read_text())
+        self.assertFalse(Path(run["staged_game"]).exists())
+        self.assertFalse((self.output / "engine-data/maps/test map.sd7").exists())
+        self.assertEqual((self.root / "test map.sd7").read_bytes(), b"synthetic map archive")
+        self.assertEqual((self.game / "objects3d/model.dae").read_bytes(), b"model")
+        self.assertEqual((self.output / "engine-data/animlab/captures/frame.png").read_bytes(), b"frame")
+        with zipfile.ZipFile(self.output / "snapshot-scripts.zip") as z:
+            self.assertEqual(z.read("scripts/unique.lua"), b"-- historical pose")
+            self.assertIn("luarules/configs/animation_lab_run.lua", z.namelist())
+            self.assertNotIn("objects3d/model.dae", z.namelist())
+        self.assertTrue((self.output / "retention.json").is_file())
+
+    @unittest.skipIf(os.name == "nt", "POSIX fake executable protocol fixture")
+    def test_template_keeps_its_game_and_map(self):
+        result = self.run_cli("--keep-snapshot")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(Path(json.loads((self.output / "manifest.json").read_text())["staged_game"]).is_dir())
+        self.assertTrue((self.output / "engine-data/maps/test map.sd7").is_file())
+
+    @unittest.skipIf(os.name == "nt", "POSIX fake executable protocol fixture")
+    def test_failed_capture_reclaims_copies_but_keeps_log(self):
+        result = self.run_cli(body='print("capture diagnostic")\n')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("capture diagnostic", (self.output / "engine-console.log").read_text())
+        self.assertFalse(Path(json.loads((self.output / "manifest.json").read_text())["staged_game"]).exists())
+        self.assertTrue((self.output / "snapshot-scripts.zip").is_file())
+
+    @unittest.skipIf(os.name == "nt", "POSIX fake executable protocol fixture")
+    def test_modified_staging_is_protected(self):
+        result = self.run_cli(body='(Path(manifest["staged_game"]) / "unique.lua").write_text("new")\n')
+        self.assertIn("cleanup stopped", result.stderr)
+        root = Path(json.loads((self.output / "manifest.json").read_text())["staged_game"])
+        self.assertEqual((root / "unique.lua").read_text(), "new")
+        self.assertTrue((root / "objects3d/model.dae").is_file())
+
+    def test_missing_original_media_keeps_staged_copy(self):
+        from snapshot_cleanup import TemporarySnapshot
+        model = self.game / "objects3d/model.dae"
+        model.write_bytes(b"only model")
+        run = self.prepare()
+        temp = TemporarySnapshot(self.output, run)
+        model.unlink()
+        with self.assertRaises(FileNotFoundError):
+            temp.finish(dict(run, status="captured"))
+        self.assertEqual((Path(run["staged_game"]) / "objects3d/model.dae").read_bytes(), b"only model")
+
+    def test_changed_map_keeps_staged_copy(self):
+        from snapshot_cleanup import TemporarySnapshot
+        original = self.root / "example.sd7"
+        original.write_bytes(b"historical map")
+        run = self.prepare(map_archive=original)
+        temp = TemporarySnapshot(self.output, run)
+        original.write_bytes(b"new map")
+        with self.assertRaisesRegex(LabError, "Map copy"):
+            temp.finish(dict(run, status="timed_out"))
+        self.assertEqual((self.output / "engine-data/maps/example.sd7").read_bytes(), b"historical map")
+        self.assertTrue(Path(run["staged_game"]).is_dir())
+
+    def test_archive_collision_preserves_both_copies(self):
+        from snapshot_cleanup import TemporarySnapshot
+        run = self.prepare()
+        temp = TemporarySnapshot(self.output, run)
+        existing = self.output / "snapshot-scripts.zip"
+        existing.write_bytes(b"manual archive")
+        with self.assertRaises(FileExistsError):
+            temp.finish(dict(run, status="captured"))
+        self.assertEqual(existing.read_bytes(), b"manual archive")
+        self.assertTrue((Path(run["staged_game"]) / "modinfo.lua").exists())
+
+    def test_redirected_snapshot_cannot_delete_source(self):
+        from snapshot_cleanup import TemporarySnapshot
+        run = self.prepare()
+        temp = TemporarySnapshot(self.output, run)
+        stage = Path(run["staged_game"])
+        stage.rename(stage.with_suffix(".original"))
+        stage.symlink_to(self.game, target_is_directory=True)
+        with self.assertRaisesRegex(LabError, "redirected"):
+            temp.finish(dict(run, status="captured"))
+        self.assertTrue((self.game / "modinfo.lua").exists())
+
     def fake_engine(self, body):
         engine = self.root / "fake graphical engine"
         engine.write_text(f"#!{sys.executable}\n" + 'import json, sys\nfrom pathlib import Path\nif "--version" in sys.argv:\n    print("Synthetic runner fixture, not Recoil")\n    raise SystemExit(0)\nmanifest=json.loads(Path("manifest.json").read_text())\ncompletion=Path(manifest["completion_path"])\n' + body)

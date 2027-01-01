@@ -6,7 +6,9 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import zipfile
 
+from snapshot_cleanup import TemporarySnapshot
 from runner import LabError, VIEWS, execute_run, load_scenario, prepare_run
 
 
@@ -32,6 +34,7 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--seed", type=int, default=1337, help="Nonzero FixedRNGSeed (default: 1337)")
         sub.add_argument("--view", choices=VIEWS, default="threequarter")
         if command == "run":
+            sub.add_argument("--keep-snapshot", action="store_true", help="Keep the full isolated game and map for further work or reuse as a template")
             sub.add_argument("--timeout", type=float, default=180, help="Wall-clock deadline including engine startup, in seconds")
             sub.add_argument("--no-analyze", action="store_true", help="Keep raw evidence and skip report generation")
     validate = commands.add_parser("validate", help="Validate a scenario without staging or launching")
@@ -74,7 +77,14 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command == "prepare":
             print("Game source unchanged. No animation has been observed yet.")
             return 0
+        snapshot = None if arguments.keep_snapshot else TemporarySnapshot(arguments.output, manifest)
         manifest = execute_run(arguments.output, timeout=arguments.timeout)
+        if snapshot is not None:
+            try:
+                snapshot.finish(manifest)
+                print("Archived staged scripts and removed temporary game and map copies.")
+            except (OSError, LabError, zipfile.BadZipFile) as error:
+                print(f"Snapshot cleanup stopped. Check {arguments.output} ({error})", file=sys.stderr)
         print(f"Capture status: {manifest['status']}; visual review: {manifest['visual_review']}")
         if not arguments.no_analyze:
             result = analyze_run(arguments.output)

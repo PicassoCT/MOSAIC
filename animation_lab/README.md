@@ -49,6 +49,14 @@ python animation_lab/animlab.py analyze /home/picasso/MosaicDev/animation-runs/c
 
 The default interval of three simulation frames is about ten samples per simulated second. Set `capture.interval_frames` to `1` for a denser animation review. Actual render gaps remain visible in the report. The tool does not invent in-between poses, retime a slow capture into a smooth-looking result, or silently count missing samples.
 
+## Snapshot storage
+
+Use `run --keep-snapshot` when you intend to reuse a staged game as a template. The `prepare` command always keeps its game and map. The `analyze` command reads existing evidence without cleaning any run.
+
+By default, after the engine exits, `run` archives the staged scripts, configuration, instrumentation and other non-media files. It removes the temporary game and copied map after archive verification, including on capture failure or timeout. If the staged files, original media or copied map changed during capture, check the cleanup warning and the retained files. A launch or preparation error can also leave a snapshot. Captures, reviews, logs, manifests and source hashes remain available.
+
+The script archive preserves the observed code. Exact replay also requires the matching media, map and engine. Use `--keep-snapshot` for full replay inputs.
+
 ## Evidence files
 
 | Location in the run directory | Contents |
@@ -56,7 +64,9 @@ The default interval of three simulation frames is about ten samples per simulat
 | `manifest.json` | Run provenance, scenario, configuration and process result |
 | `source-files.json` | Source snapshot file sizes and SHA-256 hashes |
 | `startscript.txt`, `springsettings.cfg` | Exact generated engine inputs |
-| `engine-data/games/animlab-<run>.sdd/` | Disposable game snapshot with temporary instrumentation |
+| `engine-data/games/animlab-<run>.sdd/` | Full staged game retained by prepare or --keep-snapshot |
+| `snapshot-scripts.zip` | Staged scripts and non-media files from a finished run |
+| `retention.json` | Verified archive hash and cleanup record |
 | `engine-data/animlab/events.jsonl` | Timestamped phases, actions, checks and image/telemetry records |
 | `engine-data/animlab/captures/` | Original rendered PNGs |
 | `engine-data/animlab/complete.json` | Completion marker tied to this run ID |
