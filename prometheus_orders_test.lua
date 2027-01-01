@@ -33,7 +33,7 @@ local function definitions()
         'units/shared/house_expansions/propagandaserver.lua','units/shared/house_expansions/Assembly.lua',
         'units/shared/house_expansions/hivemind.lua','units/neutral/house_vtol.lua','units/neutral/spycam.lua',
         'units/shared/human/OperativeAsset.lua','units/shared/human/CivilianAgent.lua',
-        'units/shared/chasis/air/copter/air_copter_scoutlett.lua',
+        'units/shared/chasis/air/copter/air_copter_scoutlett.lua','units/shared/chasis/air/copter/air_parachut.lua',
         'units/shared/chasis/ground/walker/ground_walker_mg.lua',
         'units/shared/chasis/ground/walker/ground_walker_grenade.lua',
         'units/shared/chasis/ground/walker/ground_walker_flame.lua',
@@ -57,9 +57,10 @@ local function definitions()
     for _,name in ipairs(names) do
         local r=raw[name];local id=#defs+1
         local d={id=id,name=name,metalCost=r.buildcostmetal or 0,energyCost=r.buildcostenergy or 0,
+            losRadius=r.sightdistance,onOffable=r.onoffable,
             speed=(r.maxvelocity or 0)*30,isFactory=r.yardmap~=nil and (r.maxvelocity or 0)==0 and (r.workertime or 0)>0,
             canFly=r.canfly,canCloak=r.cancloak,customParams=r.customparams or {},weapons=r.weapons or {},buildOptions={},
-            category=r.category,buildTime=r.buildtime,
+            category=r.category,buildTime=r.buildtime,buildDistance=r.builddistance,
             xsize=(r.footprintx or 1)*2,zsize=(r.footprintz or 1)*2}
         defs[id]=d;byName[name]=d
     end
@@ -113,6 +114,7 @@ local function world(side)
     end
     w.add=add;w.side=side
     local spring={GetModOptions=function() return {craig_difficulty='3'} end,
+        GetGameRulesParam=function(key) if key=='GlobalGameState:' then return w.phase end end,
         GetMyPlayerID=function() return 7 end,GetGaiaTeamID=function() return 0 end,
         GetTeamList=function() return {0,1,2} end,
         GetTeamInfo=function(t) return t,t==1 and 7 or 8,false,true,t==1 and side or '',t end,
@@ -131,6 +133,7 @@ local function world(side)
         GetUnitRulesParam=function(id,k) return w.units[id] and w.units[id].rules[k] end,
         GetUnitIsCloaked=function(id) return w.units[id] and w.units[id].cloaked or false end,
         GetUnitIsStunned=function(id) return w.units[id] and w.units[id].stunned or false end,
+        GetUnitIsActive=function(id) return w.units[id].active~=false end,
         GetUnitLosState=function(id) return {los=w.units[id] and w.units[id].los} end,
         GetUnitTransporter=function(id) return w.units[id] and w.units[id].carrier end,
         GetUnitIsTransporting=function(id) if w.units[id] and w.units[id].cargo then return w.units[id].cargo end;local r={};for u,v in pairs(w.units) do if v.carrier==id then r[#r+1]=u end end;return r end,
@@ -213,6 +216,7 @@ local function world(side)
     end
     return w
 end
+if ...=="fixture" then return world,names end
 for _,side in ipairs({'antagon','protagon'}) do
     local op=side=='antagon' and 'operativepropagator' or 'operativeinvestigator'
     local w=world(side);w.add(10,op,1,500,500)
@@ -661,23 +665,27 @@ do
     end
     w.add(30,'ground_truck_mg',1,512,800);w.add(31,'ground_walker_mg',1,400,1300)
     for i,x in ipairs({256,512,768,896,1152,1280,1536,1792}) do w.add(100+i,'house_asian1',0,x,128) end
-    local frame=6002
+    local frame,index,walls,gates=6002,0,0,0
     for i=1,100 do
         w.tick(frame)
-        if w.has(-names.checkpoint.id) then break end
+        for j=index+1,#w.orders do
+            local o=w.orders[j]
+            local isGate=o.cmd==-names.checkpoint.id
+            if isGate or o.cmd==-names.brehmerwall.id then
+                assert(o.id==10 or o.id==11)
+                assert(o.params[4]==0,'lost bridge axis')
+                if isGate then
+                    gates=gates+1;assert(walls>=3*gates,'gate without finished approach walls')
+                else walls=walls+1 end
+                w.created(200+walls+gates,isGate and 'checkpoint' or 'brehmerwall',o.id,o.params[1],o.params[3])
+            end
+        end
+        index=#w.orders
+        if gates==2 then break end
         frame=frame+90
     end
-    local first=assert(w.has(-names.checkpoint.id),'containment never submitted a checkpoint through the bridge')
-    assert(first.id==10 or first.id==11)
-    w.created(200,'checkpoint',first.id,first.params[1],first.params[3])
-    frame=frame+90;w.tick(frame)
-    local second
-    for _,o in ipairs(w.orders) do if o.cmd==-names.checkpoint.id and o~=first then second=o end end
-    assert(second,'second crossing missing')
-    w.created(201,'checkpoint',second.id,second.params[1],second.params[3])
-    frame=frame+90;w.tick(frame)
-    local wall=assert(w.has(-names.brehmerwall.id),'walls never followed completed checkpoints')
-    assert(wall.params[4]==0,'wall orientation lost in command submission')
+    assert(gates==2,'missing guarded bridge')
+    w.tick(frame+90)
     local last={}
     for _,o in ipairs(w.orders) do last[o.id]=o end
     assert(last[30] and last[30].cmd==16 or last[31] and last[31].cmd==16,
@@ -1137,10 +1145,9 @@ do
     assert(w.has(base,11) and not w.has(base,10),'use protected site over exposed hub during peace')
     w.orders={};w.tick(7292)
     assert(not w.has(base),'duplicate military base during long morph')
-    local gate=assert(w.has(-names.checkpoint.id),'build a gated perimeter during conversion')
-    assert(gate.id==30 or gate.id==31)
-    local gateX,gateZ=math.abs(gate.params[1]-3072),math.abs(gate.params[3]-3072)
-    assert(gate.params[4]==(gateX>gateZ and 0 or 1),'Helion checkpoint rotated across the access lane')
+    local wall=assert(w.has(-names.brehmerwall.id),'begin perimeter during conversion')
+    assert(wall.id==30 or wall.id==31)
+    assert(not w.has(-names.checkpoint.id),'wait for real walls at Helion')
     for _,id in ipairs({40,41}) do
         assert(w.has(50,id) and w.has(50,id).params[1]==0,'missing dedicated Helion guard')
         assert(w.has(10,id) or w.has(0,id),'guard sent away on a raid')

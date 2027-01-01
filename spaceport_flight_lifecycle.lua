@@ -6,7 +6,7 @@ piece=function(name)
     if not pieces[name] then pieces[name]=#names+1; names[#names+1]=name end
     return pieces[name]
 end
-for _,name in ipairs({'GroundRearDoor','GroundFrontDoor','CraneHeadClaw','CrawlerBooster',
+for _,name in ipairs({'GroundRearDoor','GroundFrontDoor','CraneHeadClaw','FuelCrane','FuelCraneHead','CrawlerBooster',
     'Booster','RocketThrustPillar','ReturningBooster','BoosterRotator','LandCone',
     'CrawlerBoosterRing','CrawlerBoosterGasRing','LandedBooster',
     'RocketPlume','RocketPlumeA','RocketPlumeB','RocketScience','FireFlower'}) do

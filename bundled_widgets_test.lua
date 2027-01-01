@@ -80,3 +80,33 @@ assert(count==3)
 assert(not read('ModOptions.lua'):lower():find('allowuserwidgets'))
 assert(not read('luaui/widgets_mosaic/widget_selector.lua'):lower():find('allowuserwidgets'))
 print('Bundled widget discovery, reload, helper imports and saved preferences passed')
+
+-- Exercise the same widget and nested Include scope as the live scene pass.
+-- A standalone shader test supplying Platform directly misses loader regressions.
+for _,case in ipairs({{true,1},{false,0},{nil,0}}) do
+    local clip
+    env.Platform=case[1]~=nil and {glSupportClipSpaceControl=case[1]} or nil
+    env.System=nil
+    env.GL={}
+    env.gl=setmetatable({
+        UniformInt=function(k,v) if k=='clipZeroToOne' then clip=v end end,
+        GetUniformLocation=function(_,name) return name end,
+        TextureInfo=function() return {xsize=1024,ysize=768} end,
+        CreateShader=function() return 1 end,
+    },{__index=function() return noop end})
+    env.Spring.GetViewGeometry=function() return 1024,768 end
+    env.Spring.GetConfigInt=function() return 1 end
+    env.Game.mapSizeX,env.Game.mapSizeZ=8192,8192
+    env.VFS.LoadFile=read
+    env.VFS.Include=function(path,scope,mode)
+        assert(mode=='game' and scope.widget==scope)
+        return setfenv(assert(loadfile(path)),scope)()
+    end
+    setfenv(assert(loadfile('luaui/system.lua')),env)()
+    setfenv(assert(loadstring(policy)),env)()
+    local w=handler:NewWidget()
+    local scene=assert(w.VFS.Include('luaui/widgets_mosaic/include/radiance_scene.lua')())
+    scene:Draw('light','occupancy',0,128,2,1)
+    assert(clip==case[2], 'wrong shader depth convention for clip control '..tostring(case[1]))
+end
+print('PASS: widget loader passes engine clip control to included scene shaders')

@@ -80,6 +80,38 @@ for _,script in ipairs({'civilianscript','civilianagentscript'}) do
         env.humanShieldCarrier=nil
     end
 
+    -- A shop visit can finish between two keyframes. Only legs keep moving.
+    env.isPrayerGestureActive=function()return false end
+    env.unitID,env.ShoppingBag,env.Handbag=2,15,16
+    env.eAnimState={idle=1}
+    env.uppperBodyAnimations={{'SLAVED','UPBODY_PHONE','UPBODY_CONSUMPTION'}}
+    env.Hide=function()end
+    env.bagAlignment={remove=function()end,add=function()return {}end,wake=function()end,
+        beginPose=function()end}
+    run(extract(source,'externalSetCivilianBags'),env)
+    for _,name in ipairs({'UPBODY_CONSUMPTION','UPBODY_PHONE','UPBODY_SWAT_AD','WALKCYCLE_UNLOADED'}) do
+        for _,kind in ipairs({'shopping','luggage'}) do
+            local prop,lowered,bag,steps=true,false,nil,0
+            env.bodyConfig={boolLoaded=false}
+            env.showHideProps=function(index,visible)assert(index==3);prop=visible end
+            env.noTPoses=function(_,speed)lowered=speed==0 and env.bodyConfig.boolLoaded end
+            env.Show=function(piece)assert(not prop and lowered);bag=piece end
+            env.Animations[name]=clip
+            writes={}
+            env.PlayAnimation(name,nil,1,function(i)
+                steps=steps+1
+                if i==2 then assert(env.externalSetCivilianBags(kind)) end
+            end)
+            assert(steps==3 and bag==(kind=='shopping' and 15 or 16))
+            assert(#writes==5 and writes[1][1]==3)
+            for i=2,#writes do assert(writes[i][1]~=3,'raised the bag during '..name) end
+            assert(env.externalSetCivilianBags('none') and not env.bodyConfig.boolLoaded)
+            writes={}
+            env.PlayAnimation(name,nil,1)
+            assert(#writes==7,'empty hands stayed locked')
+        end
+    end
+
     local function handoff(state,expected)
         local waits,ticks=0,0
         env.boolLowerAnimationEnded=false

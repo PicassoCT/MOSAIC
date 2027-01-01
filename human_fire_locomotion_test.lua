@@ -129,7 +129,14 @@ for _,name in ipairs(paths) do
         local stop=env.StartThread(env.delayedStop);for _=1,4 do resume(stop) end
         assert(env.LowerAnimationState=='standing' and env.upperOverrideMask==upperMask,'stopping cleared manual pose')
         local fire=name=='operativeassetscript.lua' and 'gunFireFunction' or 'pistolFireFunction'
-        fn(fire);assert(env[fire](1),'manual aim blocked fire callback')
+        if name=='operativeassetscript.lua' then
+            env.Spring.GetUnitWeaponVectors=function()return 1,2,3,0,0,1 end
+            env.Spring.SpawnCEG=function()end
+            run(assert(source:match('(local spGetUnitWeaponVectors = .-function gunFireFunction%b().-\nend)')))
+        else
+            fn(fire)
+        end
+        assert(env[fire](1),'manual aim blocked fire callback')
         assert(env.upperOverrideMask==upperMask and yawWrites==before,'firing stole manual bearing')
         -- The real setter must preserve masks if manual aiming starts during a delayed stop.
         fn('setOverrideAnimationState')

@@ -13,6 +13,7 @@ local function run(code,env)
     return assert(load(code,'test','t',env))()
 end
 local vfs={Include=dofile,DirList=function(dir,pattern)
+    if dir=='sounds/army/border/' then return {} end
     assert(dir==root and pattern=='advertisement*.ogg')
     return {root..'advertisement1.ogg',root..'advertisement835.ogg',root..'advertisementTheme.ogg'}
 end}

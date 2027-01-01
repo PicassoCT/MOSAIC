@@ -10,7 +10,7 @@ local function vec(t, id)
 end
 piece=function(name) return name end
 for name,count in pairs({Forklift=3,ForkLiftCargoUp=3,ForkLiftCargoDown=3,GroundFrontDoor=4,
-    GroundRearDoor=5,CrawlerBooster=3,LandedBooster=3,RocketThrustPillar=3}) do
+    GroundRearDoor=5,CraneHeadClaw=4,FuelCrane=2,FuelCraneHead=2,CrawlerBooster=3,LandedBooster=3,RocketThrustPillar=3}) do
     groups[name]={}
     for i=1,count do groups[name][i]=name..i end
 end
@@ -31,6 +31,8 @@ local function truckClear()
     assert(arrivals==3 and doorAt('GroundRearDoor',-600),'truck entered an active pad or closed gate')
 end
 local pending={}
+local pad,turnEnds={},{}
+local function near(a,b) assert(math.abs(a-b)<0.001,tostring(a)..' differs from '..tostring(b)) end
 local function checkDrive(id,axis,target,speed)
     local i=tonumber(id:match('^Forklift(%d)$'))
     if not i or not speed or speed<=0 then return end
@@ -52,6 +54,15 @@ local function checkDrive(id,axis,target,speed)
 end
 local function move(id,axis,target,speed)
     checkDrive(id,axis,target,speed)
+    if id=='RocketCrane' and target==-4500 then
+        assert(not pad.withdraw,'duplicate withdrawal')
+        pad.withdraw=time
+        -- A slow tower must delay ignition without delaying the capsule handoff.
+        if cycles==2 then Sleep(90000) end
+    elseif id=='CapsuleCrane' and target==0 then
+        assert(shown.CraneCapsule and not shown.CapsuleRocket)
+        pad.approach=time
+    end
     if id=='FireTruckRotator' and speed>0 then
         truckClear()
         if target==-3000 then rounds=rounds+1 end
@@ -78,9 +89,24 @@ WTurn=function(id,axis,target,speed)
     local v=vec(turns,id)
     Sleep(1000*math.abs(target-v[axis])/speed)
     v[axis]=target
+    if id=='CraneHead' and pad.withdraw and not pad.clear then pad.clear=time end
 end
 WaitForTurn=noop
-Turn=function(id,axis,target) vec(turns,id)[axis]=target end
+Turn=function(id,axis,target,speed)
+    local v=vec(turns,id)
+    if speed and speed>0 then turnEnds[id]=time+math.abs(target-v[axis])/speed end
+    if id=='FuelCrane1' and target==0 then
+        assert(shown.MainStageRocket and not shown.CraneRocket,'fuel before seating')
+        assert(vec(turns,'CraneHeadClaw1')[y_axis]>0 and turnEnds.CraneHeadClaw1<=time,'claw still closed')
+        pad.connect=time
+    end
+    v[axis]=target
+end
+WaitForTurnT=function(group)
+    local untilTime=time
+    for _,id in pairs(group) do untilTime=math.max(untilTime,turnEnds[id] or time) end
+    if untilTime>time then Sleep(1000*(untilTime-time)) end
+end
 local origins={-8101.55,-7985.33,-7985.33}
 local downOrigins={-8105,-7993,-7982}
 local function checkCargo(i)
@@ -96,6 +122,14 @@ local function checkCargo(i)
 end
 Show=function(id)
     shown[id]=true
+    if id=='CapsuleRocket' then
+        assert(not shown.CraneCapsule and vec(pos,'CapsuleCrane')[x_axis]==0)
+        near(time-pad.approach,30)
+        near(pad.approach,pad.connect)
+        near(pad.withdraw,pad.connect)
+        assert(vec(turns,'FuelCrane1')[z_axis]==0 and vec(turns,'FuelCrane2')[x_axis]==0)
+        pad.fitted=time
+    end
     local i=id:match('^ForkLiftCargoDown(%d)$') or id:match('^ForkLiftCargoUp(%d)$')
     if i then checkCargo(tonumber(i)) end
 end
@@ -107,13 +141,26 @@ StartThread=function(fn,...)
     jobs[#jobs+1]={at=time,co=coroutine.create(function() fn(unpack(args)) end)}
 end
 dofile('scripts/objective_spaceportscript.lua')
-initialSetup=function() cycles=cycles+1 end
-vtolLoop,traffic,foldFuelTowers,unfoldFuelTowers,openClaw,closeClaw=noop,noop,noop,noop,noop,noop
+local setup=initialSetup
+resetAll,SetRadiancePiece=noop,noop
+initialSetup=function()
+    cycles=cycles+1
+    pad={}
+    setup()
+    assert(vec(turns,'FuelCrane1')[z_axis]<0 and vec(turns,'FuelCrane2')[x_axis]>0)
+end
+vtolLoop,traffic=noop,noop
 spinUpTurbine,plattFormFireBloom,destroyUnitsNearby,plattformFireBloomCleanup=noop,noop,noop,noop
-cloudFallingDown,UnloadBooster,ShowRocket,HideRocket=noop,noop,noop,noop
+cloudFallingDown,UnloadBooster=noop,noop
 getRandomizedPlumageTable=function() return {} end
 randSign=function() return 1 end
 liftRocketShowStage=function()
+    assert(pad.fitted and time>=pad.fitted+10 and vec(pos,'CapsuleCrane')[x_axis]==-5000)
+    assert(pad.clear and pad.clear<=time and vec(pos,'RocketCrane')[z_axis]==-4500)
+    if cycles~=2 then assert(pad.clear<pad.fitted+10,'tower did not clear during fitting') end
+    for _,p in ipairs({'FuelCrane1','FuelCrane2','FuelCraneHead1','FuelCraneHead2'}) do
+        assert(turnEnds[p]<=time and turnEnds[p]>=pad.clear,'fuel disconnected early or still moving')
+    end
     assert(doorAt('GroundRearDoor',0) and doorAt('GroundFrontDoor',0),'ignition before closure')
     for i=1,3 do
         assert(shown['ForkLiftCargoDown'..i] and not shown['ForkLiftCargoUp'..i])

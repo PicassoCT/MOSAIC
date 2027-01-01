@@ -20,7 +20,7 @@ local function fixture(options)
         web[p]=true;state.shown[p]=true
     end
     for i=1,12 do pieces['Cord'..i]=300+i;groups.Cord[i]=300+i end
-    local env = setmetatable({unitID=7, script={}, Unitdefs={}, x_axis=1,y_axis=2,z_axis=3,
+    local env = setmetatable({unitID=7, script={}, UnitDefs={}, x_axis=1,y_axis=2,z_axis=3,
         CMD={MOVE=10}, GG={ParachutPassengers={[7]={id=8,x=10,y=500,z=20}}}}, {__index=_G})
     env._G=env
     local scale=options.scale or 1
@@ -67,7 +67,7 @@ local function fixture(options)
     env.include=function() end
     env.piece=function(name) return assert(pieces[name]) end
     env.getPieceTableByNameGroups=function() return groups end
-    env.getOperativeTypeTable=function() return {[42]=true} end
+    env.getOperativeTypeTable=function(defs) assert(defs and defs==env.UnitDefs);return {[42]=true} end
     env.waitTillComplete=function(id) assert(id==7) end
     env.Sleep=function(ms) return coroutine.yield(ms) end
     env.StartThread=function(fn,...)

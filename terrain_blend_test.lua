@@ -2,23 +2,46 @@ local function loadIn(path,env)
     return setfenv(assert(loadfile(path)),env)()
 end
 local config=dofile('luarules/configs/terrain_blend.lua')
-local selected,frame={},0
-local env=setmetatable({gadget={},UnitDefNames={decobuilding={id=5}},
-    VFS={Include=function(path) return dofile(path) end},
-    gadgetHandler={IsSyncedCode=function() return true end},
-    Spring={GetAllUnits=function() return {10,11} end,GetGameFrame=function() return frame end,
-        GetUnitDefID=function(id) return id==10 and 5 or 8 end,
-        GetUnitPieceList=function() return {'base1','Building1','base03'} end,
-        SetUnitRulesParam=function(id,key,value,access)
-            assert(id==10 and key=='terrain_blend_pieces' and access.inlos)
-            selected[#selected+1]=value
-        end,UnitScript={GetScriptEnv=function() return frame>20 and {dunes={3,2,3}} or {} end}},
-}, {__index=_G})
-loadIn('luarules/gadgets/gfx_terrain_blend.lua',env)
-env.gadget:Initialize()
-frame=15;env.gadget:GameFrame(frame);assert(#selected==0)
-frame=30;env.gadget:GameFrame(frame);assert(selected[1]=='3','hidden variants or buildings published')
-frame=45;env.gadget:GameFrame(frame);assert(#selected==1,'selection published repeatedly')
+-- Reproduce gadget file loading before unit_script.lua installs GetScriptEnv.
+local boot={gadget={},gadgetHandler={IsSyncedCode=function() return true end},Spring={UnitScript={}}}
+assert(loadIn('luarules/gadgets/gfx_terrain_blend.lua',boot)==false,
+    'renderer must not access the unit-script API during synced gadget loading')
+local newVisibility=dofile('scripts/lib_terrain_blend_visibility.lua')
+local selected,calls={}, {show=0,hide=0}
+local nativeShow=function(p,extra) calls.show=calls.show+1;return p,extra end
+local nativeHide=function(p,extra) calls.hide=calls.hide+1;return p,extra end
+local spring={GetUnitTeam=function() return 0 end,UnitScript={Show=nativeShow,Hide=nativeHide},
+    SetUnitRulesParam=function(id,key,value,access)
+        assert(id==10 and key=='terrain_blend_pieces' and access.inlos)
+        selected[#selected+1]=value
+    end}
+local pieces={base1=1,Building1=2,base03=3,Foyer006=4,Single1=5}
+local observe=newVisibility(10,config.units.decobuilding,pieces,spring)
+local f=assert(io.open('gamedata/unit_script_header.lua'));local header=f:read('*a');f:close()
+local function compileHeader(observer)
+    local env=setmetatable({unitID=10,unitDefID=5,UnitDefs={[5]={customParams={}}},
+        Spring=spring,terrainBlendVisibility=observer},{__index=_G})
+    env._G=env
+    -- These are the real local aliases used by both the map and its includes.
+    return setfenv(assert(loadstring(header..'\nreturn {show=Show,hide=Hide}')),env)()
+end
+local map=compileHeader(observe)
+assert(selected[1]=='')
+map.hide(1);map.hide(4);assert(#selected==1,'initial hidden pieces published repeatedly')
+local a,b=map.show(3,'preserved');assert(a==3 and b=='preserved')
+map.show(2);map.show(4);map.show(3)
+assert(selected[#selected]=='3,4','foyer dune omitted or hidden/building piece published')
+assert(#selected==3,'duplicate/foreign Show caused redundant publication')
+local included=compileHeader(observe)
+included.hide(4);included.show(5)
+assert(selected[#selected]=='3,5','included chunk lost shared visibility')
+assert(calls.show==5 and calls.hide==3,'native Show/Hide calls changed')
+local count=#selected
+local ordinary=compileHeader(nil)
+assert(ordinary.show==nativeShow and ordinary.hide==nativeHide,'ordinary units wrapped')
+ordinary.show(4);assert(#selected==count,'ordinary unit changed dune selection')
+assert(spring.UnitScript.Show==nativeShow and spring.UnitScript.Hide==nativeHide,
+    'shared engine functions were replaced')
 
 local create=dofile('luarules/gadgets/include/terrain_blend_atlas.lua')
 local allocations,copies,deletes=0,0,{}
@@ -51,7 +74,7 @@ local before=allocations
 cache=create(config,65536,65536,gl,spring,{})
 result,reason=cache.Update()
 assert(not result and reason and allocations==before,'oversized map allocated an unbounded atlas')
-print('PASS: selected dune only, delayed map setup, deduplication, bounded shared cache, reuse, unsupported-map fallback and cleanup')
+print('PASS: real header aliases, startup API order, foyer/single pieces, includes, ordinary units, deduplication, bounded shared cache, reuse, unsupported-map fallback and cleanup')
 
 local drawn,updates,textureDeletes,shaderDeletes=0,0,0,0
 local cloaked,fullView,visibleIDs=false,false,{10,11,12,13,14,15,16}

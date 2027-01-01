@@ -10,5 +10,13 @@ return function(env)
         'getCityRuinCandidateTypeTable','getCityHouseSpawnTypeTable'}) do
         env[name] = policy[name]
     end
+    -- Supplemental countryside uses its real planner in adapter fixtures too.
+    local originalInclude=env.VFS.Include
+    env.VFS.Include=function(path,...)
+        if path=='luarules/configs/city_rural_outskirts.lua'
+            or path=='luarules/gadgets/include/city_rural_outskirts.lua' then return dofile(path) end
+        return originalInclude(path,...)
+    end
+    env.getObjectiveTypes=env.getObjectiveTypes or function() return {} end
     return env
 end

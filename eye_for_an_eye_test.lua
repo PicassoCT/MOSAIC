@@ -184,7 +184,17 @@ test('real warhead defusal callback completes doctrine before destroying the mou
  e.GG.Bank={TransferToTeam=function(_,amount,team,id) eq(amount,50);eq(team,2);eq(id,32) end}
  setfenv(assert(loadfile('scripts/warheadpayloadscript.lua')),e)()
  e.displayProgressBar=function() end
- e.defuseStatesMachine.defuse_in_progress('defuse_in_progress',0,{defuseTimeMs=100,soundStart=true})
+ e.GG.RaidersActive,e.GG.CloseCombatInvolved,e.GG.InterrogationTable={},{},{}
+ e.Spring.GetUnitIsStunned=function()return false end
+ e.Spring.GetAllyTeamList=function()return {} end
+ local exposure=dofile('luarules/gadgets/include/raid_exposure.lua')(e.Spring,e.GG,true)
+ e.GG.WarheadDefusal=dofile('luarules/gadgets/include/warhead_defusal.lua')(
+    e.Spring,e.GG,exposure,e.getDefusalCapableTypeTable(),{InWater=function()return false end},function()return false end)
+ local pack={soundStart=true}
+ e.updateDefusal(pack)
+ assert(e.GG.DefusersActive[32])
+ e.updateDefusal(pack)
+ assert(not e.GG.DefusersActive[32])
  eq(w.units[10].dead,true);eq(w.rules.standoff_announcement,2);eq(#e.GG.EyeForAnEyeState.strikes,2)
  eq(w.rules.standoff_active,0)
 end)

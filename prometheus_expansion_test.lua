@@ -10,7 +10,7 @@ local function ground(x,z)
     local isolated=c>=30 and c<=42 and r>=35 and r<=39
     return left or right or bridges or isolated
 end
-local e=setmetatable({Game={mapSizeX=48*64,mapSizeZ=40*64},UnitDefNames={ground_truck_mg={id=7}}},{__index=_G})
+local e=setmetatable({VFS={Include=dofile},Game={mapSizeX=48*64,mapSizeZ=40*64},UnitDefNames={ground_truck_mg={id=7}}},{__index=_G})
 e.Spring={
     GetGroundHeight=function(x,z) return ground(x,z) and 10 or -10 end,
     TestMoveOrder=function(id,x,y,z,dx,dy,dz,terrain,objects,center)

@@ -48,12 +48,16 @@ drawFrame=drawFrame+1
 local lights,flames=s:Collect()
 assert(#lights==1 and #flames==1 and lights[1].x==105,'wreck emitter did not follow view transform')
 assert(not lights[1].nightOnly and flames[1].emission[1]>1)
+s:SetBurns({[7]=frame+20})
+lights,flames=s:Collect()
+assert(#lights==1 and #flames==1 and flames[1].wreckID==nil and not flames[1].burnRadius,'burn duplicated wreck fire')
 dead=true;drawFrame=drawFrame+1;assert(#s:Collect()==0,'dead wreck retained fire')
 dead=false;s:UnitDestroyed(7)
 
 s:SetBurns({[44]=frame+20})
 lights,flames=s:Collect()
-assert(#lights==1 and lights[1].x==105 and not lights[1].nightOnly and #flames==0)
+assert(#lights==1 and lights[1].x==105 and not lights[1].nightOnly and #flames==1)
+assert(flames[1].unitID==44 and flames[1].burnRadius>0 and flames[1].emission[1]>1)
 visible=false;drawFrame=drawFrame+1;assert(#s:Collect()==0)
 visible=true;s:UnitDestroyed(44);drawFrame=drawFrame+1;assert(#s:Collect()==0)
 s:SetBurns({[44]=frame+20});s:UnitCreated(44,999);assert(#s:Collect()==0)
@@ -78,6 +82,20 @@ for _,f in ipairs(flames)do if f.mode=='ground_fire' then stream=f end end
 assert(stream and stream.strands==3 and stream.length<100 and stream.width>=14 and stream.width<20)
 assert(stream.terrainGuard and stream.colorStart[1]>stream.colorStart[3],'missing terrain clearance or warm fuel colour')
 local terrain=s.fires[1].streamTerrain
+local near=Spring.GetCameraPosition
+for _,zoom in ipairs({1000,2500}) do
+    Spring.GetCameraPosition=function() return 200,zoom,200 end
+    drawFrame=drawFrame+1
+    local lights,flames,_,_,first=s:Collect()
+    local core=flames[first]
+    assert(#lights==1 and core.fuelRadius==50)
+    if zoom==1000 then
+        assert(core.detail>0 and core.detail<1 and #flames==2)
+    else
+        assert(core.detail==0 and #flames==1,'far fire retained detailed streams')
+    end
+end
+Spring.GetCameraPosition=near
 s:SetFire(1,200,0,200,30,480,2)
 assert(s.fires[1].streamTerrain==terrain,'unchanged fire rebuilt its terrain envelope')
 visible=false;drawFrame=drawFrame+1;assert(#s:Collect()==0,'fire leaked across LOS loss')

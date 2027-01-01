@@ -119,3 +119,12 @@ widget:DrawScreen()
 assert(texts[#texts]:find('Figure entered water to swim',1,true),'swimming report missing from scanner')
 tick(600);pause();expect(980)
 print('PASS swimming scanner label and fixed incident location')
+
+radio('close_combat',990,610);tick(615);pause();expect(990)
+widget:DrawScreen()
+assert(texts[#texts]:find('Close combat',1,true),'melee missing from scanner')
+print('PASS close combat scanner label and incident navigation')
+
+radio('defusal',995,620);tick(625);pause();expect(995)
+widget:DrawScreen()
+assert(texts[#texts]:find('Warhead defusal attempted',1,true))

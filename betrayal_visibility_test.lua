@@ -20,12 +20,14 @@ assert(GG.RevealedLocations[1].revealedUnits[11].teamID==2 and GG.RevealedLocati
 gadget:GameFrame(102);assert(type(GG.RevealedLocations)=='table' and #GG.RevealedLocations==0)
 
 -- Actual widget: bounded ground marks, no trails on water/rooftops or while stationary.
-widget={};UnitDefNames={operativeasset={id=1}}
+widget={};UnitDefNames={operativeasset={id=1},deaddropicon={id=3}}
+local expiry,heights={},{}
 local frame,x,y,z=0,100,0,100
 local running,hp,ground,execution=true,300,0,nil
 local draws,labels=0,{}
 Spring={GetAllUnits=function() return {1} end,GetUnitDefID=function() return 1 end,
     GetUnitRulesParam=function(id,k)
+        if k=='betrayal_drop_expires' then return expiry[id] end
         if k=='betrayal_runner' then return running and 1 or 0 end
         if k=='betrayal_execution_frame' then return execution end
     end,
@@ -37,7 +39,7 @@ local depthWrites=false
 gl={DepthTest=function() end,DepthMask=function(on) depthWrites=on end,PolygonOffset=function() end,
     Texture=function() end,Color=function() end,
     DrawGroundQuad=function() draws=draws+1 end,
-    Text=function(text) labels[#labels+1]=text end}
+    Text=function(text,sx,sy) heights[#heights+1]=sy;labels[#labels+1]=text end}
 dofile('luaui/widgets_mosaic/gui_betrayal_runners.lua');widget:Initialize()
 widget:DrawScreen();assert(#labels==0,'new tracker drew an uninitialized marker')
 widget:UnitCreated(2,1);widget:DrawScreen()
@@ -61,3 +63,21 @@ assert(labels[1]=='TERMINATION: 3s - CTRL+D TO CANCEL','execution countdown is m
 execution=nil;frame=frame+6;widget:GameFrame(frame);labels={};widget:DrawScreen()
 assert(#labels==0,'absent execution parameter left a countdown')
 print('PASS betrayal presentation: draw before refresh, creation/LOS reentry, countdown, graph expiry, holes, dead contacts, bounded blood, terrain and lifetime')
+
+widget:UnitDestroyed(4)
+widget:UnitCreated(5,3)
+frame=1200;expiry[5]=frame+5400
+local function draw(f)
+    frame=f;heights={};labels={};widget:GameFrame(f);widget:DrawScreen()
+    return labels[1]
+end
+assert(draw(1200)=='DEAD DROP  3:00')
+assert(draw(1230)=='DEAD DROP  2:59')
+assert(draw(1230)=='DEAD DROP  2:59','pause consumed time')
+expiry[6]=frame+5400
+widget:UnitEnteredLos(6,0,0,3);draw(1230)
+assert(#labels==2 and labels[1]~=labels[2] and math.abs(heights[1]-heights[2])>=17)
+widget:UnitDestroyed(6)
+assert(draw(6599)=='DEAD DROP  0:01')
+assert(not draw(6600),'expired label')
+print('PASS: public countdown, late LOS, pause and simultaneous labels')

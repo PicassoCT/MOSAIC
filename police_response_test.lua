@@ -114,6 +114,15 @@ print('PASS bomber charge incident: immediate scanner report and police exposure
 
 local exposure=GG.PoliceExposureUntil[2]
 local pursuit=GG.PoliceInPursuit[2]
+frame=5613
+GG.ReportDefusal(2)
+assert(radio.police_scanner_kind=='defusal' and radio.police_scanner_frame==5613)
+assert(radio.police_scanner_x==pos[2][1])
+frame=5615
+GG.ReportCloseCombat(300,5,400)
+assert(radio.police_scanner_kind=='close_combat' and radio.police_scanner_frame==5615)
+assert(radio.police_scanner_x==300 and radio.police_scanner_y==5 and radio.police_scanner_z==400)
+assert(GG.PoliceExposureUntil[2]==exposure and GG.PoliceInPursuit[2]==pursuit)
 frame=5620
 assert(GG.ReportSwimming(2))
 assert(radio.police_scanner_kind=='swimming' and radio.police_scanner_frame==5620)

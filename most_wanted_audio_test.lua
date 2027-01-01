@@ -1,6 +1,7 @@
 -- Whole announcements from different blimps must never interleave.
 GG={InstanceCulture='asian'};Game={gameSpeed=30}
 UnitDefNames=setmetatable({}, {__index=function() return {id=1} end});UnitDefs={{id=1,buildOptions={}}}
+Spring={}
 dofile('scripts/lib_mosaic.lua')
 local base='sounds/civilian/mostwanted/'
 local durations=dofile(base..'durations.lua')

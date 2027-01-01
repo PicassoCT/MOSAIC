@@ -15,6 +15,7 @@ local function world(transpose,side)
     local function height(x,z)
         w.reads=w.reads+1
         if transpose then x,z=z,x end
+        if w.narrow and x>=960 and x<1088 and (z<480 or z>=672) then return -20 end
         if not w.flat and x>=960 and x<1088 and not (z>=384 and z<768 or z>=1280 and z<1664) then return -20 end
         return 10
     end
@@ -73,13 +74,17 @@ for _,transpose in ipairs({false,true}) do
         assert(gate.slot.facing==(transpose and 1 or 0),'gate lane must cross the partition')
     end
     assert(w.orders[1].site.facing==(transpose and 1 or 0),'builder lost the gate facing')
-    assert(#w.orders==1 and w.orders[1].name=='checkpoint')
+    assert(#w.orders==1 and w.orders[1].name=='brehmerwall')
     for i=1,5 do w.tick()end
-    assert(#w.orders==1,'pending checkpoint was submitted twice')
+    assert(#w.orders==1,'pending wall was submitted twice')
     local incomplete=w.finish();incomplete.ready=false;w.tick()
     assert(#w.orders==1,'wall or second checkpoint started before construction completed')
-    incomplete.ready=true;w.tick();assert(w.orders[2].name=='checkpoint')
-    w.finish();w.tick();assert(w.orders[3].name=='brehmerwall')
+    incomplete.ready=true;w.tick();assert(w.orders[2].name=='brehmerwall')
+    w.finish();w.tick()
+    assert(w.orders[3].name=='brehmerwall','wide approach still needs a third wall')
+    w.finish();w.tick()
+    assert(w.orders[4].name=='checkpoint','guard the first narrowed opening')
+    assert(w.orders[4].site.facing==(transpose and 1 or 0))
     for _,segment in ipairs(plan.walls) do
         assert(segment.facing==(transpose and 1 or 0),'wall long side must span the crossing')
         for _,gate in ipairs(plan.gates) do
@@ -117,13 +122,10 @@ w.context.emergency=true
 for i=1,20 do w.tick()end
 assert(#w.orders==0,'home under attack')
 w.context.emergency=false
-w.tick();assert(#w.orders==1 and w.orders[1].name=='checkpoint')
+w.tick();assert(#w.orders==1 and w.orders[1].name=='spycam')
 w.finish()
-for i=1,20 do w.tick()end
-assert(#w.orders==2 and w.orders[2].name=='spycam')
-w.finish()
-for i=1,20 do w.tick()end
-assert(#w.orders==2,'do not carpet the same district')
+for i=1,40 do w.tick()end
+assert(#w.orders==1,'do not carpet the same district')
 for _,transpose in ipairs({false,true}) do
     local v=world(transpose)
     v.context.houses={}
@@ -131,7 +133,7 @@ for _,transpose in ipairs({false,true}) do
     crossing.width=160;crossing.facing=transpose and 1 or 0
     v.terrain.crossings={crossing}
     v.context.targets={{kind='production',pos=v.pos(320,400)}}
-    v.deck=true
+    v.deck=true;v.narrow=true
     v.tick()
     local o=assert(v.orders[1])
     local expected=v.pos(960,576)
@@ -152,11 +154,16 @@ end
 for _,reason in ipairs({'disconnected','impassable','blocked','danger'}) do
     local v=world()
     v.context.houses={};v.terrain.crossings={{x=1024,z=576,width=128,facing=0}}
-    v[reason]=reason=='danger' and 3 or true
+    v.narrow=true;v[reason]=reason=='danger' and 3 or true
     v.tick();assert(#v.orders==0,reason)
 end
--- Local checkpoints use the public road bearing, independent of which
--- side of the house it lies on. A perpendicular road would lead into a wall.
+-- A coarse terrain entrance may actually be an open plain.
+do
+    local v=world();v.flat=true;v.context.houses={}
+    v.terrain.crossings={{x=1024,z=576,width=128,facing=0}}
+    v.tick();assert(#v.orders==0,'unconfirmed terrain crossing')
+end
+-- Street bearings alone do not justify checkpoints.
 for _,case in ipairs({{'640,800;1280,800',0},{'960,544;960,1184',1},
         {'1280,800;640,800',0},{'960,1184;960,544',1}}) do
     local v=world()
@@ -165,21 +172,12 @@ for _,case in ipairs({{'640,800;1280,800',0},{'960,544;960,1184',1},
     v.roadData={city_roads_revision=1,city_roads_chunks=1,
         city_roads_chunk_1='1|map\n61|62|32|'..case[1]}
     v.tick()
-    local o=assert(v.orders[1],'no street checkpoint')
-    assert(o.name=='checkpoint' and o.site.facing==case[2],'lane runs across the street')
-    assert(case[2]==0 and o.site.pos.z==800 or case[2]==1 and o.site.pos.x==960,'missed road centre')
-    local blocked=world()
-    blocked.context.houses={}
-    blocked.context.targets=v.context.targets
-    blocked.roadData=v.roadData
-    blocked.impassable=true
-    blocked.tick()
-    assert(#blocked.orders==0,'no checkpoint without a passable approach')
+    assert(#v.orders==1 and v.orders[1].name=='spycam','ordinary roads only get cameras')
 end
 w=world();w.noAnchors=true
 local rivers=assert(w.findPlan(),'passable buildings should still permit water-anchored crossings')
-assert(#rivers.geometry.houses==0 and #rivers.gates==2 and w.orders[1].name=='checkpoint')
-w=world();w.context.metal=2050;assert(w.findPlan());assert(#w.orders==0,'essential economic reserves were consumed')
+assert(#rivers.geometry.houses==0 and #rivers.gates==2 and w.orders[1].name=='brehmerwall')
+w=world();w.context.metal=2049;assert(w.findPlan());assert(#w.orders==0,'essential economic reserves were consumed')
 w.context.metal=10000;w.tick();assert(#w.orders==1)
 w=world();w.context.servers=1;for i=1,50 do w.tick()end
 assert(#w.orders==0 and not w.manager.GetPlan(),'containment must wait for income')
@@ -198,4 +196,4 @@ for attempt=1,3 do
     w.context.pending[slot]=nil;w.context.frame=w.context.frame+1900;w.tick()
 end
 assert(#w.orders==3 and w.manager.status=='replanning: site attempts exhausted')
-print('PASS containment: two orientations, bounded survey, open passages, checkpoints first, guards, economy, fog-safe inputs and bounded retries')
+print('PASS containment: two orientations, bounded survey, open passages, walls before checkpoints, guards, economy, fog-safe inputs and bounded retries')

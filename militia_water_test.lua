@@ -12,7 +12,7 @@ local lib=source('scripts/lib_mosaic.lua')
 local function scenario(wet)
     local f,depth,carrier,cloaked,body,report=0,wet and 30 or -5,nil,true,false,0
     local hp,params={[1]=500,[2]=500},{}
-    local env={unitID=1,unitDefID=5,UnitDefs={[5]={name='civilianagent'}},
+    local env={VFS={Include=dofile},unitID=1,unitDefID=5,UnitDefs={[5]={name='civilianagent'}},
         CMD={FIRE_STATE=45},COB={WANT_CLOAK=1,CLOAKED=2},GG={DisguiseCivilianFor={},DiedPeacefully={}},
         Sleep=function()coroutine.yield()end,Show=function()end,waitTillComplete=function()end,
         randT=function()return 'civilian' end,randSign=function()return 1 end,

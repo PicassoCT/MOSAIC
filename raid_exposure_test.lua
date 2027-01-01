@@ -48,6 +48,11 @@ for _,path in ipairs({'scripts/operativeassetscript.lua','scripts/operativePropa
  env.setWantCloak(true);assert(wanted==0,'script requested cloak while raiding')
  assert(env.transitionToCloaked()=='decloaked' and not spawned,'script created a new disguise while raiding')
  shared.RaidersActive[20]=nil
+ shared.DefusersActive={[20]=true}
+ env.setWantCloak(true)
+ assert(wanted==0 and env.OperativesDiscovered(),'defusal permits disguise')
+ assert(env.transitionToCloaked()=='decloaked' and not spawned)
+ shared.DefusersActive[20]=nil
  assert(not env.OperativesDiscovered(),'raid permanently discovered operative')
  env.setWantCloak(true);assert(wanted==1,'cloak request still blocked after raid')
  env.transitionToCloaked();assert(spawned,'normal disguise did not return after raid')

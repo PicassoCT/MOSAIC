@@ -1,4 +1,5 @@
 local function loadIn(path,env)
+    env.VFS={Include=dofile}
     setmetatable(env,{__index=_G})
     return setfenv(assert(loadfile(path)),env)()
 end
@@ -56,7 +57,8 @@ for _,path in ipairs({'scripts/operativeInvestigatorScript.lua','scripts/operati
   setSpeedEnv=function()end,setSpeedEnvCached=function()end,restoreCollide=function()end,
   doesUnitExistAlive=function()return false end}
  spring.UnitScript={SetUnitValue=env.SetUnitValue}
- setmetatable(env,{__index=_G})
+ env.VFS={Include=dofile}
+    setmetatable(env,{__index=_G})
  local library=assert(io.open('scripts/lib_mosaic.lua'))
  local guard=assert(library:read('*a'):match('(function ownsCivilianDisguise%b().-\n            end)'))
  library:close()
@@ -113,7 +115,8 @@ for _,def in ipairs(defs) do if def.name=='OPERATIVE_SWIM' then water=def elseif
 assert(land.maxWaterDepth==5 and water.maxWaterDepth>10000)
 assert(math.abs(1/water.depthModParams.constantCoeff-.3)<1e-8 and water.depthModParams.linearCoeff==0)
 local f=assert(io.open('scripts/lib_UnitScript.lua'));local source=f:read('*a');f:close()
-local env={Spring=spring};setmetatable(env,{__index=_G})
+local env={Spring=spring};env.VFS={Include=dofile}
+    setmetatable(env,{__index=_G})
 setfenv(assert(loadstring(source:match('(function isUnitFlying%([^\n]*\n.-\nend)'))),env)()
 pos[2]=0;ground=-500;assert(env.isUnitFlying(1)==false,'sea surface mistaken for flight')
 pos[2]=100;assert(env.isUnitFlying(1)==true)

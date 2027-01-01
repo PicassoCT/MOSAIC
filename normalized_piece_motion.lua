@@ -157,7 +157,7 @@ for _,scale in ipairs({1,0.0254}) do
     local depth=-20
     local swimRules={}
     local env=setmetatable({
-        translationScale=scale, x_axis=1,y_axis=2,z_axis=3,unitID=1,center=11,
+        VFS={Include=dofile}, translationScale=scale, x_axis=1,y_axis=2,z_axis=3,unitID=1,center=11,
         Spring={GetUnitPieceMap=function()return {center=11}end,
             GetUnitPosition=function()return 0,0,0 end,GetUnitTransporter=noop,
             GetUnitVelocity=function()return 0,0,0 end,GetGameFrame=function()return 0 end,

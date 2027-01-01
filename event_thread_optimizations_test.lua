@@ -111,6 +111,7 @@ end
 
 for _,path in ipairs({'scripts/civilianscript.lua','scripts/civilianagentscript.lua'}) do
     local r=runtime(); local e=r.unit(1); local animations, behaviours={},{}
+    e.GG={} -- The engine provides GG. This case has no refugee guard.
     e.setCivilianUnitInternalStateMode=function() end
     e.GameConfig={civilians={activityStates={started=1}}}
     e.x_axis, e.y_axis, e.z_axis = 1, 2, 3

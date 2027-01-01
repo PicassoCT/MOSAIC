@@ -75,47 +75,111 @@ assert(not units[first].target and #calls==0,'designated exit must stay safe')
 assert(units[first].flags==74 and units[first].moveState==0 and units[first].fireState==0)
 units[1].z,units[2].z=1390,1390
 tick(193);assert(#calls==0,"warn only once the patrol is in place");tick(195);assert(#calls==1 and not units[first].target)
-tick(255);assert(#calls==2 and not units[first].target)
-tick(314);assert(not units[first].target)
-tick(315);assert(units[first].target==1 and api.CanEngage(1) and not api.CanEngage(3))
+tick(315);assert(#calls==2 and not units[first].target)
+tick(434);assert(not units[first].target)
+tick(435);assert(units[first].target==1 and api.CanEngage(1) and not api.CanEngage(3))
 assert(table.concat(calls,",")=="closed,final,fire")
-units[1].vx=1;assert(not api.CanEngage(1));tick(330)
+units[1].vx=1;assert(not api.CanEngage(1));tick(450)
 assert(units[first].target==2 and api.TurningBack(1),'turning back cancels fire')
-protected[2]=true;tick(345);assert(not units[first].target and not api.CanEngage(2))
-protected[2]=nil;units[1].cloaked=true;units[2].visible=false;tick(360);tick(500)
+protected[2]=true;tick(465);assert(not units[first].target and not api.CanEngage(2))
+protected[2]=nil;units[1].cloaked=true;units[2].visible=false;tick(480);tick(620)
 assert(not units[first].target,'hidden traffic must not be targeted')
-units[1].cloaked=false;units[1].x=2000;units[2].visible=true;units[2].team=1;tick(510)
+units[1].cloaked=false;units[1].x=2000;units[2].visible=true;units[2].team=1;tick(630)
 assert(not units[first].target,'captured or distant refugee still targeted')
-civilian(8,160,1480);api.RegisterWalker(8);tick(520);tick(525);tick(660)
+civilian(8,160,1480);api.RegisterWalker(8);tick(640);tick(645);tick(900)
 assert(units[first].target==8,'walker ignoring the warning was not challenged')
-units[first].dead=true;api.UnitDestroyed(first);assert(not api.IsBorderGuarded());tick(675)
+units[first].dead=true;api.UnitDestroyed(first);assert(not api.IsBorderGuarded());tick(915)
 local replacement=created[2]
 assert(replacement and not units[replacement].target,'replacement must issue a new warning')
-tick(810);assert(units[replacement].target==8)
-units[8].z=1000;tick(825);assert(not units[replacement].target,'return to exit must cancel target')
-civilian(5,160,1390);api.RegisterWalker(5);tick(835);tick(840)
+tick(1170);assert(units[replacement].target==8)
+units[8].z=1000;tick(1185);assert(not units[replacement].target,'return to exit must cancel target')
+civilian(5,160,1390);api.RegisterWalker(5);tick(1195);tick(1200)
 assert(units[5].move[1]>256 and api.TurningBack(5),'no cityward order')
-units[5].x=420;tick(855);assert(not api.TurningBack(5))
-civilian(4,3850,1500);api.Register(4,2);tick(870);tick(1005)
+units[5].x=420;tick(1215);assert(not api.TurningBack(5))
+civilian(4,3850,1500);api.Register(4,2);tick(1230);tick(1485)
 local second=created[3];assert(second and units[second].target==4)
-units[second].team=1;tick(1020)
+units[second].team=1;tick(1500)
 assert(not units[second].dead and units[second].flags==64 and #created==4)
-api.UnitDestroyed(4);units[4].dead=true;tick(1035);assert(units[created[4]].dead)
+api.UnitDestroyed(4);units[4].dead=true;tick(1515);assert(units[created[4]].dead)
 for i,p in ipairs({{40,40},{40,3960},{3960,40},{3960,3960}}) do
     civilian(i+10,p[1],p[2]);api.RegisterWalker(i+10)
 end
 civilian(15,50,50);disguise[15]=true;api.RegisterWalker(15)
 civilian(16,50,50);units[16].carrier=15;api.RegisterWalker(16)
 civilian(17,50,50);api.Register(17,1)
-tick(1050)
+tick(1530)
 for i=11,14 do assert(units[i].dead,'corner escape failed') end
 assert(not units[15].dead and not units[16].dead and not units[17].dead,'disguise, passenger or truck erased')
-api.Step(true,1,1100);assert(units[replacement].dead and not units[replacement].target)
+api.Step(true,1,1580);assert(units[replacement].dead and not units[replacement].target)
 local count=#created
-blocked=true;tick(1110);assert(#created==count)
-blocked=false;tick(1125);assert(#created==count+1 and not units[created[#created]].target)
+blocked=true;tick(1590);assert(#created==count)
+blocked=false;tick(1605);assert(#created==count+1 and not units[created[#created]].target)
 api.StandDown()
 print('PASS: exits, staged warnings, retreat, closed edges, protected traffic, replacement and corner escapes')
+
+-- Real half-second controller cadence. Frame zero and the IDs choose the
+-- deterministic one-in-five outcome without replacing the random stream.
+do
+    local function stage(startID)
+        units,created,calls,nextID={},{},{},100
+        local first=startID or 3
+        Spring.GetUnitDefID=function() return 2 end
+        Spring.TestMoveOrder=function() return true end
+        Spring.GetUnitCurrentCommand=function(id) return CMD.MOVE,0,1,100,10,1600 end
+        api=controller.New(Spring,{mapSizeX=4000,mapSizeZ=4000,gameSpeed=30},
+            {[1]={maxWeaponRange=650}},{ground_tank_day={id=1}},CMD,
+            function(index) return exits[index][1],exits[index][2] end,
+            function(id) return protected[id] end,
+            function(guard,id,line,clip) calls[#calls+1]=clip end,
+            function(id) return disguise[id] end,
+            function(id,running) units[id].running=running end)
+        for id=first,first+4 do civilian(id,160+id-first,1400+id*4);api.RegisterWalker(id) end
+        tick(0)
+        return created[1]
+    end
+    local function run()
+        local guard=stage()
+        for id=3,7 do assert(api.ControlsMovement(id) and not units[id].move) end
+        tick(120);tick(210)
+        assert(units[3].running and units[3].move[1]<48 and not units[guard].target)
+        for id=4,7 do assert(not units[id].move and not api.CanEngage(id)) end
+        units[3].x=116;tick(240)
+        assert(table.concat(calls,",")=="closed,final,fire")
+        assert(units[guard].target==3 and api.CanEngage(3,guard) and not api.CanEngage(3,guard+1))
+        return guard
+    end
+    stage(4);assert(not api.ControlsMovement(4),'failed roll staged anyway')
+    local guard=run()
+    api.GuardHit(3,999);tick(255);assert(not units[4].move)
+    api.GuardHit(3,guard);api.UnitDestroyed(3);units[3].dead=true
+    tick(270)
+    for id=4,7 do
+        assert(units[id].move[1]>256 and api.TurningBack(id) and not api.CanEngage(id))
+        units[id].x=380
+    end
+    assert(not units[guard].target)
+    tick(510);assert(api.ControlsMovement(4))
+    tick(735);assert(not api.ControlsMovement(4))
+    guard=run()
+    units[3].x=35;assert(not api.CanEngage(3,guard));tick(255)
+    assert(units[3].dead and not units[guard].target)
+    for id=4,7 do assert(units[id].move[1]<48 and units[id].running) end
+    units[4].x=32;units[5].x=110;tick(285)
+    assert(units[4].dead and units[guard].target==5 and api.CanEngage(5,guard))
+    assert(not api.CanEngage(6,guard))
+    api.GuardHit(5,guard);tick(300)
+    assert(units[6].move[1]>256 and not units[6].running and not units[7].dead)
+    guard=run()
+    protected[3]=true;tick(255);protected[3]=nil
+    assert(not units[3].dead and not units[guard].target and not api.ControlsMovement(4))
+    assert(units[4].move[1]==100 and not units[4].running,'safe exit provoked rush')
+    guard=run()
+    units[3].vx=1;tick(255)
+    assert(not units[guard].target and not api.ControlsMovement(4))
+    guard=run();api.StandDown()
+    assert(not units[3].running and not api.ControlsMovement(3) and not api.ControlsMovement(4))
+    print("PASS: solo attempt, real guard hit, retreat, safe passage, breach, rush, second hit, cleanup")
+end
 
 -- Exercise the existing civilian evacuation callback with an already-converted
 -- refugee; peacetime trauma still uses this callback but must not register.

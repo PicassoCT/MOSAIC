@@ -23,7 +23,12 @@ for _,team in ipairs({2,3})do
     teams[30]=team;hit()
     assert(starts==0 and next(e.filterUnitDamageEvents)==nil,'friendly hosts must neither raid nor consume cooldown')
 end
-teams[30]=1;hit()
+teams[30]=1
+e.GG.CloseCombatInvolved={[20]=40}
+hit()
+assert(starts==0 and next(e.filterUnitDamageEvents)==nil,'a delayed hit cannot start a raid during melee')
+e.GG.CloseCombatInvolved={}
+hit()
 assert(starts==1 and checked[1]==30 and checked[2]==20,'raid must check the actual attacker and occupant')
 frame=1;hit();assert(starts==1,'repeated impact must be filtered')
 frame=3000;hit();assert(starts==2,'expired cooldown must permit another attempt')

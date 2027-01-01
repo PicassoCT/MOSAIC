@@ -60,7 +60,8 @@ local function make()
  getUnitPositionV=function(id)local u=units[id];return {x=u.x,y=20,z=u.z}end,
  makeTable=function(value,x,z)local t={};for i=1,x do t[i]={};for j=1,z do t[i][j]=value end end;return t end,
  setHouseStreetNameTooltip=function(id)
-  assert(shared.CityAddressService or (shared.CityGenerationState and shared.CityGenerationState.running),
+  assert(shared.CityAddressService or (shared.CityGenerationState and shared.CityGenerationState.running)
+      or units[id].rules.city_rural_plot==1,
       'reconciliation called address service before it initialized')
   if failTooltip then failTooltip=false;error('injected post-spawn callback failure')end
  end,
@@ -100,6 +101,7 @@ actions.cityreload('', '')
 assert(shared.CityGenerationState.cursor==cursor and shared.CityGenerationState.steps==steps,'retry reset traversal progress')
 for i=21,30 do frame=i;city.gadget:GameFrame(frame)end
 assert(shared.CitySpawnComplete and shared.CityGenerationState.consumed==4,'retry reset or exceeded remaining quota')
+assert(rules.mosaic_city_rural_plots==4,'procedural city did not receive four supplemental farmhouses')
 local completed=creates
 for i=1,3 do actions.cityreload('', '')end
 assert(creates==completed and shared.CitySpawnComplete)
@@ -139,11 +141,25 @@ shared.CityAddressService={}
 assert(city.registerManuallyPlacedHouses(1)==0,'fixture must exercise already-adopted houses')
 local existing=creates;frame=1;city.gadget:GameFrame(frame)
 assert(shared.CitySpawnComplete and rules.mosaic_city_spawn_complete==1,'adopted map houses blocked traffic/parade readiness')
-assert(creates==existing,'map-authored completion generated extra houses')
+assert(creates==existing+4 and rules.mosaic_city_rural_plots==4,
+    'map-authored completion must add exactly four supplemental farmhouses')
+local farms={}
+for id,u in pairs(units) do if u.rules.city_rural_plot==1 then farms[#farms+1]=u end end
+assert(#farms==4)
+for _,farm in ipairs(farms) do
+ local mirror=false
+ for _,other in ipairs(farms) do
+  if farm.x+other.x==4096 and farm.z+other.z==4096 then mirror=true end
+ end
+ assert(mirror,'production adapter offset a mirrored farmhouse')
+end
+local withFarms=creates
+actions.cityreload('','');city.gadget:GameFrame(2)
+assert(creates==withFarms,'reload added the countryside a second time')
 -- Still wait if the map has not placed any houses yet; finish once they arrive.
 units={};rules={};shared={};frame=0;city=make();city.gadget:Initialize()
 shared.CityAddressService={};frame=1;city.gadget:GameFrame(frame)
 assert(not shared.CitySpawnComplete,'empty authored map declared ready')
 add(562,562);frame=2;city.gadget:GameFrame(frame)
 assert(shared.CitySpawnComplete,'late map house did not release readiness gate')
-print('PASS: map-authored readiness accepts adopted houses, waits for empty maps, and releases traffic/parade startup without extra spawns')
+print('PASS: procedural and authored maps add four mirrored rural plots outside the main budget; reload keeps them, and empty maps wait for their city')

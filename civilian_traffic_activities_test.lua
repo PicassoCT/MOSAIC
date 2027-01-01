@@ -21,6 +21,7 @@ local function world()
         GetUnitIsDead=function(id) return not w.units[id] end,
         GetUnitTeam=function(id) return w.units[id] and w.units[id].team end,
         GetUnitDefID=function(id) return w.units[id] and w.units[id].def end,
+        GetUnitIsTransporting=function(id) return w.units[id].cargo end,
         GetUnitTransporter=function(id) return w.units[id] and w.units[id].transporter end,
         GetUnitPosition=function(id) local u=w.units[id];if u then return u.x,0,u.z end end,
         GetUnitRadius=function() return 32 end,
@@ -31,9 +32,10 @@ local function world()
         GetGroundHeight=function() return 0 end,TestMoveOrder=function() return true end,
         GetUnitCurrentCommand=function(id) return w.units[id].command end,
         GetUnitVelocity=function(id) return w.units[id].speed or 0,0,0 end,
-        GetUnitsInCylinder=function(x,z,r)
+        GetUnitsInCylinder=function(x,z,r,team)
+            w.scans=(w.scans or 0)+1
             local ids={};for id,u in pairs(w.units) do
-                if (u.x-x)^2+(u.z-z)^2<=r*r then ids[#ids+1]=id end
+                if (not team or team==u.team) and (u.x-x)^2+(u.z-z)^2<=r*r then ids[#ids+1]=id end
             end;table.sort(ids);return ids
         end,
         GiveOrderToUnit=function() error("dwell controller issued an order") end,
@@ -44,15 +46,15 @@ local function world()
     for _,p in pairs(w.config.profiles) do p.chance=100;p.min=90;p.max=90 end
     w.config.maxParkedFraction=1
     w.service=env.VFS.Include("luarules/gadgets/include/civilian_traffic_activities.lua")({config=w.config,
-        types={[1]=true,[2]=true,[4]=true},freight={[2]=true},motorcycles={[4]=true},
-        gameConfig={game={states={normal="normal"}},civilians={activityStates={started=1},
+        walkers={[5]=true},types={[1]=true,[2]=true,[4]=true},freight={[2]=true},motorcycles={[4]=true},
+        gameConfig={game={dayLengthFrames=28800,states={normal="normal"}},civilians={activityStates={started=1},
             traffic={truckBreakMinSeconds=4,truckBreakMaxSeconds=4}}}})
     function w:add(id,x,z,profile,def)
         self.units[id]={x=x,z=z,team=0,def=def or 1,params={vehicle_profile=profile or "car"}}
         self.service:Register(id,def or 1)
         local goal={x=x,y=0,z=z,trafficDestination=900}
         local route=self.service:PrepareRoute(id,{{x=x-500,y=0,z=z},goal})
-        return {goalIndex=2,goalList=route,stuckCounter=12}
+        return {mydefID=def or 1,goalIndex=2,goalList=route,stuckCounter=12}
     end
     function w:step(id,pack,frame) self.frame=frame;return self.service:Step(id,pack,frame) end
     function w:state(id) return self.units[id].params.traffic_activity end
@@ -83,6 +85,63 @@ assert(w:step(1,p,0) and w:state(1)=="parked")
 assert(w.units[1].params.traffic_activity_until==90)
 w=world();p=w:add(1,1000,1000,"unknown",4)
 assert(w:step(1,p,0) and w:state(1)=="parked")
+
+-- The initial frame is noon. Use actual payload markers, with ordinary
+-- freight breaks turned off so they cannot mask a missing meal stop.
+local function vendor()
+    local t=world()
+    t.config.profiles.rigid.chance=0
+    local pack=t:add(1,1000,1000,"rigid",2)
+    t.units[1].cargo={8}
+    t.units[8]={def=6,team=0,x=1000,z=1000,transporter=1,params={vehicle_meal_vendor=1}}
+    t.env.UnitDefs[5]={id=5,canMove=true}
+    t.units[900]={x=1100,z=1000,team=0,def=3,params={civilian_office=1}}
+    for i=10,12 do t.units[i]={def=5,team=0,x=1100,z=1080+i} end
+    return t,pack
+end
+for _,frame in ipairs({0,6*1200,19*1200,28800}) do
+    w,p=vendor()
+    assert(w:step(1,p,frame) and w:state(1)=='serving')
+    local untilFrame=w.units[1].params.traffic_activity_until
+    assert(untilFrame-frame>=450 and untilFrame-frame<=720)
+    local scans=w.scans
+    assert(w:step(1,p,untilFrame-1) and w.scans==scans)
+    assert(not w:step(1,p,untilFrame) and w:state(1)=='driving')
+    w.service:PrepareRoute(1,p.goalList)
+    assert(not w:step(1,p,untilFrame+1),'served the same meal twice')
+end
+for _,frame in ipairs({2400,9600,21600,2390}) do
+    w,p=vendor()
+    assert(not w:step(1,p,frame) and not w.scans,'queried crowd outside service window')
+end
+w,p=vendor()
+w.units[900].params.civilian_office=0
+assert(not w:step(1,p,0),'three people away from work are not a crowd')
+w.env.GG.CivilianLife={people={[10]={work=900},[11]={work=900}}}
+w.service:PrepareRoute(1,p.goalList)
+assert(w:step(1,p,0),'workers in mixed-use building ignored')
+w.units[8].transporter=nil
+assert(not w:step(1,p,15) and not w.service:IsHolding(1))
+w,p=vendor()
+w.units[901]={def=3,x=4000,z=4000,team=0}
+for i=20,24 do w.units[i]={def=5,x=4100,z=4000+i,team=0} end
+assert(w.service:MealTarget(1,2,{901,900},1,0)==900,'office preference lost')
+w.units[12].team=1
+assert(w.service:MealTarget(1,2,{901,900},1,0)==901,'non-civilian counted as customer')
+w.units[12].team=0
+w.units[1].command=10
+assert(w:step(1,p,0) and w:state(1)=='approaching')
+w.units[1].command=nil
+w.env.GG.DisguiseCivilianFor={[12]=100}
+assert(not w:step(1,p,15),'failed to recheck crowd after braking')
+w,p=vendor()
+w.units[2]={team=0,def=1,x=1060,z=1050}
+assert(not w:step(1,p,0),'serving truck blocked another car')
+w,p=vendor()
+assert(w:step(1,p,0))
+w.env.GG.GlobalGameState='war'
+assert(not w:step(1,p,15) and w:state(1)=='driving')
+print('PASS: meal windows, workplace preference, crowd checks, clear curbs, interruptions and departure')
 
 -- Capacity, reservations and participation are separate controls.
 w=world();w.config.maxParked=1

@@ -147,6 +147,19 @@ do
     w.units[110]=nil;w.frame=w.frame+1000;w.tick()
     assert(#w.built==24 and w.built[24].slot.security==w.built[10].slot.security,'replace breached wall')
 end
+-- A compound gate must have real walls, including the final segment.
+do
+    local w=world();w.units[20].name='launcher'
+    for i=1,23 do
+        w.tick()
+        local b=assert(w.built[i])
+        assert(b.name=='brehmerwall','premature gate')
+        w.add(100+i,b.name,b.slot.pos.x,b.slot.pos.z)
+        w.units[b.id].pending=nil;w.units[b.id].busy=false
+    end
+    w.units[123].ready=false;w.tick();assert(#w.built==23,'unfinished wall')
+    w.units[123].ready=true;w.tick();assert(w.built[24].name=='checkpoint')
+end
 -- No credit, no blocked construction, no sealing an obstructed vehicle exit.
 for _,mode in ipairs({'money','reserve','blocked','lane','risk','one_builder'}) do
     local w=world()

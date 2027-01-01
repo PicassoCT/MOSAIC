@@ -293,3 +293,35 @@ scene_program['localActive']=0
 assert np.allclose(scene_render()[:,:,:3],expected,atol=1e-6)
 assert ctx.error=='GL_NO_ERROR'
 print('PASS: camera-local external sources/walls, wall-aware smoothing, local centre/border and coarse fallback')
+
+# A lamp 16 units to the right of a camera looking straight down at y=8.
+# A missing zero-to-one flag moves its apparent footprint and, at altitude,
+# pushes reconstructed ground above the 128-unit street band.
+lamp=np.zeros((N,N,3),np.float32)
+lamp[58:70,58:70]=[.45,.12,.02]
+scene_inputs[0]=texture(lamp)
+scene_program['heightRange']=(0,128)
+scene_program['deferred']=1
+scene_program['smoothing']=0
+def perspective(alt,clip,flag):
+    near,far=1.,8000.
+    proj=np.array([[1,0,0,0],[0,1,0,0],[0,0,-(far+(0 if clip else near))/(far-near),
+                    -(1 if clip else 2)*far*near/(far-near)],[0,0,-1,0]])
+    inv_view=np.array([[1,0,0,48],[0,0,1,8+alt],[0,-1,0,64],[0,0,0,1]],dtype='f4')
+    scene_program['inverseView'].write(inv_view.T.tobytes())
+    scene_program['inverseProjection'].write(np.linalg.inv(proj).astype('f4').T.tobytes())
+    scene_program['clipZeroToOne']=flag
+    depth=(proj@np.array([0,0,-alt,1]))[2]/alt
+    scene_inputs[2].write(np.full((N,N,1),depth if clip else .5+.5*depth,np.float32).tobytes())
+    for i,t in enumerate(scene_inputs):t.use(i)
+    ctx.framebuffer([out]).use();ctx.viewport=(0,0,N,N);ctx.clear(0,0,0,0);quad(scene_program)
+    red=np.frombuffer(out.read(),dtype='f4').reshape(N,N,4)[:,:,0]
+    return np.where(red>0)[1].mean()+.5 if red.max()>0 else None
+for alt in [100,480]:
+    correct=perspective(alt,1,1)
+    legacy=perspective(alt,0,0)
+    missing=perspective(alt,1,0)
+    expected=N/2*(1+16/alt)
+    assert abs(correct-expected)<1 and abs(legacy-expected)<1
+    assert (missing is None if alt==480 else abs(missing-expected)>8)
+    print(f'PASS: height {alt}, lamp x expected {expected:.2f}, correct {correct}, missing clip flag {missing}')

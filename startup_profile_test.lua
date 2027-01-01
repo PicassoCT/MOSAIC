@@ -34,6 +34,7 @@ local function run(profile)
             gl={LoadFont=noop, GetSun=noop, CreateList=noop}, Game={mapName="test"},
             VFS={LoadFile=function() return "" end}, LUAUI_DIRNAME="LuaUI/",
         }, {__index=_G})
+        env.VFS.Include=function(path) return setfenv(assert(loadfile(path)),env)() end
         setfenv(assert(loadfile("luaui/widgets_mosaic/"..name..".lua")),env)()
         if name=="gui_options" then
             env.widget:SetConfigData({savedConfig={particles={"MaxParticles",16000}}})

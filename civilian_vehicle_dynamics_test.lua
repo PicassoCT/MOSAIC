@@ -9,10 +9,15 @@ end
 local config=dofile('luarules/configs/civilian_vehicle_dynamics.lua')
 for _,profile in pairs(config.profiles) do
     local empty=config.Calculate(profile,0,1)
+    assert(empty.maxReverseSpeed>0 and empty.maxReverseSpeed<empty.maxSpeed)
+    assert(empty.maxReverseSpeed<=24,'reverse gear exceeds its cruise cap')
     near(empty.maxSpeed/(900*empty.accRate),profile.seconds)
     local loaded=config.Calculate(profile,12000,1)
+    assert(loaded.maxReverseSpeed<=empty.maxReverseSpeed,'cargo made reverse faster')
     assert(loaded.maxSpeed<empty.maxSpeed and loaded.accRate<empty.accRate and loaded.decRate<empty.decRate)
     local slow=config.Calculate(profile,12000,0.25)
+    near(slow.maxReverseSpeed,loaded.maxReverseSpeed/4)
+    near(config.Calculate(profile,12000,0).maxReverseSpeed,0)
     near(slow.maxSpeed,loaded.maxSpeed/4);near(slow.accRate,loaded.accRate)
 end
 local definitions={'truck_arab6','truck_western3','truckpayload','truckpayloadservice',
@@ -103,10 +108,17 @@ print('PASS: rejected and detached refugee cargo, truck death, transfer and both
 tick();near(car.motion.maxSpeed,75);assert(car.rules.vehicle_profile=='rigid')
 assert(car.rules.vehicle_total_mass==7000)
 api.SetLongBody(11,3);tick();assert(long.rules.vehicle_profile=='bus');near(long.motion.maxSpeed,81)
+near(long.motion.maxReverseSpeed,0)
 api.SetLongBody(11,5);tick();assert(long.rules.vehicle_profile=='limousine')
+near(long.motion.maxReverseSpeed,0)
 assert(long.rules.vehicle_total_mass==3000)
 api.SetLongBody(11,1);tick();assert(long.rules.vehicle_profile=='articulated')
-attach(20,10);api.SetPayload(20,'legacy',11);tick()
+near(long.motion.maxReverseSpeed,0)
+attach(20,10)
+for _,i in ipairs({5,6,7,8,14}) do
+    api.SetPayload(20,'legacy',i);assert(cargo.rules.vehicle_meal_vendor==1)
+end
+api.SetPayload(20,'legacy',11);tick();assert(cargo.rules.vehicle_meal_vendor==0)
 local loadedSpeed=car.motion.maxSpeed;assert(loadedSpeed<75)
 assert(car.rules.vehicle_total_mass==19000)
 near(car.motion.accRate,config.Calculate(config.profiles.rigid,12000,1).accRate)
@@ -115,7 +127,14 @@ api.SetPayload(20,'legacy',25);tick();near(car.motion.maxSpeed,15)
 api.ScaleSpeed(10,1);near(car.motion.maxSpeed,75)
 api.SetPayload(20,'legacy','FortNox');tick();assert(car.motion.maxSpeed<75)
 detach(20);tick();near(car.motion.maxSpeed,75)
-attach(21,10);api.SetPayload(21,'service','salvage_press');tick()
+attach(21,10)
+for _,key in ipairs({'night_kitchen','noodle_shop','band','bar','strip_club','casino','unato_rations'}) do
+    api.SetPayload(21,'service',key);assert(service.rules.vehicle_meal_vendor==1)
+end
+for _,key in ipairs({'hotel_cards','cold_chain','sleeper_shuttle','salvage_press'}) do
+    api.SetPayload(21,'service',key);assert(service.rules.vehicle_meal_vendor==0)
+end
+tick()
 near(car.motion.accRate,config.Calculate(config.profiles.rigid,12000,1).accRate)
 attach(22,21);tick()
 near(car.motion.accRate,config.Calculate(config.profiles.rigid,13000,1).accRate)
@@ -144,6 +163,7 @@ local normal=car.motion.maxSpeed
 for _,name in ipairs({'physicspayload','biopayload','informationpayload','potemkinpayload'}) do
     add(60,UnitDefNames[name].id,1);attach(60,10);tick()
     near(car.motion.maxSpeed,walking)
+    assert(car.motion.maxReverseSpeed<=walking*.35,'warhead/decoy bypasses its speed cap in reverse')
     api.ScaleSpeed(10,0.1);near(car.motion.maxSpeed,normal*0.1)
     api.ScaleSpeed(10,1);near(car.motion.maxSpeed,walking)
     -- Profile changes and theft speed resets cannot bypass the cargo limit.
@@ -195,6 +215,7 @@ deny=false;long.x=1000;assert(api.RequestHijack(11,41,60));tick();assert(long.te
 long.x=100
 -- Rules restore selected body/cargo and current speed factor after gadget reload.
 api.ScaleSpeed(11,0.4);local expected=long.motion.maxSpeed
+near(long.motion.maxReverseSpeed,0)
 gadget:Shutdown();gadget={};dofile('luarules/gadgets/game_civilian_vehicle_dynamics.lua');gadget:Initialize();tick()
 near(long.motion.maxSpeed,expected);assert(long.rules.vehicle_profile=='articulated')
 

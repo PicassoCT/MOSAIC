@@ -57,7 +57,7 @@ assert(not next(burns))
 consumer:Shutdown();assert(not next(messages),'sync actions leaked on shutdown')
 producer:Shutdown();assert(MosaicCombatFires==nil and MosaicBurningUnits==nil)
 
--- Exercise both real wreckage fire loops: car-only FlamePainter, retained smoke, no
+-- Exercise both real wreckage fire loops: FlamePainter, retained smoke, no
 -- groundflash, and publish finite radiance/FlamePainter emitter lifetimes.
 include=function() end;piece=function(name) return name=='emitfire' and 2 or 1 end
 Spring.GetGaiaTeamID=function() return 0 end;Spring.GetUnitTeam=function() return 0 end
@@ -74,8 +74,7 @@ for _,file in ipairs({'vehicleCorpsescript.lua','tankwreckagescript.lua'}) do
     frame=0;received={};emitted={}
     onFire(10,4)
     local car=file=='vehicleCorpsescript.lua'
-    if car then assert(not emitted[1025],'car still emits legacy CEG flames')
-    else assert(emitted[1025]==3,'tank CEG flames changed') end
+    assert(not emitted[1025] and not emitted[1029],'wreck still stacks legacy fire over FlamePainter')
     assert(emitted[1026]==3 and emitted[1028]==10,'existing wreck smoke changed')
     assert(received.mosaic_fire_broad==(car and 1 or nil),'car-only broad-flame opt-in missing')
     assert(received.mosaic_fire_flames==nil,'obsolete three-flame parameter is still published')

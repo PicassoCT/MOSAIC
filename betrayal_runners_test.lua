@@ -9,7 +9,7 @@ local function world()
         [3]={name='deaddropicon',speed=0,maxWeaponRange=0},
         [4]={name='turret',speed=0,maxWeaponRange=600},[5]={name='house',speed=0},
         [6]={name='charge',speed=0,maxWeaponRange=0}}
-    UnitDefNames={deaddropicon={id=3}}
+    UnitDefNames={deaddropicon={id=3},operativeasset={id=1}}
     local function list(predicate)
         local out={};for id,u in pairs(w.units) do if not u.dead and predicate(id,u) then out[#out+1]=id end end
         table.sort(out);return out
@@ -83,7 +83,7 @@ local function world()
         end,
         DestroyUnit=function(id) w:kill(id) end,
     }
-    VFS={Include=function(p) if p=='luarules/configs/betrayal.lua' or p=='scripts/lib_unit_replacement.lua' then return dofile(p) end end}
+    VFS={Include=function(p) if p=='luarules/configs/operative_water.lua' or p=='luarules/configs/betrayal.lua' or p=='scripts/lib_unit_replacement.lua' then return dofile(p) end end}
     gadgetHandler={IsSyncedCode=function() return true end}
     function getOperativeTypeTable() return {[1]=true} end
     function getSafeHouseTypeTable() return {[2]=true} end
@@ -139,7 +139,11 @@ local loc=GG.RevealedLocations[1];assert(loc.revealedUnits[11].boolIsParent)
 eq(loc.revealedUnits[13].boolIsParent,false);eq(loc.revealedUnits[10],nil,'no recursive graph reveal')
 assert(not w.g:AllowUnitCloak(runner),'delivery must not restore cloak')
 assert(w.g:AllowCommand(runner,1,2,CMD.MOVE,{1,0,1}),'delivered operative is usable')
-w:kill(runner,30);eq(w:drop(),nil,'delivered intel cannot duplicate')
+w:kill(runner,30)
+local fresh=w.units[assert(w:drop(),'delivered operative has a new employer')]
+w.units[10].x,w.units[10].z=fresh.x,fresh.z;w:tick(120)
+local new=GG.RevealedLocations[2]
+assert(new.teamID==2 and new.revealedUnits[20] and not new.revealedUnits[11],'old dossier was recycled')
 
 w=world();w:hit(12,30,50,true);w:tick(15);runner=assert(w:runner());w:kill(runner,30)
 local drop=assert(w:drop());eq(GG.RevealedLocations,nil)
@@ -245,3 +249,55 @@ w=world();w.walkable=function(x,z) return x>3400 end
 eq(escapedHouse(w),60);assert(w.units[w:runner()].x>3400,'choose an unblocked exit')
 
 print('PASS betrayal: execution, cancellation, escape, rendezvous, death, evidence, visibility, graph identity')
+
+-- Every cause of death uses the same one-contact rule, including friendly fire.
+local function onlyContact(loc)
+    local id=next(loc.revealedUnits)
+    assert(id and not next(loc.revealedUnits,id),'exactly one surviving contact')
+    return id
+end
+for _,case in ipairs({'land','wade','water','air','passenger','friendly','enemy'}) do
+    w=world()
+    if case=='water' then w.ground=function(x,z) return x<2500 and -30 or 5 end end
+    if case=='wade' then w.ground=function(x,z) return x<2500 and -5 or 5 end end
+    if case=='air' then w.units[12].y=30 end
+    if case=='passenger' then w.units[12].transporter=30 end
+    w:kill(12,case=='enemy' and 20 or case=='friendly' and 30 or nil)
+    drop=assert(w:drop(),'no drop for '..case)
+    eq(w:runner(),nil,'death cannot resurrect a runner')
+    u=w.units[drop]
+    assert(u.visible and u.los==15 and u.rules.betrayal_drop_expires==5400)
+    assert(not w.ground or w.ground(u.x,u.z)>=0)
+    assert((u.x-2300)^2+(u.z-2000)^2>=900^2,'too near execution site')
+    w.units[20].x,w.units[20].z=u.x,u.z;w:tick(15)
+    local contact=onlyContact(GG.RevealedLocations[1])
+    assert(contact==11 or contact==13)
+end
+w=world();w.ground=function() return -30 end;w:kill(12)
+assert(not w:drop());onlyContact(GG.RevealedLocations[1])
+w=world();w.units[12].built=.5;w:kill(12);assert(not w:drop(),'cancelled construction')
+w=world();GG.UnitReplacement={oldID=12};w:kill(12);GG.UnitReplacement=nil;assert(not w:drop(),'ownership swap')
+w=world();w:kill(12)
+u=w.units[assert(w:drop())];w:kill(11)
+w.units[20].x,w.units[20].z=u.x,u.z;w:tick(15)
+eq(onlyContact(GG.RevealedLocations[1]),13,'surviving child must still count')
+-- Pre-position an executioner and collectors at the first candidate site.
+w=world();w:tick(7);w:kill(12);local bait=w.units[w:drop()]
+w=world();w:add(40,1,1,bait.x,bait.z);w:add(41,1,2,bait.x,bait.z)
+w.units[10].x=2300;w:tick(7);w:kill(12,10)
+local first=assert(w:drop());local a=w.units[first]
+for _,id in ipairs({10,20,40,41}) do
+    local q=w.units[id];assert((a.x-q.x)^2+(a.z-q.z)^2>=600^2,'instant collector '..id)
+end
+w:tick(15);assert(not a.dead and not GG.RevealedLocations)
+w.units[20].x,w.units[20].z=a.x+130,a.z
+w:tick(90);w:kill(20,10)
+local second=w.next;local b=w.units[second]
+assert(second~=first and b.rules.betrayal_drop==1 and not a.dead)
+assert((a.x-b.x)^2+(a.z-b.z)^2>=300^2,'overlapping caches')
+eq(a.rules.betrayal_drop_expires,5407);eq(b.rules.betrayal_drop_expires,5490)
+w:tick(5406);assert(not a.dead and not b.dead)
+w:tick(5407);assert(a.dead and not b.dead,'off-tick expiry')
+w.units[10].x,w.units[10].z=b.x,b.z
+w:tick(5490);assert(b.dead and not GG.RevealedLocations,'pickup after expiry')
+print('PASS: independent public caches, remote placement, one contact, expiry before pickup')

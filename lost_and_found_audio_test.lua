@@ -1,6 +1,7 @@
 GG={InstanceCulture="asian"}
 UnitDefNames=setmetatable({}, {__index=function() return {id=1} end})
 UnitDefs={{id=1,buildOptions={}}}
+Spring={}
 dofile('scripts/lib_mosaic.lua')
 local base='sounds/civilian/lostandfound/'
 local folders={'intro','name','surname','additionalInfo','rewards','postlude'}

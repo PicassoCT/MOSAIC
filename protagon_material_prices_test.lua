@@ -136,10 +136,18 @@ for _,name in ipairs({'biopayload','physicspayload','potemkinpayload','informati
     check(10,140)
     progress=0.7999
     for i=1,5 do assert(coroutine.resume(worker)) end
-    getOperatorsNearby=function() return {},{42} end
-    assert(defuseStatesMachine.dormant('dormant',0,{})=='defuse_in_progress')
-    getOperatorsNearby=function() return {42},{} end
-    assert(defuseStatesMachine.defuse_in_progress('defuse_in_progress',0,{})=='repair_in_progress')
+    -- Incomplete payloads must not let nearby operatives advance the
+    -- defusal clock or force premature public discovery.
+    function waitTillComplete(id)
+        assert(id==unitID)
+        while progress<1 do coroutine.yield() end
+        return true
+    end
+    local waiting=coroutine.create(defuseStateMachine)
+    local start=StartThread
+    StartThread=function(fn)assert(fn==showDormantIcon)end
+    assert(coroutine.resume(waiting) and coroutine.status(waiting)=='suspended')
+    StartThread=start
     gadget:UnitEnteredLos(25,2,0,unitDefID)
     gadget:GameFrame(3)
     assert(not units[25].visible and sounds==0 and params[4].military_material_multiplier==1.4)
