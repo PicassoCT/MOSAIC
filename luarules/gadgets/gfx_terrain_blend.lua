@@ -2,6 +2,8 @@ function gadget:GetInfo()
     return {name='Terrain blended dunes', desc='Map-coloured sand on Dubai decorative buildings',
         author='PicassoCT, Codex', license='GPL3', layer=-90, enabled=true}
 end
+-- Piece visibility is published by the opted-in unit-script header.
+if gadgetHandler:IsSyncedCode() then return false end
 local config=VFS.Include('luarules/configs/terrain_blend.lua')
 local profiles={}
 for name,profile in pairs(config.units) do
@@ -9,38 +11,6 @@ for name,profile in pairs(config.units) do
 end
 if not next(profiles) then return false end
 
-if gadgetHandler:IsSyncedCode() then
-    -- The map owns the lottery. Publish its actual selection after setup;
-    -- never redraw all of the alternative dune meshes over one another.
-    local pending={}
-    function gadget:UnitCreated(id,defID)
-        if profiles[defID] then pending[id]=Spring.GetGameFrame()+300 end
-    end
-    function gadget:Initialize()
-        for _,id in ipairs(Spring.GetAllUnits()) do self:UnitCreated(id,Spring.GetUnitDefID(id)) end
-    end
-    function gadget:UnitDestroyed(id) pending[id]=nil end
-    function gadget:GameFrame(frame)
-        if frame%15~=0 or not next(pending) then return end
-        for id,deadline in pairs(pending) do
-            local profile=profiles[Spring.GetUnitDefID(id)]
-            local env=profile and Spring.UnitScript.GetScriptEnv(id)
-            if env and env.dunes then
-                local names=Spring.GetUnitPieceList(id)
-                local selected,seen={},{}
-                for _,p in ipairs(env.dunes) do
-                    if names[p] and names[p]:match(profile.piecePattern) and not seen[p] then
-                        seen[p]=true; selected[#selected+1]=p
-                    end
-                end
-                table.sort(selected)
-                Spring.SetUnitRulesParam(id,'terrain_blend_pieces',table.concat(selected,','),{inlos=true})
-                pending[id]=nil
-            elseif not profile or frame>=deadline then pending[id]=nil end
-        end
-    end
-    return
-end
 
 local glPushAttrib=gl.PushAttrib
 local glPopAttrib=gl.PopAttrib
@@ -82,14 +52,14 @@ function gadget:Initialize()
     shader=gl.CreateShader({
         vertex=VFS.LoadFile('luarules/gadgets/shaders/terrainBlend.vert'),
         fragment=VFS.LoadFile('luarules/gadgets/shaders/terrainBlend.frag'),
-        uniformInt={terrainTex=0,heightTex=1,diffuseTex=2,shadowTex=3},
+        uniformInt={terrainTex=0,heightTex=1,shadowTex=3},
     })
     if not shader then
         Spring.Echo('[Terrain blend] '..tostring(gl.GetShaderLog()))
         gadgetHandler:RemoveGadget(self); return
     end
     for _,name in ipairs({'viewInverse','shadowMatrix','mapSize','atlasWorldSize','sunDirection',
-        'ambient','diffuse','shadowDensity','blendHeight','grainStrength'}) do
+        'ambient','diffuse','shadowDensity','blendHeight','sandUV'}) do
         uniforms[name]=gl.GetUniformLocation(shader,name)
     end
     cache=VFS.Include('luarules/gadgets/include/terrain_blend_atlas.lua')(config,Game.mapSizeX,Game.mapSizeZ,gl,Spring,GL)
@@ -123,7 +93,7 @@ function gadget:DrawWorld()
     if not glTexture(1,'$heightmap') then glPopAttrib(); return end
     local shadows=Spring.GetConfigInt('Shadows',0)>0 and glTexture(3,'$shadow')
     glTexture(0,terrainTexture)
-    gl.DepthTest(GL.LEQUAL); gl.DepthMask(false); gl.Blending(false); gl.Culling(false)
+    gl.DepthTest(GL.LEQUAL); gl.DepthMask(false); gl.Blending(GL.SRC_ALPHA,GL.ONE_MINUS_SRC_ALPHA); gl.Culling(false)
     gl.PolygonOffset(-1,-1)
     glUseShader(shader)
     glUniformMatrix(uniforms.viewInverse,'viewinverse')
@@ -136,10 +106,9 @@ function gadget:DrawWorld()
     glUniform(uniforms.diffuse,glGetSun('diffuse','ground'))
     glUniform(uniforms.shadowDensity,shadows and glGetSun('shadowDensity','ground') or 0)
     glUniform(uniforms.blendHeight,config.blendHeight)
-    glUniform(uniforms.grainStrength,config.grainStrength)
     for _,entry in ipairs(candidates) do
         if canDraw(entry.id,ally,fullView) then
-            glTexture(2,'%'..entry.defID..':0')
+            glUniform(uniforms.sandUV,unpack(profiles[entry.defID].sandUV))
             glPushMatrix(); glUnitMultMatrix(entry.id)
             for _,p in ipairs(entry.pieces) do
                 glPushMatrix(); glUnitPieceMultMatrix(entry.id,p)

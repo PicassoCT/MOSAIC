@@ -49,6 +49,12 @@ if buildingDamageEnabled then
 end
 
 
+-- Dune selection must be observed through these local aliases, including in
+-- included chunks. Only configured map units receive the wrappers.
+if terrainBlendVisibility then
+    Show, Hide = terrainBlendVisibility(Show, Hide)
+end
+
 -- Keep these helpers local to each compiled unit-script chunk.  The old
 -- lib_UnitScript versions stored pieceMap globally and could overwrite the
 -- script environment while another thread was using it.

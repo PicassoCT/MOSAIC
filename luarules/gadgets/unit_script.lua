@@ -563,6 +563,8 @@ local configEnvironment = setmetatable({MOSAIC_CONFIG_ONLY = true},
     {__index = getfenv(1)})
 local buildingProperties = VFS.Include('scripts/lib_mosaic.lua', configEnvironment, VFSMODE)
 local structuralBuildingTypes = buildingProperties.getStructuralBuildingTypeTable(UnitDefs)
+local terrainBlendProfiles = VFS.Include('luarules/configs/terrain_blend.lua', nil, VFSMODE).units
+local newTerrainBlendVisibility = VFS.Include('scripts/lib_terrain_blend_visibility.lua', nil, VFSMODE)
 
 local function Basename(filename) return filename:match("[^\\/:]*$") or filename end
 
@@ -765,6 +767,8 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeamID, parentID)
         unitID = unitID,
         unitDefID = unitDefID,
         buildingDamageEnabled = structuralBuildingTypes[unitDefID] == true,
+        terrainBlendVisibility = terrainBlendProfiles[ud.name]
+            and newTerrainBlendVisibility(unitID, terrainBlendProfiles[ud.name], pieces, Spring),
         script = {} -- will store the callins
     }
 
