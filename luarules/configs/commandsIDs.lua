@@ -27,3 +27,4 @@ CMD_INSTALL_STANDOFF = 33466 -- transport a warhead to a public doctrine host
 CMD_CIVILIAN_BLEND = 34971 -- explicit civilian cover movement and idle activity
 CMD_VTOL_IMPACT = 33468 -- captured civilian flight targets a ground unit
 CMD_OPERATIVE_ZAPPER = 33469 -- approach and short out one enemy machine
+CMD_REPAIR_HOST = 33470 -- repair the civilian building hosting an owned safehouse/upgrade
