@@ -34,6 +34,8 @@ if (gadgetHandler:IsSyncedCode()) then
     local spGetUnitDefID = Spring.GetUnitDefID
     local spGetUnitPosition = Spring.GetUnitPosition
     local spGetUnitTeam = Spring.GetUnitTeam
+    local spGetUnitIsDead = Spring.GetUnitIsDead
+    local spGetUnitRulesParam = Spring.GetUnitRulesParam
     local tableInsert = table.insert
 
     function frameDelayedAction(frame)
@@ -50,21 +52,25 @@ if (gadgetHandler:IsSyncedCode()) then
                     baseType = "house"
                 end
 
-                if baseType and defIDDecalNameMap[baseType] and teamID == gaiaTeamID then
+                if baseType and defIDDecalNameMap[baseType] and teamID == gaiaTeamID
+                    and spGetUnitDefID(unitID)==unitDefID and not spGetUnitIsDead(unitID) then
 
                     x, y, z = spGetUnitPosition(unitID)
 
-                    T = getAllNearUnit(unitID, 725)
-                    T = foreach(T, function(id)
-                        defID = spGetUnitDefID(id)
-                        if spGetUnitTeam(id) == gaiaTeamID and
-                            houseTypeTable[defID] or objectiveTypeTable[defID] then
-                            return id
-                        end
-                    end)
+                    local rural = spGetUnitRulesParam(unitID,'city_rural_plot')==1
+                    local nearby
+                    if not rural then
+                        nearby = foreach(getAllNearUnit(unitID, 725), function(id)
+                            local defID = spGetUnitDefID(id)
+                            if spGetUnitTeam(id) == gaiaTeamID and
+                                houseTypeTable[defID] or objectiveTypeTable[defID] then
+                                return id
+                            end
+                        end)
+                    end
 
                     ID = 0
-                    if T and count(T) > 2 then
+                    if nearby and count(nearby) > 2 then
                         nrElement = mathRandom(1, #defIDDecalNameMap[baseType].urban)
                         ID = defIDDecalNameMap[baseType].urban[nrElement]
                     else

@@ -22,6 +22,9 @@ local GameConfig = getGameConfig()
 local ruinConfig = GameConfig.city.ruins or getCityRuinConfig()
 local cityGeography = getCityGeography(Game)
 local cityRuins = VFS.Include("scripts/lib_city_ruins.lua")
+local ruralConfig = VFS.Include("luarules/configs/city_rural_outskirts.lua")
+local ruralOutskirts = VFS.Include("luarules/gadgets/include/city_rural_outskirts.lua")
+local ruralRollback = {}
 --if not Game.version then Game.version = GameConfig.game.version end
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetGroundHeight = Spring.GetGroundHeight
@@ -97,6 +100,7 @@ end
 local generation = GG.CityGenerationState or {
     consumed=gameRule("mosaic_city_initial_plots") or 0, seen={},
     complete=gameRule("mosaic_city_spawn_complete")==1,
+    ruralComplete=gameRule("mosaic_city_rural_complete")==1,
 }
 GG.CityGenerationState = generation
 if not generation.target and GameConfig.city.population then
@@ -219,6 +223,11 @@ function gadget:UnitCreated(id, defID)
 end
 
 function gadget:UnitDestroyed(unitID, unitDefID, teamID, attackerID)
+    if ruralRollback[unitID] then
+        removeCityRoute(unitID)
+        GG.HouseAsianUnitPlans[unitID]=nil
+        return
+    end
     local plot = reconstruction and reconstruction:LostUnit(unitID)
     GG.CityConstructionSites[unitID], GG.CityRubble[unitID] = nil, nil
     if isCityHouse(unitDefID) then
@@ -558,6 +567,7 @@ function spawnInitialHouses(frame)
                               mathCeil(#BuildingPlaceTable/2),
                               mathCeil(#BuildingPlaceTable[1]/2)
                               )
+            placeRuralOutskirts()
             boolInitialized = true
             generation.complete = true
             publishGeneration()
@@ -573,6 +583,7 @@ function spawnInitialHouses(frame)
            -- Readiness depends on the live registry, not additions this frame.
            boolInitializationPreqrequisitsFullfiled = (next(GG.BuildingTable) ~= nil and spGetGameFrame() > originalGameFrame)
            if not boolInitializationPreqrequisitsFullfiled then return end
+           placeRuralOutskirts()
            GG.CitySpawnComplete = true
            regenerateRoutesTable()
            spSetGameRulesParam("mosaic_city_spawn_complete", 1, {public = true})
@@ -619,13 +630,13 @@ function getCultureDependentDirection(culture, defID)
     return mathMax(1, mathFloor(mathRandom(1, 3)))
  end
 
-function spawnUnit(defID, x, z)
+function spawnUnit(defID, x, z, facing)
     if not x then
         echo("Spawning unit of typ " .. UnitDefs[defID].name ..
                  " with no coords")
     end
     
-    dir = getCultureDependentDirection(GameConfig.game.culture, defID)
+    dir = facing or getCultureDependentDirection(GameConfig.game.culture, defID)
     h = spGetGroundHeight(x, z)
     local plan
     if UnitDefNames.house_asian0 and defID == UnitDefNames.house_asian0.id then
@@ -649,43 +660,43 @@ function spawnUnit(defID, x, z)
     end
 end
 
-function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology)
+function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology, rural, facing)
     if generation.running and (generation.seen[plotKey(x,z)] or (not isGapFiller and remainingPlots()<=0)) then return end
     -- Allocate real city plots, not the small blocks filling gaps between them.
     -- Count successful placements only, so a failed CreateUnit is retried.
-    local reserveArcology = not boolInitialized and not isGapFiller and ruinCandidateTypeTable[defID]
+    local reserveArcology = not rural and not boolInitialized and not isGapFiller and ruinCandidateTypeTable[defID]
         and initialArcologyPlots < arcologyMinimum
     if reserveArcology or forceArcology then
         defID = arcologyDefID
     elseif isGapFiller then
         if ruinTypeTable[defID] then return end
-    elseif ruinCandidateTypeTable[defID] and #ruinDefIDs > 0
+    elseif not rural and ruinCandidateTypeTable[defID] and #ruinDefIDs > 0
         and cityRuins.ShouldRuin(cityGeography.hash, x, z, cityGeography.latitude, ruinConfig) then
         local choice = mathFloor(cityRuins.PlotRoll(cityGeography.hash + 7919, x, z) * #ruinDefIDs) + 1
         defID = ruinDefIDs[choice]
     end
     local offset = {xRandOffset = 0, zRandOffset = 0}
-    if not boolInCityCenter  then
+    if not boolInCityCenter and not rural then
          offset = getCultureDependantRandomOffsets(GameConfig.game.culture, {x=x, z=z})
 		 if not offset then return end
     end
     local spawnX = x + mathRandom(-1 * offset.xRandOffset, offset.xRandOffset)
     local spawnZ = z + mathRandom(-1 * offset.zRandOffset, offset.zRandOffset)
     if hasAlreadyBuilding(spawnX, spawnZ, 35, defID) then return end
-    if generation.running and not validFinalCityPlot(spawnX,spawnZ,isGapFiller) then return end
-    local id = spawnUnit(defID, spawnX, spawnZ)
+    if (generation.running or rural) and not validFinalCityPlot(spawnX,spawnZ,isGapFiller) then return end
+    local id = spawnUnit(defID, spawnX, spawnZ, facing)
 
     if id then
         -- Record a successful plot before tooltips/other callbacks can fail.
         local key=plotKey(x,z)
         GG.BuildingTable[id] = {x=x,z=z,arcology=reserveArcology or forceArcology or nil,
-            gapFiller=isGapFiller or false}
+            gapFiller=isGapFiller or false, rural=rural or false}
         cityPlotGeometry[id] = {x=spawnX,z=spawnZ,defID=defID}
         local ix,iz=mathFloor(x/houseStreetDim.x+0.5),mathFloor(z/houseStreetDim.z+0.5)
         if not isGapFiller then occupiedGrid[plotKey(ix,iz)]=true end
         if not generation.seen[key] then
             generation.seen[key]=true
-            if not isGapFiller then generation.consumed=generation.consumed+1 end
+            if not isGapFiller and not rural then generation.consumed=generation.consumed+1 end
         end
         if reserveArcology then initialArcologyPlots=initialArcologyPlots+1 end
         generation.arcologies=initialArcologyPlots
@@ -694,6 +705,7 @@ function spawnBuilding(defID, x, z, boolInCityCenter, isGapFiller, forceArcology
             spSetUnitRulesParam(id,"city_plot_z",z,{public=true})
             spSetUnitRulesParam(id,"city_gap_filler",isGapFiller and 1 or 0)
             spSetUnitRulesParam(id,"city_arcology_plot",(reserveArcology or forceArcology) and 1 or 0)
+            if rural then spSetUnitRulesParam(id,"city_rural_plot",1,{public=true}) end
         end
         if Spring.SetGameRulesParam then publishGeneration() end
         spSetUnitAlwaysVisible(id, true)
@@ -721,6 +733,71 @@ function validFinalCityPlot(x,z,filler)
     return true
 end
 
+function placeRuralOutskirts()
+    if generation.ruralComplete then return end
+    local houses,obstacles={},{}
+    local ids={}
+    for id in pairs(GG.BuildingTable) do ids[#ids+1]=id end
+    tableSort(ids)
+    for _,id in ipairs(ids) do
+        local x,_,z=spGetUnitPosition(id)
+        if x then
+            local p={x=x,z=z}
+            houses[#houses+1]=p;obstacles[#obstacles+1]=p
+        end
+    end
+    local objectiveTypes=getObjectiveTypes(UnitDefs)
+    local all=spGetAllUnits();tableSort(all)
+    for _,id in ipairs(all) do
+        if objectiveTypes[spGetUnitDefID(id)]=='land' and not GG.BuildingTable[id] then
+            local x,_,z=spGetUnitPosition(id)
+            if x then obstacles[#obstacles+1]={x=x,z=z} end
+        end
+    end
+    local names=ruralConfig.houses[GameConfig.game.culture]
+    local placed,status=ruralOutskirts.Place(Game.mapSizeX,Game.mapSizeZ,ruralConfig,obstacles,{
+        Valid=function(x,z) return validFinalCityPlot(x,z,false) end,
+        Reachable=function(x,z)
+            local nearest,distance
+            for _,p in ipairs(houses) do
+                local d=(x-p.x)^2+(z-p.z)^2
+                if not distance or d<distance then nearest,distance=p,d end
+            end
+            if not nearest then return false end
+            return spRequestPath(UnitDefNames.truck_arab0.moveDef.id,
+                nearest.x,spGetGroundHeight(nearest.x,nearest.z),nearest.z,
+                x,spGetGroundHeight(x,z),z)~=nil
+        end,
+        Create=function(x,z,pairIndex,facing)
+            local name=names[(cityGeography.hash+pairIndex-1)%#names+1]
+            local id=spawnBuilding(UnitDefNames[name].id,x,z,false,false,false,true,facing)
+            if id then
+                setHouseStreetNameTooltip(id,mathFloor(x/houseStreetDim.x)*2,
+                    mathFloor(z/houseStreetDim.z)*2,Game,false,UnitDefs,buisnessNeonSigns)
+            end
+            return id
+        end,
+        Remove=function(id)
+            local data=GG.BuildingTable[id]
+            if data then
+                generation.seen[plotKey(data.x,data.z)]=nil
+                occupiedGrid[plotKey(mathFloor(data.x/houseStreetDim.x+0.5),
+                    mathFloor(data.z/houseStreetDim.z+0.5))]=nil
+            end
+            ruralRollback[id]=true
+            spDestroyUnit(id,false,true)
+            ruralRollback[id]=nil
+        end,
+    })
+    generation.ruralComplete=true
+    generation.ruralPlaced=placed
+    spSetGameRulesParam('mosaic_city_rural_complete',1,{public=true})
+    spSetGameRulesParam('mosaic_city_rural_plots',placed,{public=true})
+    spSetGameRulesParam('mosaic_city_rural_status',status,{public=true})
+    spEcho('[MOSAIC countryside] added '..placed..'/'..ruralConfig.minimum..
+        ' farmhouses in mirrored pairs; separation='..ruralConfig.separation..'; '..status)
+end
+
 -- Reconcile live units without touching their models, health, occupants or plans.
 function reconcileCity()
     local ids=spGetAllUnits();tableSort(ids)
@@ -735,15 +812,16 @@ function reconcileCity()
             data.x=data.x or unitRule(id,"city_plot_x") or x
             data.z=data.z or unitRule(id,"city_plot_z") or z
             if data.gapFiller==nil then data.gapFiller=unitRule(id,"city_gap_filler")==1 end
+            if data.rural==nil then data.rural=unitRule(id,"city_rural_plot")==1 end
             data.arcology=data.arcology or unitRule(id,"city_arcology_plot")==1
             GG.BuildingTable[id]=data
             cityPlotGeometry[id]={x=x,z=z,defID=defID}
             living[id]=true;count=count+1
             local key=plotKey(data.x,data.z)
-            if not data.gapFiller then mainPlots=mainPlots+1 end
+            if not data.gapFiller and not data.rural then mainPlots=mainPlots+1 end
             if not generation.seen[key] then
                 generation.seen[key]=true
-                if generation.reconciled and not data.gapFiller then generation.consumed=generation.consumed+1 end
+                if generation.reconciled and not data.gapFiller and not data.rural then generation.consumed=generation.consumed+1 end
             end
             if data.arcology or defID==arcologyDefID then arcologies=arcologies+1 end
             local group=unitRule(id,"city_asian_group")
@@ -910,6 +988,7 @@ function setupCityReconstruction()
             GG.CityReconstructionSpawning = nil
             if id then
                 GG.CityConstructionSites[id] = plot
+                if plot.data.rural then spSetUnitRulesParam(id,'city_rural_plot',1,{public=true}) end
                 if plot.plan then GG.HouseAsianUnitPlans[id] = plot.plan end
                 spSetUnitAlwaysVisible(id, true)
                 setCityBuildingBlocking(id)
