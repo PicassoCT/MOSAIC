@@ -16,6 +16,7 @@ local Vehicle = Unit:New{
 }
 
 local Truck = Vehicle:New{
+	turnInPlace = false, -- wheeled trucks steer while moving
 	canMove 			= true,
 	canAttack 			= true,
 	canManualFire 		= true,

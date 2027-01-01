@@ -14,11 +14,11 @@ local CivilianTruck = Truck:New{
 	explodeAs			= "none",
 	--conType			= "infantry",
 	maxVelocity		= 4.2, --14.3, --86kph/20
-	--maxReverseVelocity= 2.15,
+	maxReverseVelocity = 0.8, -- slow reverse gear (24 world units/second)
 	movementClass   	= "VEHICLE",
 	acceleration = 1.7,
 	brakeRate = 0.1,
-	turninplace		= true,
+	turninplace		= false,
 	
 	transportSize = 16,
 	transportCapacity = 1,

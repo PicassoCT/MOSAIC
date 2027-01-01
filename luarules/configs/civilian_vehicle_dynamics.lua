@@ -1,6 +1,10 @@
 -- Speeds are map units/second; acceleration/braking targets are seconds.
 -- Cargo masses are gameplay estimates in kg, independent of collision mass.
 local M = {}
+M.reverseSpeedFraction = 0.35
+M.reverseSpeedCap = 24 -- map units/second, before activity/event speed factors
+-- Preserve the existing mover for every body selected by LongTruckscript.
+M.forwardOnlyModels = {truck_western3=true}
 M.profiles = {
     car = {speed=126, seconds=3.5, brakeSeconds=1.5, mass=1800},
     sport = {speed=156, seconds=3, brakeSeconds=1.5, mass=1700},
@@ -61,6 +65,7 @@ function M.Calculate(profile, cargoMass, factor)
     local load = cargoMass/profile.mass
     local speed = profile.speed*math.max(0.8,1-0.08*load)
     return {maxSpeed=speed*factor,
+        maxReverseSpeed=math.min(speed*M.reverseSpeedFraction,M.reverseSpeedCap)*factor,
         accRate=profile.speed/(900*profile.seconds*(1+0.65*load)),
         decRate=profile.speed/(900*profile.brakeSeconds*(1+0.35*load))}, speed
 end

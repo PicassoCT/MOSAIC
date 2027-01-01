@@ -1,5 +1,27 @@
 # Civilian stops
 
+Civilian cars and ordinary trucks, police trucks, technicals and the mobile
+assembly truck disable native `turnInPlace`. They retain their existing speed,
+acceleration, braking and turn-rate settings. This avoids the native mover's
+turn-in-place slowdown when obstacle avoidance alternates steering directions;
+it is not a full steering or turning-circle simulation. Tight junctions and
+congested approaches still need an in-game check.
+
+Trucks also have a native reverse gear: the mover chooses between backing up
+and turning around using its travel-time estimate. Civilian reverse speed is
+35% of the loaded forward speed, capped at 24 world units/second before the
+same traffic/event speed factor is applied. Warhead and decoy carriers keep
+reverse speed below 35% of their restricted walking pace. Police, technical
+and assembly trucks use a fixed reverse maximum of 24 world units/second.
+Reversing does not enable pivot turns or prescribe a manual three-point turn.
+Start a new match to load the reverse capability from the unit definitions.
+
+The long-body unit `truck_western3` is exempt: it retains turn-in-place and
+has reversing disabled for all its trailer, bus and limousine variants. Its
+current articulation controller straightens the trailer for any translation,
+without distinguishing forward motion from backing up. The dynamics gadget
+preserves this exception through body changes, cargo updates and speed factors.
+
 Ambient Gaia traffic now finishes a movement leg before dwelling at a building
 curb. The native mover supplies acceleration and braking. A stop begins only
 when the move command has completed and velocity is below the configured

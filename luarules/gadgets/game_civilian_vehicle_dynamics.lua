@@ -9,6 +9,7 @@ local capturable,boarding = {},{}
 local loadedPassengers = {}
 local policeSpeed = {}
 local warheads, walkingSpeed = {}, nil
+local forwardOnly = {}
 local gaia = Spring.GetGaiaTeamID()
 local private = {private=true}
 local iconDef = UnitDefNames.stealvehicleicon.id
@@ -39,6 +40,7 @@ local function sorted(t)
 end
 for id,def in pairs(UnitDefs) do
     carriers[id]=config.models[def.name]
+    forwardOnly[id]=config.forwardOnlyModels[def.name]
     capturable[id]=carriers[id] or config.hijackExtraNames[def.name]
     local cargo=config.payloadDefaults[def.name]
     if cargo then payloads[id]=config.cargoMass[cargo] end
@@ -83,7 +85,11 @@ local function update(id)
         elseif factor==1 then factor=limit end
     end
     local data,speed=config.Calculate(profile,cargoMass,factor)
-    if hasWarhead(id) then data.maxSpeed=math.min(data.maxSpeed,walkingSpeed) end
+    if hasWarhead(id) then
+        data.maxSpeed=math.min(data.maxSpeed,walkingSpeed)
+        data.maxReverseSpeed=math.min(data.maxReverseSpeed,data.maxSpeed*config.reverseSpeedFraction)
+    end
+    if forwardOnly[spGetUnitDefID(id)] then data.maxReverseSpeed=0 end
     Spring.MoveCtrl.SetGroundMoveTypeData(id,data)
     save(id,'base_speed',speed)
     save(id,'total_mass',profile.mass+cargoMass)

@@ -12,11 +12,11 @@ local CivilianTruck = Truck:New{
 	explodeAs			= "none",
 	--conType			= "infantry",
 	maxVelocity		= 5.2, --14.3, --86kph/20
-	--maxReverseVelocity= 2.15,
+	maxReverseVelocity = 0.8, -- slow reverse gear (24 world units/second)
 	movementClass   	= "VEHICLE",
 	acceleration = 2.7,
 	brakeRate = 0.3,
-	turninplace		= true,
+	turninplace		= false,
 	pushResistant = false,
 	
 	transportSize = 16,
@@ -73,7 +73,9 @@ end
 --Truck3
 CivilianTrucks["truck_western3"].script 			= "LongTruckscript.lua"
 CivilianTrucks["truck_western3"].pushResistant 		= true	
+-- The shared long-body script has forward-only trailer articulation.
 CivilianTrucks["truck_western3"].turninplace 			= true
+CivilianTrucks["truck_western3"].maxReverseVelocity = 0
 CivilianTrucks["truck_western3"].acceleration = 0.25
 CivilianTrucks["truck_western3"].maxVelocity		= 2.5
 CivilianTrucks["truck_western3"].brakeRate = 0.3
